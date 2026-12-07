@@ -88,11 +88,20 @@ def fake_run(root, mode="formal", step_ns=1000):
     (reference / "reference.sha256").write_text("\n".join(lines) + "\n")
 
 
-def judge(root, workers=4):
+def judge(root, workers=4, contract=None, target_contract=None):
     args = argparse.Namespace(raw=root / "run", reference=root / "ref", output=root / "out", workers=workers)
-    with mock.patch.dict(summarize.SCENES, SCENES, clear=True), contextlib.redirect_stdout(io.StringIO()):
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(mock.patch.dict(summarize.SCENES, SCENES, clear=True))
+        stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+        for value, name, filename in ((contract, "CONTRACT", "acceptance.json"),
+                                      (target_contract, "TARGET_CONTRACT", "qnn_target.json")):
+            if value is not None:
+                path = root / filename
+                path.write_text(json.dumps(value))
+                stack.enter_context(mock.patch.object(summarize, name, path))
         accepted = summarize.summarize(args)
     rows = (root / "out/verdict.tsv").read_text().splitlines()[1:]
+    rows += (root / "out/targets.tsv").read_text().splitlines()[1:]
     return accepted, dict(row.split("\t")[:2] for row in rows)
 
 
@@ -124,6 +133,39 @@ class AcceptanceTest(unittest.TestCase):
         self.assertTrue(accepted, verdict)
         self.assertEqual(verdict["acceptance"], "PASS")
         self.assertEqual(verdict["power"], "NOT_MEASURED")
+        self.assertEqual(verdict["target.short"], "TARGET_PENDING")
+        self.assertEqual(verdict["target.long"], "TARGET_PENDING")
+        self.assertEqual(verdict["target.prefill"], "TARGET_PENDING")
+
+    def test_qualified_qnn_targets_report_met_or_missed_without_blocking_acceptance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_run(root)
+            target_contract = {
+                "allowed_gap": 0.10,
+                "scenes": {
+                    "short": {"baseline_ms": 0.001, "qualified": True, "reason": "test"},
+                    "long": {"baseline_ms": 1.0, "qualified": True, "reason": "test"},
+                    "prefill": {"baseline_ms": None, "qualified": False, "reason": "not_measured"},
+                },
+            }
+            accepted, verdict = judge(root, target_contract=target_contract)
+            self.assertTrue(accepted, verdict)
+            self.assertEqual(verdict["acceptance"], "PASS")
+            self.assertEqual(verdict["target.short"], "TARGET_MISSED")
+            self.assertEqual(verdict["target.long"], "TARGET_MET")
+            self.assertEqual(verdict["target.prefill"], "TARGET_PENDING")
+
+    def test_target_rows_are_bound_to_the_target_contract(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_run(root)
+            judge(root)
+            rows = (root / "out/targets.tsv").read_text().splitlines()
+            self.assertEqual(rows[0].split("\t"),
+                             ["item", "status", "observed", "limit", "contract_sha256"])
+            self.assertEqual({row.split("\t")[4] for row in rows[1:]},
+                             {digest(summarize.TARGET_CONTRACT)})
 
     def test_each_violation_fails_its_item(self):
         cases = {

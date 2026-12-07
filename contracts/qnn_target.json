@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "policy": "informational_until_qualified",
+  "allowed_gap": 0.10,
+  "qualification": {
+    "device": "same_as_acceptance",
+    "inputs": "same_as_acceptance",
+    "collection": "formal_1_warmup_5_samples",
+    "timing": "complete_call_wall",
+    "accuracy": "same_as_acceptance",
+    "kv": "byte_identical"
+  },
+  "scenes": {
+    "short": {
+      "baseline_ms": 679.945,
+      "qualified": false,
+      "reason": "numeric_rejected",
+      "source_report": "QCS8550_Decoder_Quant/docs/validation/2026-12-07-decoder-block-performance-v0.1.md"
+    },
+    "long": {
+      "baseline_ms": 923.138,
+      "qualified": false,
+      "reason": "accuracy_contract_mismatch",
+      "source_report": "QCS8550_Decoder_Quant/docs/validation/2026-12-07-decoder-block-performance-v0.1.md"
+    },
+    "prefill": {
+      "baseline_ms": null,
+      "qualified": false,
+      "reason": "not_measured",
+      "source_report": "QCS8550_Decoder_Quant/docs/validation/2026-12-07-decoder-block-performance-v0.1.md"
+    }
+  }
+}

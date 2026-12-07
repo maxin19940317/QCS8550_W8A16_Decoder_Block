@@ -15,6 +15,7 @@ from verify_bundle import manifest_inputs, parse_hashes, verify
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = ROOT / "contracts" / "acceptance.json"
+TARGET_CONTRACT = ROOT / "contracts" / "qnn_target.json"
 
 SCENES = {"short": (0, 512, 1), "long": (3968, 4096, 1), "prefill": (0, 512, 512)}
 
@@ -155,6 +156,7 @@ def summarize(args):
     attempt("reference", check_reference, args.reference)
     attempt("environment", check_environment, args.raw, contract)
     summaries = []
+    scene_p50 = {}
     args.output.mkdir()
     with (args.output / "errors.tsv").open("w", newline="") as errfile:
         errors = csv.writer(errfile, delimiter="\t", lineterminator="\n")
@@ -215,6 +217,7 @@ def summarize(args):
             usable = times[collection["warmup"]:] if mode == "formal" else times
             limit = performance["baseline_ms"][scene] * (1 + performance["allowed_regression"])
             p50 = median(sum(t) for t in usable)
+            scene_p50[scene] = p50
             judge(f"performance.{scene}", mode == "formal" and p50 <= limit,
                   f"p50_ms={p50:.3f} samples={len(usable)}",
                   f"p50_ms<={limit:.3f} samples={collection['samples']}")
@@ -229,6 +232,30 @@ def summarize(args):
         writer.writerow(["scene", "metric", "reps", "p50_ms", "min_ms", "max_ms"])
         for scene, metric, n, *values in summaries:
             writer.writerow([scene, metric, n, *(f"{x:.6f}" for x in values)])
+
+    target_contract = json.loads(TARGET_CONTRACT.read_text())
+    target_rows = []
+    gap = target_contract["allowed_gap"]
+    for scene in SCENES:
+        target = target_contract["scenes"][scene]
+        baseline = target["baseline_ms"]
+        observed = f"p50_ms={scene_p50[scene]:.3f}"
+        if not target["qualified"] or baseline is None:
+            candidate = "none" if baseline is None else f"{baseline:.3f}"
+            target_rows.append((f"target.{scene}", "TARGET_PENDING",
+                                f"{observed} candidate_qnn_p50_ms={candidate} reason={target['reason']}",
+                                "qualified QNN p50 required"))
+        else:
+            limit = baseline * (1 + gap)
+            status = "TARGET_MET" if scene_p50[scene] <= limit else "TARGET_MISSED"
+            target_rows.append((f"target.{scene}", status, observed,
+                                f"p50_ms<={limit:.3f} qnn_p50_ms={baseline:.3f} gap<={gap:.0%}"))
+    with (args.output / "targets.tsv").open("w", newline="") as outfile:
+        writer = csv.writer(outfile, delimiter="\t", lineterminator="\n")
+        writer.writerow(["item", "status", "observed", "limit", "contract_sha256"])
+        target_digest = digest(TARGET_CONTRACT)
+        writer.writerows((*row, target_digest) for row in target_rows)
+
     accepted = all(row[1] == "PASS" for row in verdict)
     verdict += [(name, "NOT_MEASURED", "", "") for name in contract["not_measured"]]
     verdict.append(("acceptance", "PASS" if accepted else "FAIL", f"contract_sha256={digest(CONTRACT)}", ""))
@@ -237,6 +264,8 @@ def summarize(args):
         writer.writerow(["item", "status", "observed", "limit"])
         writer.writerows(verdict)
     for item, status, observed, limit in verdict:
+        print("  ".join(x for x in (status, item, observed, limit and f"(limit {limit})") if x))
+    for item, status, observed, limit in target_rows:
         print("  ".join(x for x in (status, item, observed, limit and f"(limit {limit})") if x))
     return accepted
 

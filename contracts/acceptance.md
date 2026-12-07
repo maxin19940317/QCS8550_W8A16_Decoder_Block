@@ -59,7 +59,33 @@
 记为 `NOT_MEASURED`，总结论 `PASS` 不覆盖这些项目。温度与 CPU 频率策略只作
 记录。
 
+## QNN 对标目标
+
+QNN 对标是独立于回归验收的性能目标，机器可读契约在 `qnn_target.json`。
+`tools/summarize.py` 将结果写入 `targets.tsv`：
+
+- `TARGET_PENDING`：QNN 数据缺失，或尚未按本仓库的设备、输入、精度、KV 和
+  完整调用计时口径取得资格；
+- `TARGET_MET`：当前实现完整场景 wall p50 不超过合格 QNN p50 的 1.10 倍；
+- `TARGET_MISSED`：当前实现超过上述目标。
+
+`targets.tsv` 每行记录判定时使用的 `qnn_target.json` SHA-256，目标值或容差修改后
+可与旧结果明确区分。
+
+目标状态不参与 `acceptance` 的 `PASS/FAIL`。只有三场景 QNN 数据均取得资格并完成
+一次契约评审后，才能另行决定是否将目标晋级为硬门线。当前候选数据如下：
+
+| 场景 | QNN 候选 p50 | 当前资格 | 原因 |
+| --- | ---: | --- | --- |
+| short 0→512 | 679.945 ms | `TARGET_PENDING` | QNN 输出数值不合格 |
+| long 3968→4096 | 923.138 ms | `TARGET_PENDING` | 已有结果不满足本契约精度口径 |
+| T512 prefill | 未测 | `TARGET_PENDING` | 缺少含 KV 提交和后续 decode 的完整调用 |
+
+采集与晋级任务见 `docs/qnn-target-collection.md`。QNN 图构建、转换和运行继续留在
+兄弟工程，本仓库只登记合格目标及证据身份。
+
 ## 修改门线
 
 修改 `acceptance.json` 需同时更新本文，并写明新依据。`verdict.tsv` 记录判定时
-使用的契约哈希。
+使用的契约哈希。修改 `qnn_target.json` 也需更新本文和采集记录；未取得资格的候选
+值不得改为 `qualified: true`。

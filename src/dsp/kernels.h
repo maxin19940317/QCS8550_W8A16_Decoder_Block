@@ -33,19 +33,19 @@ void p_seg_m3_p1(const int8_t *w, const int16_t *a, int s, int n_out, int64_t *S
 void p_seg_m3_p2(const int8_t *w, const int16_t *a, int s, int n_out, int64_t *S);
 
 // P-TAIL：每输出元素 t1=(FP32)S（一次转换）、p1=d·a_scale、y=t1·p1（两次独立 FP32 乘，禁止 FMA）。
-void p_tail(const int64_t *S, const float *d, float a_scale, int n_out, float *y);
+void decoder_scale_output(const int64_t *S, const float *d, float a_scale, int n_out, float *y);
 // P-AMAX：一行 K 个 FP32 的绝对值最大值，返回其 binary32 位；含非有限值返回 0xFFFFFFFF。K%32==0，x 128 字节对齐。
-uint32_t p_amax(const float *x, int K);
+uint32_t decoder_quant_amax(const float *x, int K);
 // P-QNT：量化第二遍，输入预先给定的 amax 位；Q1=HVX（qf32 乘），Q2=标量 C + roundf。aq 128 字节对齐。
-void p_qnt_q1(const float *x, uint32_t amax_bits, int K, int16_t *aq, float *a_scale);
-void p_qnt_q2(const float *x, uint32_t amax_bits, int K, int16_t *aq, float *a_scale);
+void decoder_quantize_values_hvx(const float *x, uint32_t amax_bits, int K, int16_t *aq, float *a_scale);
+void decoder_quantize_values(const float *x, uint32_t amax_bits, int K, int16_t *aq, float *a_scale);
 // 仅核对取整阶段（p 为 harness 用标量 IEEE 乘算好并限幅的乘积）；不属预算候选。
-void p_qnt_round(const float *p, int K, int16_t *aq);
+void decoder_quantize_round(const float *p, int K, int16_t *aq);
 
 // E 函数（p_empty.c）：各探针的同签名空函数。
 void p_dot_empty(const int8_t *w, const int16_t *a, int nblk, int32_t *out);
 void p_seg_empty(const int8_t *w, const int16_t *a, int s, int n_out, int64_t *S);
-void p_tail_empty(const int64_t *S, const float *d, float a_scale, int n_out, float *y);
-uint32_t p_amax_empty(const float *x, int K);
+void decoder_scale_output_empty(const int64_t *S, const float *d, float a_scale, int n_out, float *y);
+uint32_t decoder_quant_amax_empty(const float *x, int K);
 void p_qnt_empty(const float *x, uint32_t amax_bits, int K, int16_t *aq, float *a_scale);
 #endif

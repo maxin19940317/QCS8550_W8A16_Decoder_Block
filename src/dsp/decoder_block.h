@@ -95,32 +95,32 @@ struct decoder_block_response {
 #endif
 };
 
-struct decoder_block_block;
-int decoder_block_create(const void *weight, const void *constants, struct decoder_block_block **block);
-void decoder_block_destroy(struct decoder_block_block *block);
-int decoder_block_run(struct decoder_block_block *block, unsigned expected, unsigned rows, const float *input, float *output);
-int decoder_block_reset(struct decoder_block_block *block, unsigned length);
-unsigned decoder_block_length(const struct decoder_block_block *block);
-void decoder_block_export(const struct decoder_block_block *block, float *key, float *value);
+struct decoder_block;
+int decoder_block_create(const void *weight, const void *constants, struct decoder_block **block);
+void decoder_block_destroy(struct decoder_block *block);
+int decoder_block_run(struct decoder_block *block, unsigned expected, unsigned rows, const float *input, float *output);
+int decoder_block_reset(struct decoder_block *block, unsigned length);
+unsigned decoder_block_length(const struct decoder_block *block);
+void decoder_block_export(const struct decoder_block *block, float *key, float *value);
 #ifdef DECODER_BLOCK_PROFILE
-const uint64_t *decoder_block_ticks(const struct decoder_block_block *block);
+const uint64_t *decoder_block_ticks(const struct decoder_block *block);
 #endif
 #ifdef DECODER_BLOCK_PF_AB
-int decoder_block_set_prefill_block(struct decoder_block_block *block, int tokens);
+int decoder_block_set_prefill_block(struct decoder_block *block, int tokens);
 #endif
 #ifdef DECODER_BLOCK_FF_AB
-int decoder_block_set_ffn_parts(struct decoder_block_block *block, int parts);
+int decoder_block_set_ffn_parts(struct decoder_block *block, int parts);
 #endif
 #ifdef DECODER_BLOCK_FF_AUDIT
-const uint32_t *decoder_block_ffn_audit(const struct decoder_block_block *block);
+const uint32_t *decoder_block_ffn_audit(const struct decoder_block *block);
 #endif
 #ifdef DECODER_BLOCK_MT_AB
-int decoder_block_set_workers(struct decoder_block_block *block, int gate_up, int down);
+int decoder_block_set_workers(struct decoder_block *block, int gate_up, int down);
 #endif
 #ifdef DECODER_BLOCK_ATTN_AB
-void decoder_block_set_attn(struct decoder_block_block *block, int mode);
+void decoder_block_set_attn(struct decoder_block *block, int mode);
 #endif
 #ifdef DECODER_BLOCK_ATTN_AUDIT
-const float *decoder_block_audit(const struct decoder_block_block *block);
+const float *decoder_block_audit(const struct decoder_block *block);
 #endif
 #endif

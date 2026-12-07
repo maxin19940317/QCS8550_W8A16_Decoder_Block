@@ -1,0 +1,42 @@
+import subprocess
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+BUILD = ROOT / "scripts" / "build.sh"
+
+
+class BuildContractTest(unittest.TestCase):
+    def test_build_identity_and_paths_are_current(self) -> None:
+        text = BUILD.read_text(encoding="utf-8")
+        self.assertIn("Hexagon_SDK/6.6.0.0", text)
+        self.assertIn("HEXAGON_Tools/19.0.07", text)
+        self.assertIn("android-ndk-r25c", text)
+        self.assertIn("-mcpu=hexagonv73", text)
+        self.assertIn("-fno-fast-math", text)
+        self.assertIn("-ffp-contract=off", text)
+        self.assertIn("src/dsp", text)
+        self.assertIn("src/host", text)
+        self.assertIn("src/rpc", text)
+        self.assertIn("qcs_decoder_block.idl", text)
+        for legacy in ("w7", "b1", "qcs_w8b1", "Q8_0"):
+            self.assertNotIn(legacy, text)
+
+    def test_default_and_profile_are_separate(self) -> None:
+        text = BUILD.read_text(encoding="utf-8")
+        self.assertIn("--profile", text)
+        self.assertIn("DECODER_BLOCK_PROFILE", text)
+        result = subprocess.run(
+            ["bash", str(BUILD), str(ROOT / "outside-build")],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("under build", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

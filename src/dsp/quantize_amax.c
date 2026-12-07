@@ -5,7 +5,7 @@
 
 static int32_t g_tmp[32] __attribute__((aligned(128)));
 
-uint32_t p_amax(const float *x, int K) {
+uint32_t decoder_quant_amax(const float *x, int K) {
     const HVX_Vector absmask = Q6_V_vsplat_R(0x7FFFFFFF);
     const HVX_Vector *p = (const HVX_Vector *)x;
     HVX_Vector m = Q6_V_vzero();

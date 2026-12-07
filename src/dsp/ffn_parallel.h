@@ -1,5 +1,5 @@
 // SwiGLU and the A16 quantization of its result, split over the linear workers. The arithmetic is the
-// scalar expression and p_amax/p_qnt_q2 of the single-thread path; only the assignment differs.
+// scalar expression and decoder_quant_amax/decoder_quantize_values of the single-thread path; only the assignment differs.
 #ifndef QCS_DECODER_BLOCK_FFN_MID_H
 #define QCS_DECODER_BLOCK_FFN_MID_H
 #include "decoder_block.h"
@@ -32,15 +32,15 @@ static void decoder_block_ff_part(const struct decoder_block_ff *f, int part, in
         for (int t = part; t < f->tokens; t += parts) {
             const size_t at = (size_t)t * DECODER_BLOCK_FFN;
             decoder_block_swiglu(f->z + at, f->u + at, DECODER_BLOCK_FFN);
-            f->bits[t] = p_amax(f->z + at, DECODER_BLOCK_FFN);
+            f->bits[t] = decoder_quant_amax(f->z + at, DECODER_BLOCK_FFN);
             if (f->bits[t] != UINT32_MAX)
-                p_qnt_q2(f->z + at, f->bits[t], DECODER_BLOCK_FFN, f->aq + at, &f->scale[t]);
+                decoder_quantize_values(f->z + at, f->bits[t], DECODER_BLOCK_FFN, f->aq + at, &f->scale[t]);
         }
     } else if (f->phase == DECODER_BLOCK_FF_SWIGLU) {
         decoder_block_swiglu(f->z + begin, f->u + begin, n);
-        f->bits[part] = p_amax(f->z + begin, n);
+        f->bits[part] = decoder_quant_amax(f->z + begin, n);
     } else {
-        p_qnt_q2(f->z + begin, f->bits[0], n, f->aq + begin, &f->scale[part]);
+        decoder_quantize_values(f->z + begin, f->bits[0], n, f->aq + begin, &f->scale[part]);
     }
 }
 #endif

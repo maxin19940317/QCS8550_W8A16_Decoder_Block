@@ -51,7 +51,7 @@ DESTINATIONS = {
     "host_ffn.c": "tests/integration/host_ffn.c",
     "mt_pool.h": "src/dsp/worker_pool.h",
     "prepare_inputs.py": "tools/prepare_inputs.py",
-    "qcs_w8b1.idl": "src/rpc/decoder_block.idl",
+    "qcs_w8b1.idl": "src/rpc/qcs_decoder_block.idl",
     "run_attr.py": "tools/run_profile.py",
     "run_device.py": "tools/run_device.py",
     "service.c": "src/rpc/service.c",

@@ -1,4 +1,4 @@
-// Isolated B1 implementation. Linear uses the existing device-probed HVX dot path.
+// Quantized decoder block implementation using the promoted HVX Linear path.
 // Attention QK/AV build switches are described below.
 #include "decoder_block.h"
 #include "linear_hvx.h"
@@ -72,7 +72,7 @@ enum { Q, K, V_PROJ, O, GATE, UP, DOWN, PROJECTIONS };
 static const int widths[PROJECTIONS] = {H,H,H,H,H,H,F};
 static const int outputs[PROJECTIONS] = {H,V,V,H,F,F,H};
 
-struct decoder_block_block {
+struct decoder_block {
     const int8_t *w[PROJECTIONS];
     const float *scale[PROJECTIONS];
     const float *norm1, *norm2, *bq, *bk, *bv, *rope;
@@ -124,13 +124,13 @@ struct decoder_block_block {
 #endif
 };
 #ifdef DECODER_BLOCK_PROFILE
-const uint64_t *decoder_block_ticks(const struct decoder_block_block *block) { return block->ticks; }
+const uint64_t *decoder_block_ticks(const struct decoder_block *block) { return block->ticks; }
 #endif
 #ifdef DECODER_BLOCK_ATTN_AB
-void decoder_block_set_attn(struct decoder_block_block *block, int mode) { block->attn_mode = mode; }
+void decoder_block_set_attn(struct decoder_block *block, int mode) { block->attn_mode = mode; }
 #endif
 #ifdef DECODER_BLOCK_ATTN_AUDIT
-const float *decoder_block_audit(const struct decoder_block_block *block) { return block->audit; }
+const float *decoder_block_audit(const struct decoder_block *block) { return block->audit; }
 
 static void worst(float *slot, float value) {
     if (!(value <= *slot)) *slot = value;  // keeps NaN visible
@@ -147,7 +147,7 @@ static float relative(const float *got, const float *want, unsigned n) {
 
 // Recomputes one head in scalar from the same query and KV and records the differences.
 // `score` holds the candidate's exponentials and `att` its quotient.
-static void audit_head(struct decoder_block_block *b, int h, unsigned last, const float *raw_score,
+static void audit_head(struct decoder_block *b, int h, unsigned last, const float *raw_score,
                        float sum, const float *att) {
     const int offset = h / 7 * D;
     float max = -1e30f, ref_sum = 0, ref_att[D] = {0}, av_only[D] = {0};
@@ -181,11 +181,11 @@ static void audit_head(struct decoder_block_block *b, int h, unsigned last, cons
 }
 #endif
 
-int decoder_block_create(const void *weight, const void *constants, struct decoder_block_block **out) {
+int decoder_block_create(const void *weight, const void *constants, struct decoder_block **out) {
     const int8_t *bytes = weight;
     const float *cf = constants;
     if (((uintptr_t)weight & 127) || ((uintptr_t)constants & 3)) return DECODER_BLOCK_ARGUMENT;
-    struct decoder_block_block *b = memalign(128, sizeof(*b));
+    struct decoder_block *b = memalign(128, sizeof(*b));
     if (!b) return DECODER_BLOCK_RESOURCE;
     for (int i = 0; i < PROJECTIONS; ++i) {
         const int width = widths[i], count = outputs[i];
@@ -232,21 +232,21 @@ invalid:
     return DECODER_BLOCK_FORMAT;
 }
 
-void decoder_block_destroy(struct decoder_block_block *block) {
+void decoder_block_destroy(struct decoder_block *block) {
 #ifdef DECODER_BLOCK_MT
     decoder_block_pool_stop(&block->pool);
 #endif
     free(block);
 }
 #ifdef DECODER_BLOCK_PF_AB
-int decoder_block_set_prefill_block(struct decoder_block_block *block, int tokens) {
+int decoder_block_set_prefill_block(struct decoder_block *block, int tokens) {
     if (tokens != 1 && tokens != 8 && tokens != 32) return DECODER_BLOCK_ARGUMENT;
     block->pf_block = tokens;
     return DECODER_BLOCK_OK;
 }
 #endif
 #ifdef DECODER_BLOCK_MT_AB
-int decoder_block_set_workers(struct decoder_block_block *block, int gate_up, int down) {
+int decoder_block_set_workers(struct decoder_block *block, int gate_up, int down) {
     if ((gate_up != 1 && gate_up != 2 && gate_up != 4) || (down != 1 && down != 2 && down != 4))
         return DECODER_BLOCK_ARGUMENT;
     block->gate_up_parts = gate_up;
@@ -254,27 +254,27 @@ int decoder_block_set_workers(struct decoder_block_block *block, int gate_up, in
     return DECODER_BLOCK_OK;
 }
 #endif
-unsigned decoder_block_length(const struct decoder_block_block *block) { return block->length; }
+unsigned decoder_block_length(const struct decoder_block *block) { return block->length; }
 
-int decoder_block_reset(struct decoder_block_block *block, unsigned length) {
+int decoder_block_reset(struct decoder_block *block, unsigned length) {
     if (length > block->length) return DECODER_BLOCK_ARGUMENT;
     block->length = length;
     return DECODER_BLOCK_OK;
 }
 
-void decoder_block_export(const struct decoder_block_block *block, float *key, float *value) {
+void decoder_block_export(const struct decoder_block *block, float *key, float *value) {
     memcpy(key, block->key, block->length * sizeof(block->key[0]));
     memcpy(value, block->value, block->length * sizeof(block->value[0]));
 }
 
-static int quantize(struct decoder_block_block *b, const float *x, int width, float *scale) {
-    const uint32_t bits = p_amax(x, width);
+static int quantize(struct decoder_block *b, const float *x, int width, float *scale) {
+    const uint32_t bits = decoder_quant_amax(x, width);
     if (bits == UINT32_MAX) return DECODER_BLOCK_BLOCK_NUMERIC;
-    p_qnt_q2(x, bits, width, b->aq, scale);
+    decoder_quantize_values(x, bits, width, b->aq, scale);
     return DECODER_BLOCK_OK;
 }
 
-static int project(struct decoder_block_block *b, int op, float scale, float *y) {
+static int project(struct decoder_block *b, int op, float scale, float *y) {
     const int width = widths[op], count = outputs[op];
 #ifdef DECODER_BLOCK_MT
     const int parts = op == GATE || op == UP ? GATE_UP_PARTS(b) : op == DOWN ? DOWN_PARTS(b) : 1;
@@ -291,9 +291,9 @@ static int project(struct decoder_block_block *b, int op, float scale, float *y)
     } else
 #endif
     {
-        // dot_p3 uses two INT32 byte planes and combines them into INT64.
-        dot_p3(b->w[op], b->aq, width, count, b->low, b->high, b->sum, 0, 0, b->w[op] + width * count);
-        p_tail(b->sum, b->scale[op], scale, count, y);
+        // decoder_linear_dot uses two INT32 byte planes and combines them into INT64.
+        decoder_linear_dot(b->w[op], b->aq, width, count, b->low, b->high, b->sum, 0, 0, b->w[op] + width * count);
+        decoder_scale_output(b->sum, b->scale[op], scale, count, y);
     }
     for (int n = 0; n < count; ++n)
         if (!isfinite(y[n])) return DECODER_BLOCK_LINEAR_NUMERIC;
@@ -301,33 +301,33 @@ static int project(struct decoder_block_block *b, int op, float scale, float *y)
 }
 
 #ifdef DECODER_BLOCK_FF_AB
-int decoder_block_set_ffn_parts(struct decoder_block_block *block, int parts) {
+int decoder_block_set_ffn_parts(struct decoder_block *block, int parts) {
     if (parts != 1 && parts != DECODER_BLOCK_WORKERS) return DECODER_BLOCK_ARGUMENT;
     block->ff_parts = parts;
     return DECODER_BLOCK_OK;
 }
 #endif
 #ifdef DECODER_BLOCK_FF
-static void ff_dispatch(struct decoder_block_block *b, const struct decoder_block_ff *ff) {
+static void ff_dispatch(struct decoder_block *b, const struct decoder_block_ff *ff) {
     const struct decoder_block_job job = {.parts = FF_PARTS(b), .ff = ff};
     decoder_block_pool_run(&b->pool, &job, b->low, b->high);
 }
 #endif
 #ifdef DECODER_BLOCK_FF_AUDIT
-const uint32_t *decoder_block_ffn_audit(const struct decoder_block_block *block) { return block->ff_counters; }
+const uint32_t *decoder_block_ffn_audit(const struct decoder_block *block) { return block->ff_counters; }
 
 // Recomputes one token on this thread from the gate values saved before the split.
-static void ff_audit(struct decoder_block_block *b, float *gate, const float *u, const float *z,
+static void ff_audit(struct decoder_block *b, float *gate, const float *u, const float *z,
                      const int16_t *aq, float scale) {
     float want;
     for (int i = 0; i < F; ++i) gate[i] = gate[i] / (1.0f + expf(-gate[i])) * u[i];
-    const uint32_t bits = p_amax(gate, F);
+    const uint32_t bits = decoder_quant_amax(gate, F);
     ++b->ff_counters[DECODER_BLOCK_FF_CHECKED];
     if (bits == UINT32_MAX) {
         ++b->ff_counters[DECODER_BLOCK_FF_MISMATCH];  // the split path accepted a non-finite row
         return;
     }
-    p_qnt_q2(gate, bits, F, b->ff_shadow_aq, &want);
+    decoder_quantize_values(gate, bits, F, b->ff_shadow_aq, &want);
     if (memcmp(gate, z, F * sizeof(float)) || memcmp(b->ff_shadow_aq, aq, F * sizeof(int16_t)) ||
         memcmp(&want, &scale, sizeof(float)))
         ++b->ff_counters[DECODER_BLOCK_FF_MISMATCH];
@@ -354,7 +354,7 @@ static void rope(float *row, int width, const float *table) {
     }
 }
 
-static int attend(struct decoder_block_block *b, unsigned last) {
+static int attend(struct decoder_block *b, unsigned last) {
     for (int h = 0; h < H / D; ++h) {
         const int offset = h / 7 * D;
         float max = -1e30f;
@@ -406,7 +406,7 @@ static int attend(struct decoder_block_block *b, unsigned last) {
     return DECODER_BLOCK_OK;
 }
 
-static int row(struct decoder_block_block *b, unsigned t, const float *x) {
+static int row(struct decoder_block *b, unsigned t, const float *x) {
     int rc;
     float scale;
     float *k = b->next_key[t], *v = b->next_value[t], *y = b->next_y[t];
@@ -477,14 +477,14 @@ static int row(struct decoder_block_block *b, unsigned t, const float *x) {
 
 #ifdef DECODER_BLOCK_PFB
 // Quantizes `x` into token `i` of the block activation buffer.
-static int block_quantize(struct decoder_block_block *b, const float *x, int width, int i) {
-    const uint32_t bits = p_amax(x, width);
+static int block_quantize(struct decoder_block *b, const float *x, int width, int i) {
+    const uint32_t bits = decoder_quant_amax(x, width);
     if (bits == UINT32_MAX) return DECODER_BLOCK_BLOCK_NUMERIC;
-    p_qnt_q2(x, bits, width, b->pf_aq + (size_t)i * width, &b->pf_scale[i]);
+    decoder_quantize_values(x, bits, width, b->pf_aq + (size_t)i * width, &b->pf_scale[i]);
     return DECODER_BLOCK_OK;
 }
 
-static int block_project(struct decoder_block_block *b, int op, int tokens, float *y, int stride) {
+static int block_project(struct decoder_block *b, int op, int tokens, float *y, int stride) {
     struct decoder_block_job job = {.w = b->w[op], .aq = b->pf_aq, .scale = b->scale[op], .width = widths[op],
                          .count = outputs[op], .parts = 1, .sum = b->sum, .y = y,
                          .tokens = tokens, .a_scales = b->pf_scale, .y_stride = stride};
@@ -502,7 +502,7 @@ static int block_project(struct decoder_block_block *b, int op, int tokens, floa
 }
 
 // Rows t0 .. t0 + count of the current call. Every token goes through the same operations as row().
-static int block_rows(struct decoder_block_block *b, unsigned t0, int count, const float *x) {
+static int block_rows(struct decoder_block *b, unsigned t0, int count, const float *x) {
     int rc;
     for (int i = 0; i < count; ++i) {
         norm(x + (size_t)i * H, b->norm1, b->x);
@@ -584,7 +584,7 @@ static int block_rows(struct decoder_block_block *b, unsigned t0, int count, con
 }
 #endif
 
-int decoder_block_run(struct decoder_block_block *b, unsigned expected, unsigned rows, const float *input, float *out) {
+int decoder_block_run(struct decoder_block *b, unsigned expected, unsigned rows, const float *input, float *out) {
     if (!rows || rows > DECODER_BLOCK_BATCH || expected != b->length || rows > DECODER_BLOCK_CAPACITY - expected)
         return DECODER_BLOCK_ARGUMENT;
 #ifdef DECODER_BLOCK_PROFILE

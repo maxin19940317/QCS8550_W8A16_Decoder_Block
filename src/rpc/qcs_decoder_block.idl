@@ -1,0 +1,12 @@
+#include "remote.idl"
+
+interface qcs_decoder_block : remote_handle64 {
+    typedef sequence<octet> bytes;
+    // Images are copied once into DSP session memory.
+    long load(in bytes weights, in bytes constants, rout long status);
+    // One block invocation, with its KV commit, is one data-plane RPC.
+    long run(in long expected, in long rows, in bytes hidden, rout bytes y, rout bytes response);
+    // Only an already committed prefix can be retained.
+    long truncate(in long length, rout long status);
+    long read_kv(in long length, rout bytes key, rout bytes value);
+};

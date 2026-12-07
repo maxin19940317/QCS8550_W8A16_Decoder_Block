@@ -1,0 +1,124 @@
+#include "decoder_block.h"
+#include "qcs_decoder_block.h"
+#include <AEEStdErr.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct session {
+    struct decoder_block *block;
+    void *weight, *constants;
+};
+
+int qcs_decoder_block_open(const char *uri, remote_handle64 *handle) {
+    (void)uri;
+    struct session *s = calloc(1, sizeof(*s));
+    if (!s) return AEE_ENOMEMORY;
+    *handle = (uintptr_t)s;
+    return AEE_SUCCESS;
+}
+
+int qcs_decoder_block_close(remote_handle64 handle) {
+    struct session *s = (void *)(uintptr_t)handle;
+    if (!s) return AEE_EBADPARM;
+    if (s->block) decoder_block_destroy(s->block);
+    free(s->constants);
+    free(s->weight);
+    free(s);
+    return AEE_SUCCESS;
+}
+
+int qcs_decoder_block_load(remote_handle64 handle, const unsigned char *weight, int wn,
+                 const unsigned char *constants, int cn, int *status) {
+    struct session *s = (void *)(uintptr_t)handle;
+    *status = DECODER_BLOCK_ARGUMENT;
+    if (!s || s->block || wn != DECODER_BLOCK_WEIGHT_BYTES || cn != DECODER_BLOCK_CONSTANT_BYTES)
+        return AEE_SUCCESS;
+    void *w = memalign(128, wn);
+    void *c = memalign(128, cn);
+    *status = DECODER_BLOCK_RESOURCE;
+    if (w && c) {
+        memcpy(w, weight, wn);
+        memcpy(c, constants, cn);
+        *status = decoder_block_create(w, c, &s->block);
+        if (*status == DECODER_BLOCK_OK) {
+            s->weight = w;
+            s->constants = c;
+            return AEE_SUCCESS;
+        }
+    }
+    free(c);
+    free(w);
+    return AEE_SUCCESS;
+}
+
+int qcs_decoder_block_run(remote_handle64 handle, int expected, int rows,
+                const unsigned char *hidden, int hidden_n, unsigned char *y, int y_n,
+                unsigned char *response, int response_n) {
+    struct session *s = (void *)(uintptr_t)handle;
+    if (response_n != sizeof(struct decoder_block_response)) return AEE_EBADPARM;
+    struct decoder_block_response reply = {.magic = DECODER_BLOCK_MAGIC, .version = DECODER_BLOCK_VERSION, .status = DECODER_BLOCK_ARGUMENT};
+    if (s && s->block) {
+#ifdef DECODER_BLOCK_FF_AB
+        if (decoder_block_set_ffn_parts(s->block, expected >> 16) == DECODER_BLOCK_OK) expected &= 0xffff;
+#endif
+#ifdef DECODER_BLOCK_PF_AB
+        if (decoder_block_set_prefill_block(s->block, expected >> 16) == DECODER_BLOCK_OK) expected &= 0xffff;
+#endif
+#ifdef DECODER_BLOCK_MT_AB
+        const int code = expected >> 16;
+        int workers = 0;
+        if (decoder_block_set_workers(s->block, code >> 4, code & 15) == DECODER_BLOCK_OK) {
+            workers = (code >> 4) > (code & 15) ? code >> 4 : code & 15;
+            expected &= 0xffff;
+        }
+#endif
+#ifdef DECODER_BLOCK_ATTN_AB
+        const int mode = expected >> 16;
+        if (mode >= 0 && mode < DECODER_BLOCK_ATTN_MODES) {
+            decoder_block_set_attn(s->block, mode);
+            expected &= 0xffff;
+        }
+#endif
+        if (expected >= 0 && rows > 0 && rows <= DECODER_BLOCK_BATCH &&
+            hidden_n == rows * DECODER_BLOCK_HIDDEN * 4 && y_n == hidden_n &&
+            !(((uintptr_t)hidden | (uintptr_t)y) & 3)) {
+            reply.status = decoder_block_run(s->block, expected, rows, (const float *)hidden, (float *)y);
+            if (reply.status == DECODER_BLOCK_OK) {
+                reply.backend = DECODER_BLOCK_HVX;
+#ifdef DECODER_BLOCK_MT_AB
+                reply.workers = workers;
+#else
+                reply.workers = DECODER_BLOCK_WORKERS;
+#endif
+#ifdef DECODER_BLOCK_PROFILE
+                memcpy(reply.ticks, decoder_block_ticks(s->block), sizeof(reply.ticks));
+#endif
+#ifdef DECODER_BLOCK_ATTN_AUDIT
+                memcpy(reply.audit, decoder_block_audit(s->block), sizeof(reply.audit));
+#endif
+#ifdef DECODER_BLOCK_FF_AUDIT
+                memcpy(reply.ffn, decoder_block_ffn_audit(s->block), sizeof(reply.ffn));
+#endif
+            }
+        }
+        reply.length = decoder_block_length(s->block);
+    }
+    memcpy(response, &reply, sizeof(reply));
+    return AEE_SUCCESS;
+}
+
+int qcs_decoder_block_truncate(remote_handle64 handle, int length, int *status) {
+    struct session *s = (void *)(uintptr_t)handle;
+    *status = s && s->block && length >= 0 ? decoder_block_reset(s->block, length) : DECODER_BLOCK_ARGUMENT;
+    return AEE_SUCCESS;
+}
+
+int qcs_decoder_block_read_kv(remote_handle64 handle, int length, unsigned char *key, int kn,
+                    unsigned char *value, int vn) {
+    struct session *s = (void *)(uintptr_t)handle;
+    if (!s || !s->block || length <= 0 || length > DECODER_BLOCK_CAPACITY ||
+        (unsigned)length != decoder_block_length(s->block) || kn != length * DECODER_BLOCK_KV * 4 || vn != kn)
+        return AEE_EBADPARM;
+    decoder_block_export(s->block, (float *)key, (float *)value);
+    return AEE_SUCCESS;
+}

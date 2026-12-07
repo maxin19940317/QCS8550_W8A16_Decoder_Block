@@ -15,7 +15,7 @@ static inline float bits2f(uint32_t b) { float f; memcpy(&f, &b, 4); return f; }
 static inline uint32_t f2bits(float f) { uint32_t b; memcpy(&b, &f, 4); return b; }
 
 // 行级准备：返回 0 为正常行并给出 id；返回 1 为全零行（a_scale 已置 0，aq 已清零）。
-static int prep_row(uint32_t amax_bits, int K, int16_t *aq, float *a_scale, float *id_out) {
+static int decoder_quant_prepare_row(uint32_t amax_bits, int K, int16_t *aq, float *a_scale, float *id_out) {
     const float amax = bits2f(amax_bits);
     const float d = amax / 32767.0f;
     const float id = (d != 0.0f) ? 1.0f / d : 0.0f;
@@ -57,9 +57,9 @@ static inline HVX_Vector rnd_vec(HVX_Vector p) {
 #endif
 }
 
-void p_qnt_q1(const float *x, uint32_t amax_bits, int K, int16_t *aq, float *a_scale) {
+void decoder_quantize_values_hvx(const float *x, uint32_t amax_bits, int K, int16_t *aq, float *a_scale) {
     float id;
-    if (prep_row(amax_bits, K, aq, a_scale, &id)) return;
+    if (decoder_quant_prepare_row(amax_bits, K, aq, a_scale, &id)) return;
     const HVX_Vector vid = Q6_V_vsplat_R((int)f2bits(id));
     const HVX_Vector lim = Q6_V_vsplat_R((int)f2bits(32767.0f));
     const HVX_Vector nlim = Q6_V_vsplat_R((int)f2bits(-32767.0f));
@@ -83,15 +83,15 @@ void p_qnt_q1(const float *x, uint32_t amax_bits, int K, int16_t *aq, float *a_s
 }
 
 // 仅用于核对取整阶段：输入为已按 IEEE 算好并限幅的乘积 p[K]（harness 用标量 sfmpy 产生），不含 qf32 运算。
-void p_qnt_round(const float *p, int K, int16_t *aq) {
+void decoder_quantize_round(const float *p, int K, int16_t *aq) {
     const HVX_Vector *pp = (const HVX_Vector *)p;
     HVX_Vector *pq = (HVX_Vector *)aq;
     for (int i = 0; i < K / 64; i++) pq[i] = Q6_Vh_vpack_VwVw_sat(rnd_vec(pp[2 * i + 1]), rnd_vec(pp[2 * i]));
 }
 
-void p_qnt_q2(const float *x, uint32_t amax_bits, int K, int16_t *aq, float *a_scale) {
+void decoder_quantize_values(const float *x, uint32_t amax_bits, int K, int16_t *aq, float *a_scale) {
     float id;
-    if (prep_row(amax_bits, K, aq, a_scale, &id)) return;
+    if (decoder_quant_prepare_row(amax_bits, K, aq, a_scale, &id)) return;
     for (int i = 0; i < K; i++) {
         float v = x[i] * id;
         if (v > 32767.0f) v = 32767.0f;

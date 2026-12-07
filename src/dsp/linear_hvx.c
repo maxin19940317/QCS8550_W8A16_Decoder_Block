@@ -53,9 +53,9 @@ static inline void prefetch(const void *p, int bytes) {
     __asm__ volatile("l2fetch(%0,%1)" : : "r"(p), "r"(desc));
 }
 
-void dot_p3(const int8_t *w, const int16_t *aq, int K, int N, uint8_t *lo, int8_t *hi, int64_t *S, int pf, int vred, const int8_t *wend) {
+void decoder_linear_dot(const int8_t *w, const int16_t *aq, int K, int N, uint8_t *lo, int8_t *hi, int64_t *S, int pf, int vred, const int8_t *wend) {
     if (pf > 1 && w < wend)             // 预取距离模式：先铺满起始窗口
-        p3_prefetch(w, (size_t)(wend - w) < (size_t)pf ? (size_t)(wend - w) : (size_t)pf);
+        decoder_linear_prefetch(w, (size_t)(wend - w) < (size_t)pf ? (size_t)(wend - w) : (size_t)pf);
     const int blocks = K / 128;
     const HVX_Vector mask = Q6_V_vsplat_R(0x00FF00FF);
     const HVX_Vector *a = (const HVX_Vector *)aq;
@@ -77,7 +77,7 @@ void dot_p3(const int8_t *w, const int16_t *aq, int K, int N, uint8_t *lo, int8_
         if (pf > 1) {                    // 持续向前 pf 字节处预取本组大小的一段，不越过权重末尾
             const int8_t *t = (const int8_t *)w0 + pf;
             if (t < wend)
-                p3_prefetch(t, (size_t)(wend - t) < (size_t)4 * K ? (size_t)(wend - t) : (size_t)4 * K);
+                decoder_linear_prefetch(t, (size_t)(wend - t) < (size_t)4 * K ? (size_t)(wend - t) : (size_t)4 * K);
         } else if (pf && n + 8 <= N && 4 * K / 128 <= 255)
             prefetch(w3 + blocks, 4 * K);
         HVX_Vector l0 = Q6_V_vzero(), l1 = l0, l2 = l0, l3 = l0, h0 = l0, h1 = l0, h2 = l0, h3 = l0;
@@ -113,7 +113,7 @@ void dot_p3(const int8_t *w, const int16_t *aq, int K, int N, uint8_t *lo, int8_
     }
 }
 
-void p3_prefetch(const void *p, size_t bytes) {
+void decoder_linear_prefetch(const void *p, size_t bytes) {
     const uint8_t *c = p;
     while (bytes) {
         const size_t n = bytes < 255u * 128u ? bytes : 255u * 128u;

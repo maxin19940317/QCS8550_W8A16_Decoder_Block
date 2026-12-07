@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Build the decoder block FastRPC pair and save its complete build identity.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+cd "$root"
+usage() {
+    echo 'usage: bash scripts/build.sh NEW_BUILD_DIRECTORY [--profile] [-DDECODER_BLOCK_*...]' >&2
+    exit 2
+}
+[[ $# -ge 1 ]] || usage
+# --profile pairs the segment-timing DSP build with the attribution host.
+host_src=benchmark.c; profile=()
+for arg in "${@:2}"; do
+    case $arg in
+        --profile) host_src=profile.c; profile+=(-DDECODER_BLOCK_PROFILE) ;;
+        -DDECODER_BLOCK_ATTN_FORCE_SCALAR|-DDECODER_BLOCK_ATTN_NO_PREFETCH|-DDECODER_BLOCK_ATTN_HVX|-DDECODER_BLOCK_ATTN_PREFETCH|-DDECODER_BLOCK_ATTN_AB|-DDECODER_BLOCK_ATTN_AUDIT) profile+=("$arg") ;;
+        -DDECODER_BLOCK_MT_AB|-DDECODER_BLOCK_GATE_UP_WORKERS=[124]|-DDECODER_BLOCK_DOWN_WORKERS=[124]) profile+=("$arg") ;;
+        -DDECODER_BLOCK_MT_COMBO_GU=[24]|-DDECODER_BLOCK_MT_COMBO_DN=[24]) profile+=("$arg") ;;
+        -DDECODER_BLOCK_FFN_WORKERS=1|-DDECODER_BLOCK_FFN_WORKERS=4|-DDECODER_BLOCK_FFN_DECODE|-DDECODER_BLOCK_FF_AB|-DDECODER_BLOCK_FF_AUDIT) profile+=("$arg") ;;
+        -DDECODER_BLOCK_PF_AB|-DDECODER_BLOCK_PREFILL_BLOCK=1|-DDECODER_BLOCK_PREFILL_BLOCK=8|-DDECODER_BLOCK_PREFILL_BLOCK=32) profile+=("$arg") ;;
+        *) usage ;;
+    esac
+done
+out=$(realpath -m "$1")
+[[ "$out" == "$root"/build/* ]] || { echo 'output must be under build/' >&2; exit 2; }
+mkdir "$out"
+dsp=$root/src/dsp
+host=$root/src/host
+rpc_src=$root/src/rpc
+sdk=/mnt/c/Qualcomm/Hexagon_SDK/6.6.0.0
+tool=$sdk/tools/HEXAGON_Tools/19.0.07/Tools/bin
+rpc=$sdk/ipc/fastrpc
+ndk=$sdk/tools/android-ndk-r25c/toolchains/llvm/prebuilt/windows-x86_64/bin/clang.exe
+win() { wslpath -w "$1"; }
+opt=(-mcpu=hexagonv73 -mhvx -mhvx-length=128B -O2 -fPIC -fno-fast-math -ffp-contract=off)
+flags=("${opt[@]}" -fno-vectorize -fno-slp-vectorize -std=gnu99 -Wall -Wextra -Werror "${profile[@]}")
+includes=("-I$(win "$out")" "-I$(win "$dsp")" "-I$(win "$host")"
+          "-I$(win "$sdk/incs")" "-I$(win "$sdk/incs/stddef")"
+          "-I$(win "$sdk/rtos/qurt/computev73/include")" "-I$(win "$sdk/rtos/qurt/computev73/include/qurt")")
+"$rpc/qaic/Ubuntu/qaic" -I "$sdk/incs" -o "$out" "$rpc_src/qcs_decoder_block.idl"
+sources=("$dsp/decoder_block.c" "$rpc_src/service.c" "$dsp/linear_hvx.c"
+         "$dsp/quantize_amax.c" "$dsp/quantize_values.c" "$dsp/scale_output.c")
+objects=()
+for file in "${sources[@]}"; do
+    name=$(basename "$file" .c)
+    objects+=("$(win "$out/$name.o")")
+    "$tool/hexagon-clang.exe" "${flags[@]}" "${includes[@]}" -c "$(win "$file")" -o "${objects[-1]}"
+done
+skel=$(win "$out/skel.o")
+"$tool/hexagon-clang.exe" "${opt[@]}" "${includes[@]}" -w -c "$(win "$out/qcs_decoder_block_skel.c")" -o "$skel"
+"$tool/hexagon-clang.exe" -mcpu=hexagonv73 -shared -fPIC -Wl,-Bsymbolic -Wl,--no-threads \
+    "${objects[@]}" "$skel" -lc -lm -o "$(win "$out/libqcs_decoder_block_skel.so")"
+readelf --dyn-syms --wide "$out/libqcs_decoder_block_skel.so" > "$out/symbols.txt"
+awk '$7 != "UND" { defined[$8] = 1 }
+     END { exit !(defined["qcs_decoder_block_open"] && defined["qcs_decoder_block_close"] &&
+                  defined["qcs_decoder_block_run"] && defined["qcs_decoder_block_skel_handle_invoke"]) }' "$out/symbols.txt"
+host_flags=(--target=aarch64-linux-android26 -O2 -std=c11 -Wall -Wextra -Werror -ffp-contract=off "${profile[@]}"
+            "-I$(win "$out")" "-I$(win "$host")" "-I$(win "$dsp")"
+            "-isystem$(win "$sdk/incs")" "-isystem$(win "$sdk/incs/stddef")")
+"$ndk" "${host_flags[@]}" -c "$(win "$host/$host_src")" -o "$(win "$out/host.o")"
+"$ndk" "${host_flags[@]}" -w -c "$(win "$out/qcs_decoder_block_stub.c")" -o "$(win "$out/stub.o")"
+"$ndk" --target=aarch64-linux-android26 "$(win "$out/host.o")" "$(win "$out/stub.o")" \
+    "$(win "$rpc/remote/ship/android_aarch64/libcdsprpc.so")" -ldl -lm -o "$(win "$out/decoder_block_host")"
+"$tool/hexagon-llvm-objdump.exe" -d "$(win "$out/libqcs_decoder_block_skel.so")" > "$out/disassembly.txt"
+# Rejects a skel whose deepest call chain exceeds the stack budget.
+python3 "$root/tools/stack_audit.py" "$out/disassembly.txt" | tee "$out/stack-audit.txt"
+# Worker threads have their own, smaller stacks.
+if grep -q '<decoder_block_worker_main>:' "$out/disassembly.txt"; then
+    python3 "$root/tools/stack_audit.py" "$out/disassembly.txt" decoder_block_worker_main 4096 | tee -a "$out/stack-audit.txt"
+fi
+{
+    printf 'source_commit %s\nsdk %s\ndsp_flags %s\nhost_flags %s\n' \
+        "$(git rev-parse HEAD)" "$sdk" "${flags[*]}" "${host_flags[*]}"
+    sha256sum "${sources[@]}" "$dsp/"{attention_hvx.h,ffn_parallel.h,worker_pool.h,decoder_block.h,linear_hvx.h,kernels.h} \
+        "$host/call_guard.h" "$host/$host_src" "$rpc_src/qcs_decoder_block.idl" "$root/scripts/build.sh" \
+        "$root/tools/stack_audit.py"
+    cd "$out"
+    sha256sum decoder_block_host libqcs_decoder_block_skel.so qcs_decoder_block_skel.c qcs_decoder_block_stub.c disassembly.txt symbols.txt
+} > "$out/build-identity.txt"

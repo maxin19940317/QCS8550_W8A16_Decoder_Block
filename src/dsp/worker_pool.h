@@ -60,17 +60,17 @@ static void decoder_block_part_run(const struct decoder_block_job *j, int part, 
         for (int o = begin; o < begin + n; o += DECODER_BLOCK_PF_TILE) {
             const int m = begin + n - o < DECODER_BLOCK_PF_TILE ? begin + n - o : DECODER_BLOCK_PF_TILE;
             for (int t = 0; t < j->tokens; ++t) {
-                dot_p3(j->w + (size_t)o * j->width, j->aq + (size_t)t * j->width, j->width, m, low, high,
+                decoder_linear_dot(j->w + (size_t)o * j->width, j->aq + (size_t)t * j->width, j->width, m, low, high,
                        j->sum + begin, 0, 0, j->w + (size_t)j->width * j->count);
-                p_tail(j->sum + begin, j->scale + o, j->a_scales[t], m, j->y + (size_t)t * j->y_stride + o);
+                decoder_scale_output(j->sum + begin, j->scale + o, j->a_scales[t], m, j->y + (size_t)t * j->y_stride + o);
             }
         }
         return;
     }
 #endif
-    dot_p3(j->w + (size_t)begin * j->width, j->aq, j->width, n, low, high, j->sum + begin, 0, 0,
+    decoder_linear_dot(j->w + (size_t)begin * j->width, j->aq, j->width, n, low, high, j->sum + begin, 0, 0,
            j->w + (size_t)j->width * j->count);
-    p_tail(j->sum + begin, j->scale + begin, j->a_scale, n, j->y + begin);
+    decoder_scale_output(j->sum + begin, j->scale + begin, j->a_scale, n, j->y + begin);
 }
 
 // Single-worker builds use only decoder_block_part_run.
@@ -118,7 +118,7 @@ static int decoder_block_pool_start(struct decoder_block_pool *pool, int threads
         qurt_sem_init_val(&w->start, 0);
         qurt_sem_init_val(&w->done, 0);
         qurt_thread_attr_t attr;
-        char name[] = "b1w0";
+        char name[] = "dbw0";
         name[3] = (char)('1' + i);
         qurt_thread_attr_init(&attr);
         qurt_thread_attr_set_name(&attr, name);

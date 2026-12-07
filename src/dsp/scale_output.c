@@ -2,7 +2,7 @@
 // 输入为精确 INT64 S。顺序固定：p1 先算。构建须 -ffp-contract=off。
 #include "kernels.h"
 
-void p_tail(const int64_t *S, const float *d, float a_scale, int n_out, float *y) {
+void decoder_scale_output(const int64_t *S, const float *d, float a_scale, int n_out, float *y) {
     for (int n = 0; n < n_out; n++) {
         float p1 = d[n] * a_scale;
         float t1 = (float)S[n];

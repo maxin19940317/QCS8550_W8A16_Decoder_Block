@@ -70,6 +70,7 @@ and five recorded repetitions per scene.
 ## Evidence status
 
 The migrated implementation and key DSP functions are build- and
-disassembly-equivalent to the fixed source commit. Historical QCS8550 timing is
-ADVISORY because clocks were not locked. A new-project device smoke remains a
-separate verification item until the external artifacts are present.
+disassembly-equivalent to the fixed source commit. The new runner has completed
+all three smoke scenes on a hash-verified kalama device and removed its remote
+workspace afterward. All timing remains ADVISORY because clocks were not locked
+and the formal repetition protocol has not been run in this repository.

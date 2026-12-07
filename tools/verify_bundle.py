@@ -21,6 +21,16 @@ def parse_hashes(path: Path) -> Dict[str, str]:
     return result
 
 
+def manifest_inputs(path: Path) -> Dict[str, str]:
+    """Return the input entries of the manifest.
+
+    A bare name is an input file and evidence/NAME is an archived device result; nothing else is allowed."""
+    entries = parse_hashes(path)
+    if any("/" in name and not re.fullmatch(r"evidence/[^/]+", name) for name in entries):
+        raise ValueError("unknown path in manifest: {}".format(path))
+    return {name: value for name, value in entries.items() if "/" not in name}
+
+
 def verify(root: Path) -> List[str]:
     errors = []  # type: List[str]
     if not root.is_dir():

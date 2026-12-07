@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import summarize
 from run_device import digest
-from verify_bundle import parse_hashes
+from verify_bundle import manifest_inputs
 
 # Same shapes as the real scenes with a handful of rows, so every case stays fast.
 SCENES = {"short": (0, 2, 1), "long": (2, 4, 1), "prefill": (0, 2, 2)}
@@ -45,7 +45,7 @@ def fake_run(root, mode="formal", step_ns=1000):
     run, reference = root / "run", root / "ref"
     run.mkdir()
     total = 1 if mode == "smoke" else 6
-    manifest = parse_hashes(ROOT / "artifacts/manifest.sha256")
+    manifest = manifest_inputs(ROOT / "artifacts/manifest.sha256")
     pair = {n: hashlib.sha256(n.encode()).hexdigest() for n in PAIR}
     hashes = "".join(f"{h}  {n}\n" for n, h in {**pair, **manifest}.items())
     (run / "inputs.sha256").write_text(hashes)

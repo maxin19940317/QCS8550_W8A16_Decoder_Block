@@ -11,7 +11,7 @@ from pathlib import Path
 from statistics import mean, median
 
 from run_device import digest
-from verify_bundle import parse_hashes, verify
+from verify_bundle import manifest_inputs, parse_hashes, verify
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = ROOT / "contracts" / "acceptance.json"
@@ -94,7 +94,7 @@ def check_build(raw):
 def check_inputs(raw):
     local = parse_hashes(raw / "inputs.sha256")
     require(local == parse_hashes(raw / "device-inputs.sha256"), "device input hashes differ")
-    for name, value in parse_hashes(ROOT / "artifacts" / "manifest.sha256").items():
+    for name, value in manifest_inputs(ROOT / "artifacts" / "manifest.sha256").items():
         require(local.get(name) == value, f"{name} differs from the manifest")
     return "manifest"
 
@@ -103,7 +103,7 @@ def check_reference(reference):
     recorded = parse_hashes(reference / "reference.sha256")
     require(recorded.get("decoder_block_ref.cpp") == digest(ROOT / "tools" / "decoder_block_ref.cpp"),
             "reference source differs")
-    for name, value in parse_hashes(ROOT / "artifacts" / "manifest.sha256").items():
+    for name, value in manifest_inputs(ROOT / "artifacts" / "manifest.sha256").items():
         require(recorded.get(name) == value, f"reference input {name} differs from the manifest")
     for scene in SCENES:
         for tensor in ("y", "k", "v"):

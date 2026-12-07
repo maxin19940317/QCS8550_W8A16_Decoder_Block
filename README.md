@@ -69,9 +69,17 @@ formal 模式每个场景做 1 次预热和 5 次记录重复。
 退出，因此 smoke 结果包不会通过验收。锁频、温度上限、持续运行、功耗、降频和
 模型质量记为 `NOT_MEASURED`。
 
+通过验收的结果归档到仓库外，把打印出的清单行加入 `artifacts/manifest.sha256`，
+再复验：
+
+```bash
+python3 tools/evidence.py pack build/device-formal build/summary ARCHIVE.tar.gz
+python3 tools/evidence.py verify ARCHIVE.tar.gz build/reference
+```
+
 ## 证据状态
 
-迁移后的实现和关键 DSP 函数与固定来源提交在构建和反汇编层面等价。新运行器已
-在一台哈希校验通过的 kalama 设备上完成全部三个 smoke 场景，并在结束后删除了
-设备端工作目录。由于时钟未锁定，且本仓库尚未执行正式重复协议，所有时间数据
-仍为 ADVISORY。
+迁移后的实现和关键 DSP 函数与固定来源提交在构建和反汇编层面等价。提交
+`46c7905` 的默认构建已在契约指定的 kalama 设备上通过 formal 验收，明细见
+`docs/evidence/migration-report.md`。由于时钟未锁定，所有时间数据仍为
+ADVISORY。

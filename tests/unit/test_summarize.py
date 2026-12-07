@@ -4,6 +4,7 @@ import argparse
 import contextlib
 import hashlib
 import io
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -21,6 +22,9 @@ from verify_bundle import parse_hashes
 SCENES = {"short": (0, 2, 1), "long": (2, 4, 1), "prefill": (0, 2, 2)}
 SOURCES = ("scripts/build.sh", "src/dsp/decoder_block.c", "src/host/benchmark.c")
 PAIR = ("decoder_block_host", "libqcs_decoder_block_skel.so")
+THERMAL = "/sys/class/thermal/thermal_zone0 fake 30000\n"
+CPUFREQ = "/sys/devices/system/cpu/cpufreq/policy0 walt 300000 300000 2016000\n"
+ENVIRONMENT = THERMAL + CPUFREQ + "\nDECODER_BLOCK_ENV_RC=0\n"
 
 
 def build_identity():
@@ -47,9 +51,11 @@ def fake_run(root, mode="formal", step_ns=1000):
     (run / "inputs.sha256").write_text(hashes)
     (run / "device-inputs.sha256").write_text(hashes)
     (run / "build-identity.txt").write_text(build_identity())
-    (run / "device.txt").write_text("kalama\nqti/kalama/kalama:13/ID/1:userdebug/test-keys\naarch64\n")
-    (run / "env-before.txt").write_text("thermal\n")
-    (run / "env-after.txt").write_text("thermal\n")
+    device = json.loads(summarize.CONTRACT.read_text())["device"]
+    (run / "device.txt").write_text(f"kalama\n{device['fingerprint']}\naarch64\n")
+    (run / "serial.sha256").write_text(device["serial_sha256"] + "\n")
+    (run / "env-before.txt").write_text(ENVIRONMENT)
+    (run / "env-after.txt").write_text(ENVIRONMENT)
     (run / "completed.txt").write_text(f"{mode} short long prefill\n")
     outputs = []
     for scene, (first, end, batch) in SCENES.items():
@@ -124,7 +130,14 @@ class AcceptanceTest(unittest.TestCase):
             "y beyond limit": ("accuracy.short", lambda r: perturb(r / "run/short/raw/rep3.y.f32", 0, 0.01)),
             "next_y": ("accuracy.prefill", lambda r: perturb(r / "run/prefill/raw/rep5.next_y.f32", 5, 0.01)),
             "one kv bit": ("kv.long", lambda r: perturb(r / "run/long/raw/rep0.initial_v.f32", 1, 2e-7)),
-            "device": ("device", lambda r: replace(r / "run/device.txt", "qti/kalama/kalama:13/ID/1:userdebug/test-keys", "")),
+            "other firmware": ("device", lambda r: replace(r / "run/device.txt", "/328:", "/329:")),
+            "other unit": ("device", lambda r: (r / "run/serial.sha256").write_text("0" * 64 + "\n")),
+            "no serial": ("device", lambda r: (r / "run/serial.sha256").unlink()),
+            "environment adb error": ("environment", lambda r: (r / "run/env-before.txt").write_text(
+                "error: device offline\n\nDECODER_BLOCK_ENV_RC=1\n")),
+            "environment partial": ("environment", lambda r: replace(r / "run/env-after.txt", "ENV_RC=0", "ENV_RC=1")),
+            "no temperature": ("environment", lambda r: replace(r / "run/env-after.txt", THERMAL, "")),
+            "no frequency": ("environment", lambda r: replace(r / "run/env-after.txt", CPUFREQ, "")),
             "variant build": ("build", lambda r: replace(r / "run/build-identity.txt", "dsp_flags -O2",
                                                          "dsp_flags -O2 -DDECODER_BLOCK_ATTN_FORCE_SCALAR")),
             "uncommitted source": ("build", lambda r: replace(r / "run/build-identity.txt",

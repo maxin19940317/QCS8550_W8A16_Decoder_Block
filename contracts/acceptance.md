@@ -10,11 +10,11 @@
 | --- | --- |
 | `collection` | `formal` 模式：每场景 1 次预热加 5 次采样，4 个 worker |
 | `bundle` | `tools/verify_bundle.py` 通过 |
-| `device` | product 为 kalama、架构 aarch64，记录完整 fingerprint |
+| `device` | product 为 kalama、架构 aarch64，完整 fingerprint 和序列号 SHA-256 与 `acceptance.json` 一致 |
 | `build` | 默认构建；`build-identity.txt` 记录的源文件与其 `source_commit` 逐字节一致；执行件哈希一致 |
 | `inputs` | 本机与设备侧哈希一致，数据文件与 `artifacts/manifest.sha256` 一致 |
 | `reference` | CPU 参考由 `tools/run_reference.py` 从清单内输入和当前参考源码生成 |
-| `environment` | 运行前后的环境记录存在（内容不设门值） |
+| `environment` | 运行前后的采集命令返回 0，且各含至少一条温度和一条 CPU 频率读数（读数不设门值） |
 | `accuracy.<场景>` | `y` 与 `next_y` 每行 relative L2 ≤ 2e-4 且 max_abs ≤ 1e-3，超限行数 0 |
 | `kv.<场景>` | K/V（含长 KV 的初始前缀和每次重复）与 CPU 参考逐字节一致 |
 | `performance.<场景>` | 完整序列或整片 wall 的 p50 ≤ 基线 × 1.10 |
@@ -30,6 +30,9 @@
 
 ## 门值依据
 
+- 设备：2026-12-07 经用户确认，只读查询当时连接的设备，固定其完整 fingerprint
+  （与 `57e6c0f` 归档 smoke 记录的一致）和序列号 SHA-256。仓库和结果包不保存
+  序列号明文；归档 smoke 没有记录序列号，因此 `device` 项判失败。
 - 精度：2026-12-07 用 CPU 参考比对提交 `57e6c0f` 的归档 smoke 输出，三场景
   `y` 的最大 relative L2 为 `6.23885e-05`、最大 max_abs 为 `2.16007e-04`，K/V
   逐字节一致。门值约为实测最大值的 3 到 5 倍。

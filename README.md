@@ -1,29 +1,26 @@
 # QCS8550 W8A16 Decoder Block
 
-This repository contains a single, complete quantized decoder block for
-QCS8550 / SM8550 Hexagon v73. The implementation is intentionally separated
-from the historical research repository so the default route, its contracts,
-and its evidence are unambiguous.
+本仓库包含一个完整的单量化 Decoder Block，面向 QCS8550 / SM8550 的 Hexagon
+v73。实现有意与历史研究仓库分离，使默认路线、契约和证据没有歧义。
 
-The block uses signed per-output-channel INT8 weights and signed per-token
-INT16 activations. The promoted default combines HVX QK/AV with prefetch,
-four-worker projections, eight-token prefill blocks, and parallel prefill FFN
-quantization. KV storage remains FP32.
+该 Block 使用逐输出通道的有符号 INT8 权重和逐 token 的有符号 INT16 激活。已
+晋级的默认组合为：带预取的 HVX QK/AV、四 worker 投影、8 token 的 prefill 分块
+和并行的 prefill FFN 量化。KV 仍以 FP32 存储。
 
-Supported validation scenarios are:
+支持的验证场景：
 
-- short-KV decode from length 0 through 511;
-- long-KV decode from length 3968 through 4095;
-- one T512 prefill followed by a decode step consuming the committed KV.
+- 短 KV decode：长度 0 到 511；
+- 长 KV decode：长度 3968 到 4095；
+- 一次 T512 prefill，随后一步 decode 消费已提交的 KV。
 
-## Prerequisites
+## 环境要求
 
-- Qualcomm Hexagon SDK `6.6.0.0` with Hexagon tools `19.0.07`;
-- Android NDK r25c bundled by that SDK;
-- Python 3.8 or newer, GCC/G++ and WSL path conversion tools;
-- an explicitly selected QCS8550 device transport for device runs.
+- Qualcomm Hexagon SDK `6.6.0.0`，Hexagon tools `19.0.07`；
+- 该 SDK 自带的 Android NDK r25c；
+- Python 3.8 或更高版本、GCC/G++ 和 WSL 路径转换工具；
+- 设备运行需要显式指定 QCS8550 设备的 transport。
 
-## Build and test
+## 构建与测试
 
 ```bash
 bash tests/run_all.sh
@@ -33,25 +30,23 @@ g++ -std=c++17 -O2 -ffp-contract=off tools/decoder_block_ref.cpp \
     -o build/decoder_block_ref
 ```
 
-All generated files stay under `build/`. The default build enables the promoted
-route. Reference variants require explicit `-DDECODER_BLOCK_*` arguments to
-`scripts/build.sh`.
+所有生成文件都在 `build/` 下。默认构建启用已晋级路线；参考变体需要向
+`scripts/build.sh` 显式传入 `-DDECODER_BLOCK_*` 参数。
 
-## Prepare external inputs
+## 准备外部输入
 
-Large model and tensor files are not stored in Git. Their accepted hashes are
-in `artifacts/input-sources.sha256` and `artifacts/manifest.sha256`.
+大型模型和张量文件不存入 Git，可接受的哈希见 `artifacts/input-sources.sha256`
+和 `artifacts/manifest.sha256`。
 
 ```bash
 python3 tools/prepare_inputs.py MODEL_SAFETENSORS WEIGHT_DIRECTORY \
     ROPE_TABLE_F32 HIDDEN_DIRECTORY build/inputs
 ```
 
-The hidden directory contains `hidden_short.f32` and `hidden_long.f32`. The
-tool creates the device images and derives `hidden_next.f32` from the long
-sequence after verifying all available hashes.
+hidden 目录包含 `hidden_short.f32` 和 `hidden_long.f32`。工具在校验全部可用哈希
+后生成设备镜像，并从长序列派生 `hidden_next.f32`。
 
-## Device run and summary
+## 设备运行与汇总
 
 ```bash
 python3 tools/run_device.py --transport TRANSPORT_ID --build build/default \
@@ -64,9 +59,8 @@ python3 tools/run_reference.py build/inputs build/reference
 python3 tools/summarize.py build/device-formal build/reference build/summary
 ```
 
-The runner rejects implicit device selection, mismatched local/device hashes,
-missing outputs and missing completion sentinels. Formal mode uses one warm-up
-and five recorded repetitions per scene.
+运行器拒绝隐式选择设备、本机与设备哈希不一致、输出缺失和完成标记缺失。
+formal 模式每个场景做 1 次预热和 5 次记录重复。
 
 ## 验收
 
@@ -75,10 +69,9 @@ and five recorded repetitions per scene.
 退出，因此 smoke 结果包不会通过验收。锁频、温度上限、持续运行、功耗、降频和
 模型质量记为 `NOT_MEASURED`。
 
-## Evidence status
+## 证据状态
 
-The migrated implementation and key DSP functions are build- and
-disassembly-equivalent to the fixed source commit. The new runner has completed
-all three smoke scenes on a hash-verified kalama device and removed its remote
-workspace afterward. All timing remains ADVISORY because clocks were not locked
-and the formal repetition protocol has not been run in this repository.
+迁移后的实现和关键 DSP 函数与固定来源提交在构建和反汇编层面等价。新运行器已
+在一台哈希校验通过的 kalama 设备上完成全部三个 smoke 场景，并在结束后删除了
+设备端工作目录。由于时钟未锁定，且本仓库尚未执行正式重复协议，所有时间数据
+仍为 ADVISORY。

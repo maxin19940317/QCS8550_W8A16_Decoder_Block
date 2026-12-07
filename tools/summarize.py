@@ -60,7 +60,9 @@ def check_device(raw, contract):
     lines = (raw / "device.txt").read_text().splitlines()
     require(len(lines) == 3 and lines[0] == contract["device"]["product"] and
             lines[2] == contract["device"]["arch"], "unexpected device properties")
-    require(re.fullmatch(r"[^/\s]+/[^/\s]+/[^/\s]+:\S+", lines[1]), "incomplete build fingerprint")
+    require(lines[1] == contract["device"]["fingerprint"], "build fingerprint differs from the contract")
+    require((raw / "serial.sha256").read_text().strip() == contract["device"]["serial_sha256"],
+            "serial number differs from the contract")
     return lines[1]
 
 
@@ -112,7 +114,14 @@ def check_reference(reference):
 
 def check_environment(raw, contract):
     for name in contract["environment"]["records"]:
-        require((raw / name).is_file() and (raw / name).stat().st_size, f"missing {name}")
+        require((raw / name).is_file(), f"missing {name}")
+        text = (raw / name).read_text()
+        # The shell loops exit 0 even when no node is readable, so the readings are checked too.
+        require(re.findall(r"^DECODER_BLOCK_ENV_RC=(-?\d+)$", text, re.M) == ["0"], f"{name}: collection failed")
+        require(re.search(r"^/sys/class/thermal/thermal_zone\d+ \S+ -?\d+$", text, re.M),
+                f"{name}: no temperature reading")
+        require(re.search(r"^/sys/devices/system/cpu/cpufreq/policy\d+ \S+( \d+){3}$", text, re.M),
+                f"{name}: no CPU frequency reading")
     return "recorded, not judged"
 
 

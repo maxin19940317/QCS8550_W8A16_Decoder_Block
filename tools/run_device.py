@@ -77,6 +77,11 @@ def run(args):
     lines = props.stdout.splitlines()
     if len(lines) != 3 or lines[0] != "kalama" or lines[2] != "aarch64":
         raise ValueError("selected device is not the expected kalama")
+    # Only the hash of the serial number is archived.
+    serial = call("get-serialno").stdout.strip()
+    if not serial or serial == "unknown":
+        raise ValueError("selected device reports no serial number")
+    (out / "serial.sha256").write_text(hashlib.sha256(serial.encode()).hexdigest() + "\n")
     call("shell", f"mkdir {remote}")
     for name, path in files.items():
         result = call("push", local_path(path), f"{remote}/{name}")
@@ -87,7 +92,12 @@ def run(args):
     if device != local:
         raise RuntimeError("device input hashes differ")
     call("shell", f"chmod 755 {remote}/decoder_block_host")
-    write_call(out / "env-before.txt", call("shell", ENVIRONMENT, check=False))
+
+    def record_environment(name):
+        result = call("shell", ENVIRONMENT, check=False)
+        (out / name).write_text(f"{result.stdout}{result.stderr}\nDECODER_BLOCK_ENV_RC={result.returncode}\n")
+
+    record_environment("env-before.txt")
 
     for scene in ("short", "long", "prefill"):
         folder = out / scene
@@ -114,7 +124,7 @@ def run(args):
             required.extend(["rep0.initial_k.f32", "rep0.initial_v.f32"])
         if any(not (raw / name).is_file() or (raw / name).stat().st_size == 0 for name in required):
             raise RuntimeError(f"{scene}: missing or empty device output")
-    write_call(out / "env-after.txt", call("shell", ENVIRONMENT, check=False))
+    record_environment("env-after.txt")
     cleanup = call("shell", f"rm -rf {remote}", check=False)
     write_call(out / "cleanup.txt", cleanup)
     if cleanup.returncode:

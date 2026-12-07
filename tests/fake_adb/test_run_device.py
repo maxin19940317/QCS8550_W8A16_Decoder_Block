@@ -7,6 +7,9 @@ import sys
 import tempfile
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+import summarize
+
 FAKE = """#!/usr/bin/env python3
 import hashlib, os, shutil, sys
 from pathlib import Path
@@ -14,7 +17,9 @@ assert sys.argv[1:3] == ['-t', '7']
 verb, *args = sys.argv[3:]
 case = os.environ['DECODER_BLOCK_CASE']
 root = Path(os.environ['DECODER_BLOCK_FAKE_ROOT'])
-if verb == 'push':
+if verb == 'get-serialno':
+    print('FAKESERIAL')
+elif verb == 'push':
     shutil.copyfile(args[0], root / Path(args[1]).name)
 elif verb == 'shell':
     cmd = args[0]
@@ -29,7 +34,11 @@ elif verb == 'shell':
         if case == 'stopped':
             sys.exit(9)
     elif 'thermal_zone' in cmd:
+        if case == 'env-fail':
+            print('error: device offline', file=sys.stderr)
+            sys.exit(1)
         print('/sys/class/thermal/thermal_zone0 fake 30000')
+        print('/sys/devices/system/cpu/cpufreq/policy0 walt 300000 300000 2016000')
     elif cmd.startswith('rm -rf '):
         if case == 'cleanup-fail':
             sys.exit(12)
@@ -70,7 +79,7 @@ class RunnerTest(unittest.TestCase):
                 f"{hashlib.sha256(n.encode()).hexdigest()}  {n}\n" for n in (host, skel)))
             fake_root = tmp / "device"
             fake_root.mkdir()
-            for case in ("pass", "cleanup-fail", "stopped", "pull-fail", "missing-output", "missing-sentinel"):
+            for case in ("pass", "env-fail", "cleanup-fail", "stopped", "pull-fail", "missing-output", "missing-sentinel"):
                 with self.subTest(case=case):
                     (fake_root / "cleaned").unlink(missing_ok=True)
                     out = tmp / case
@@ -79,13 +88,23 @@ class RunnerTest(unittest.TestCase):
                            "--inputs", str(tmp), "--output", str(out), "--mode", "smoke"]
                     run = subprocess.run(cmd, capture_output=True, text=True,
                                          env=dict(os.environ, DECODER_BLOCK_CASE=case, DECODER_BLOCK_FAKE_ROOT=str(fake_root)))
-                    self.assertEqual(run.returncode == 0, case == "pass", run.stderr)
-                    self.assertEqual((out / "completed.txt").exists(), case == "pass")
+                    # A failed environment reading does not stop collection; the judge rejects it.
+                    collected = case in ("pass", "env-fail")
+                    self.assertEqual(run.returncode == 0, collected, run.stderr)
+                    self.assertEqual((out / "completed.txt").exists(), collected)
                     self.assertTrue((out / "short/console.txt").exists())
-                    self.assertIn("thermal_zone0", (out / "env-before.txt").read_text())
-                    self.assertEqual((out / "env-after.txt").exists(), case in ("pass", "cleanup-fail"))
-                    self.assertEqual((out / "long").exists(), case in ("pass", "cleanup-fail"))
-                    self.assertEqual((fake_root / "cleaned").exists(), case == "pass")
+                    self.assertEqual((out / "env-after.txt").exists(), collected or case == "cleanup-fail")
+                    self.assertEqual((out / "long").exists(), collected or case == "cleanup-fail")
+                    self.assertEqual((fake_root / "cleaned").exists(), collected)
+                    self.assertEqual((out / "serial.sha256").read_text().strip(),
+                                     hashlib.sha256(b"FAKESERIAL").hexdigest())
+                    if collected:
+                        contract = {"environment": {"records": ["env-before.txt", "env-after.txt"]}}
+                        if case == "pass":
+                            summarize.check_environment(out, contract)
+                        else:
+                            with self.assertRaisesRegex(ValueError, "collection failed"):
+                                summarize.check_environment(out, contract)
 
 
 if __name__ == "__main__":

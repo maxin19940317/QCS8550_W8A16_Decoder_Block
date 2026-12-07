@@ -93,7 +93,7 @@ def build_whitelist() -> Dict[str, str]:
         "tools/w8a16_block_ref.cpp": "tools/decoder_block_ref.cpp",
         "docs/contracts/a16_activation_v2.md": "contracts/activation_format.md",
         "docs/contracts/w8_perchannel_format_v2.md": "contracts/weight_format.md",
-        "docs/contracts/w8a16_pc_v2_candidate.md": "contracts/decoder_block_source.md",
+        "docs/contracts/w8a16_pc_v2_candidate.md": "contracts/decoder_block.md",
         "docs/validation/2026-12-07-w8a16-b1-attribution-v0.1.md": "docs/evidence/source-attribution.md",
         "docs/validation/2026-12-07-w8a16-b1-b8-attribution-v0.1.md": "docs/evidence/source-prefill-attribution.md",
         "docs/validation/2026-12-07-w8a16-b1-attn-hvx-promotion-v0.1.md": "docs/evidence/source-attention-promotion.md",

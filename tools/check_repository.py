@@ -4,6 +4,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import List
 
 
 REQUIRED_DIRECTORIES = (
@@ -22,7 +23,7 @@ CURRENT_DOCS = ("README.md", "docs/design.md", "docs/architecture.md", "docs/per
 FORBIDDEN_DOC_TERMS = re.compile(r"\b(?:W7|B1|G[1-6])\b|phase\s*0\.", re.IGNORECASE)
 
 
-def tracked_files(root: Path) -> list[str]:
+def tracked_files(root: Path) -> List[str]:
     result = subprocess.run(
         ["git", "-C", str(root), "ls-files"],
         check=False,
@@ -35,8 +36,8 @@ def tracked_files(root: Path) -> list[str]:
     return [line for line in result.stdout.splitlines() if line]
 
 
-def check(root: Path) -> list[str]:
-    errors: list[str] = []
+def check(root: Path) -> List[str]:
+    errors = []  # type: List[str]
     for directory in REQUIRED_DIRECTORIES:
         if not (root / directory).is_dir():
             errors.append(f"missing required directory: {directory}")

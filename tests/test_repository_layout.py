@@ -3,6 +3,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -10,7 +11,7 @@ CHECKER = ROOT / "tools" / "check_repository.py"
 
 
 class RepositoryLayoutTest(unittest.TestCase):
-    def run_checker(self, root: Path) -> subprocess.CompletedProcess[str]:
+    def run_checker(self, root: Path) -> Any:
         return subprocess.run(
             [sys.executable, str(CHECKER), str(root)],
             text=True,

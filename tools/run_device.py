@@ -104,6 +104,10 @@ def run(args):
             required.extend(["rep0.initial_k.f32", "rep0.initial_v.f32"])
         if any(not (raw / name).is_file() or (raw / name).stat().st_size == 0 for name in required):
             raise RuntimeError(f"{scene}: missing or empty device output")
+    cleanup = call("shell", f"rm -rf {remote}", check=False)
+    write_call(out / "cleanup.txt", cleanup)
+    if cleanup.returncode:
+        raise RuntimeError("device output was collected but remote cleanup failed")
     (out / "completed.txt").write_text(f"{args.mode} short long prefill\n")
 
 

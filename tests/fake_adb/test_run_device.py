@@ -28,6 +28,10 @@ elif verb == 'shell':
             print('DECODER_BLOCK_RC=9' if case == 'stopped' else 'DECODER_BLOCK_RC=0')
         if case == 'stopped':
             sys.exit(9)
+    elif cmd.startswith('rm -rf '):
+        if case == 'cleanup-fail':
+            sys.exit(12)
+        (root/'cleaned').write_text('yes')
 elif verb == 'pull':
     if case == 'pull-fail':
         sys.exit(8)
@@ -64,8 +68,9 @@ class RunnerTest(unittest.TestCase):
                 f"{hashlib.sha256(n.encode()).hexdigest()}  {n}\n" for n in (host, skel)))
             fake_root = tmp / "device"
             fake_root.mkdir()
-            for case in ("pass", "stopped", "pull-fail", "missing-output", "missing-sentinel"):
+            for case in ("pass", "cleanup-fail", "stopped", "pull-fail", "missing-output", "missing-sentinel"):
                 with self.subTest(case=case):
+                    (fake_root / "cleaned").unlink(missing_ok=True)
                     out = tmp / case
                     cmd = [sys.executable, str(root / "tools/run_device.py"),
                            "--adb", str(fake), "--transport", "7", "--build", str(tmp),
@@ -75,7 +80,8 @@ class RunnerTest(unittest.TestCase):
                     self.assertEqual(run.returncode == 0, case == "pass", run.stderr)
                     self.assertEqual((out / "completed.txt").exists(), case == "pass")
                     self.assertTrue((out / "short/console.txt").exists())
-                    self.assertEqual((out / "long").exists(), case == "pass")
+                    self.assertEqual((out / "long").exists(), case in ("pass", "cleanup-fail"))
+                    self.assertEqual((fake_root / "cleaned").exists(), case == "pass")
 
 
 if __name__ == "__main__":

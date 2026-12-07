@@ -1,0 +1,74 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+Project scope, stable rules and engineering discipline live in AGENTS.md:
+
+@AGENTS.md
+
+## Environment
+
+Everything runs inside WSL (`ubuntu-20.04`). From a Windows shell, wrap commands as
+`wsl -d ubuntu-20.04 --cd /home/maxin/Code/QNN/QCS8550_W8A16_Decoder_Block -- <command>`,
+and run git there too: Windows git over the UNC path reports false file-mode changes.
+
+The build calls Windows executables from `/mnt/c/Qualcomm/Hexagon_SDK/6.6.0.0` (hence `wslpath`).
+Host Python is 3.8, so do not use 3.9+ APIs. There is no linter; C is compiled with `-Wall -Wextra -Werror`.
+
+## Commands
+
+```bash
+bash tests/run_all.sh                       # Python tests, host call-guard test, hexagon-sim attention test
+bash tests/integration/test_call_guard.sh   # gcc only
+bash tests/unit/test_attention_hvx.sh       # needs the Hexagon SDK
+
+# one Python test module / case
+PYTHONPATH=tools:tests python3 -m unittest unit.test_summarize
+PYTHONPATH=tools:tests python3 -m unittest fake_adb.test_run_device
+PYTHONPATH=tools:tests python3 -m unittest test_build_contract.BuildContractTest.test_default_and_profile_are_separate
+
+bash scripts/build.sh build/default             # the output directory must not exist yet
+bash scripts/build.sh build/profile --profile   # also swaps the host to src/host/profile.c
+g++ -std=c++17 -O2 -ffp-contract=off tools/decoder_block_ref.cpp -o build/decoder_block_ref
+```
+
+README.md has the input preparation, device run (`run_device.py --transport ID`, never implicit),
+bundle verification and summary commands.
+
+## Architecture
+
+One block call is one FastRPC data-plane RPC:
+
+- `src/host/benchmark.c` → `call_guard.h`: the RPC writes a staging buffer; caller output is committed
+  only after transport, reply envelope (status, backend, worker count, KV length) and finiteness pass.
+- `src/rpc/` (`qcs_decoder_block.idl`, `service.c`): session lifecycle and the mapping onto the block API.
+  `qaic` generates the stub and skel into the build directory.
+- `src/dsp/decoder_block.c`: RMSNorm → q/k/v → RoPE → attention → o → residual → RMSNorm →
+  gate/up → SwiGLU → down → residual. New KV rows are staged and the length advances only on success.
+  `decoder_block.h` defines the model dimensions, image layouts, status codes and response struct.
+- `tools/decoder_block_ref.cpp`: independent CPU reference. It must not share DSP kernel code.
+
+`contracts/` freezes the weight format, activation quantization and call semantics (including FP32
+operation order). `docs/architecture.md` and `docs/design.md` describe the intent; the docs are in Chinese.
+
+### Build variants
+
+Defaults are `#define`s in `decoder_block.h` and `decoder_block.c`. `*_AB` builds select an arm per call
+through bits 16+ of the `expected` RPC argument, and only one AB switch is allowed per build. `*_AUDIT`
+and `DECODER_BLOCK_PROFILE` add fields to `struct decoder_block_response`, so DSP and host must be built
+together.
+
+## Constraints enforced by the tooling
+
+- A new `-D` switch must be added to the allowlist in `scripts/build.sh`.
+- A new source or header must be added to the `sources` list and/or the `build-identity.txt` hash list there.
+- `run_device.py` refuses a host/skel pair whose hashes differ from `build-identity.txt`.
+- The build fails if `tools/stack_audit.py` exceeds the budget (8192 bytes per call chain, 4096 per worker).
+- `tools/check_repository.py` and the layout tests reject legacy identifiers (`w7`, `b1`, ...) in paths,
+  current docs and DSP sources, and require the promoted default macros.
+
+## Provenance
+
+The code was migrated from a historical repository at a fixed commit (`docs/provenance.md`,
+`artifacts/source-files.sha256`). `docs/evidence/migration-report.md` lists what is and is not yet
+verified in this repository; all timing there is advisory.

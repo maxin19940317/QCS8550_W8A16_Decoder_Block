@@ -60,12 +60,20 @@ python3 tools/verify_bundle.py build/device-smoke
 
 python3 tools/run_device.py --transport TRANSPORT_ID --build build/default \
     --inputs build/inputs --output build/device-formal --mode formal
+python3 tools/run_reference.py build/inputs build/reference
 python3 tools/summarize.py build/device-formal build/reference build/summary
 ```
 
 The runner rejects implicit device selection, mismatched local/device hashes,
 missing outputs and missing completion sentinels. Formal mode uses one warm-up
 and five recorded repetitions per scene.
+
+## 验收
+
+`tools/summarize.py` 按 `contracts/acceptance.json` 判定结果包（说明见
+`contracts/acceptance.md`），逐项结果写入 `verdict.tsv`。任一项不满足即非零
+退出，因此 smoke 结果包不会通过验收。锁频、温度上限、持续运行、功耗、降频和
+模型质量记为 `NOT_MEASURED`。
 
 ## Evidence status
 

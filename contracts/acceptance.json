@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "device": {"product": "kalama", "arch": "aarch64"},
+  "collection": {"mode": "formal", "warmup": 1, "samples": 5, "workers": 4},
+  "accuracy": {"max_relative_l2": 2e-4, "max_abs": 1e-3, "max_exceeding_rows": 0},
+  "kv": {"byte_identical": true},
+  "performance": {
+    "allowed_regression": 0.10,
+    "baseline_ms": {"short": 3917.780, "long": 2501.019, "prefill": 1877.545}
+  },
+  "environment": {"records": ["env-before.txt", "env-after.txt"]},
+  "not_measured": ["clock_lock", "temperature_limit", "sustained_run", "power", "throttling", "model_quality"]
+}

@@ -1,0 +1,49 @@
+# 验收门线契约
+
+机器可读的门值在 `acceptance.json`，唯一判定入口是 `tools/summarize.py`。任一项
+不满足时它以非零状态退出，逐项结果写入输出目录的 `verdict.tsv`。本文解释各项
+含义；数值以 `acceptance.json` 为准。
+
+## 判定项
+
+| 项 | 通过条件 |
+| --- | --- |
+| `collection` | `formal` 模式：每场景 1 次预热加 5 次采样，4 个 worker |
+| `bundle` | `tools/verify_bundle.py` 通过 |
+| `device` | product 为 kalama、架构 aarch64，记录完整 fingerprint |
+| `build` | 默认构建；`build-identity.txt` 记录的源文件与其 `source_commit` 逐字节一致；执行件哈希一致 |
+| `inputs` | 本机与设备侧哈希一致，数据文件与 `artifacts/manifest.sha256` 一致 |
+| `reference` | CPU 参考由 `tools/run_reference.py` 从清单内输入和当前参考源码生成 |
+| `environment` | 运行前后的环境记录存在（内容不设门值） |
+| `accuracy.<场景>` | `y` 与 `next_y` 每行 relative L2 ≤ 2e-4 且 max_abs ≤ 1e-3，超限行数 0 |
+| `kv.<场景>` | K/V（含长 KV 的初始前缀和每次重复）与 CPU 参考逐字节一致 |
+| `performance.<场景>` | 完整序列或整片 wall 的 p50 ≤ 基线 × 1.10 |
+
+| 场景 | 基线 p50 | 上限 |
+| --- | ---: | ---: |
+| short | 3917.780 ms | 4309.558 ms |
+| long | 2501.019 ms | 2751.121 ms |
+| prefill | 1877.545 ms | 2065.300 ms |
+
+参考行的范数为 0 时，relative L2 项改用绝对 L2，门值不变。调用记录异常
+（覆盖、顺序、状态、worker 数、KV 长度、非有限值）直接失败，不生成结论。
+
+## 门值依据
+
+- 精度：2026-12-07 用 CPU 参考比对提交 `57e6c0f` 的归档 smoke 输出，三场景
+  `y` 的最大 relative L2 为 `6.23885e-05`、最大 max_abs 为 `2.16007e-04`，K/V
+  逐字节一致。门值约为实测最大值的 3 到 5 倍。
+- 性能：基线取 `docs/performance-baseline.md` 中的历史正式记录。这些数据来自
+  未锁频设备，其中 short 与 long 取自加入 prefill FFN 四 worker 之前的记录
+  （该改动不作用于单 token decode）。通过性能项只表示未超过该回退上限。
+
+## 未测项
+
+锁频、温度上限、持续运行、功耗、降频和模型质量没有门值。`verdict.tsv` 将它们
+记为 `NOT_MEASURED`，总结论 `PASS` 不覆盖这些项目。温度与 CPU 频率策略只作
+记录。
+
+## 修改门线
+
+修改 `acceptance.json` 需同时更新本文，并写明新依据。`verdict.tsv` 记录判定时
+使用的契约哈希。

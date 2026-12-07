@@ -28,6 +28,8 @@ elif verb == 'shell':
             print('DECODER_BLOCK_RC=9' if case == 'stopped' else 'DECODER_BLOCK_RC=0')
         if case == 'stopped':
             sys.exit(9)
+    elif 'thermal_zone' in cmd:
+        print('/sys/class/thermal/thermal_zone0 fake 30000')
     elif cmd.startswith('rm -rf '):
         if case == 'cleanup-fail':
             sys.exit(12)
@@ -80,6 +82,8 @@ class RunnerTest(unittest.TestCase):
                     self.assertEqual(run.returncode == 0, case == "pass", run.stderr)
                     self.assertEqual((out / "completed.txt").exists(), case == "pass")
                     self.assertTrue((out / "short/console.txt").exists())
+                    self.assertIn("thermal_zone0", (out / "env-before.txt").read_text())
+                    self.assertEqual((out / "env-after.txt").exists(), case in ("pass", "cleanup-fail"))
                     self.assertEqual((out / "long").exists(), case in ("pass", "cleanup-fail"))
                     self.assertEqual((fake_root / "cleaned").exists(), case == "pass")
 

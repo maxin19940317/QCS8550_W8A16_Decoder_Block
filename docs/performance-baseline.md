@@ -3,8 +3,9 @@
 ## 资格
 
 下列数据来自 QCS8550 真机、默认电源行为和未锁定时钟，因此均为
-**ADVISORY**。它们用于定位和规划，不是正式门值，也不代表完整模型 token
-吞吐。源码来源与报告哈希见 `artifacts/source-files.sha256`。
+**ADVISORY**。它们用于定位和规划，不代表完整模型 token 吞吐。验收契约
+`contracts/acceptance.md` 以其中三场景的历史记录为回退基线（上限为基线的
+1.10 倍），这不改变数据本身的 ADVISORY 资格。源码来源与报告哈希见 `artifacts/source-files.sha256`。
 
 ## 默认路线的固定点归因
 

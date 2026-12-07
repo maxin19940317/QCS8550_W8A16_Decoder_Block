@@ -27,6 +27,15 @@ def write_call(path, result):
     path.write_text(result.stdout + result.stderr)
 
 
+# Temperatures and CPU frequency policy are recorded as evidence and are not judged.
+ENVIRONMENT = (
+    "date -u; for z in /sys/class/thermal/thermal_zone*; do "
+    "echo $z $(cat $z/type 2>/dev/null) $(cat $z/temp 2>/dev/null); done; "
+    "for p in /sys/devices/system/cpu/cpufreq/policy*; do "
+    "echo $p $(cat $p/scaling_governor $p/scaling_cur_freq $p/scaling_min_freq $p/scaling_max_freq 2>/dev/null); done"
+)
+
+
 def run(args):
     root = Path(__file__).resolve().parents[1]
     out = args.output.resolve()
@@ -78,6 +87,7 @@ def run(args):
     if device != local:
         raise RuntimeError("device input hashes differ")
     call("shell", f"chmod 755 {remote}/decoder_block_host")
+    write_call(out / "env-before.txt", call("shell", ENVIRONMENT, check=False))
 
     for scene in ("short", "long", "prefill"):
         folder = out / scene
@@ -104,6 +114,7 @@ def run(args):
             required.extend(["rep0.initial_k.f32", "rep0.initial_v.f32"])
         if any(not (raw / name).is_file() or (raw / name).stat().st_size == 0 for name in required):
             raise RuntimeError(f"{scene}: missing or empty device output")
+    write_call(out / "env-after.txt", call("shell", ENVIRONMENT, check=False))
     cleanup = call("shell", f"rm -rf {remote}", check=False)
     write_call(out / "cleanup.txt", cleanup)
     if cleanup.returncode:

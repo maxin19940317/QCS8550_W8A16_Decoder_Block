@@ -136,16 +136,16 @@ int main(int argc, char **argv) {
         return 2;
     }
     struct run r = {0};
-    const char *hidden = "../hidden_P1.f32";
+    const char *hidden = "../hidden_short.f32";
     r.end = DECODER_BLOCK_BATCH;
     r.batch = 1;
     if (!strcmp(argv[1], "long")) {
-        hidden = "../hidden_P2.f32";
+        hidden = "../hidden_long.f32";
         r.begin = 3968;
         r.end = DECODER_BLOCK_CAPACITY;
     } else if (!strcmp(argv[1], "prefill")) {
         r.batch = DECODER_BLOCK_BATCH;
-        r.next = read_exact("../next.f32", DECODER_BLOCK_HIDDEN * 4);
+        r.next = read_exact("../hidden_next.f32", DECODER_BLOCK_HIDDEN * 4);
         if (!r.next) return 1;
     } else if (strcmp(argv[1], "short")) {
         fprintf(stderr, "invalid scene\n");

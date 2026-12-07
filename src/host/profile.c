@@ -195,8 +195,8 @@ int main(void) {
     remote_handle64 handle = 0;
     void *w = read_exact("../weights.bin", DECODER_BLOCK_WEIGHT_BYTES);
     void *c = read_exact("../constants.bin", DECODER_BLOCK_CONSTANT_BYTES);
-    float *p1 = read_exact("../hidden_P1.f32", (size_t)DECODER_BLOCK_BATCH * DECODER_BLOCK_HIDDEN * 4);
-    float *p2 = read_exact("../hidden_P2.f32", (size_t)DECODER_BLOCK_CAPACITY * DECODER_BLOCK_HIDDEN * 4);
+    float *p1 = read_exact("../hidden_short.f32", (size_t)DECODER_BLOCK_BATCH * DECODER_BLOCK_HIDDEN * 4);
+    float *p2 = read_exact("../hidden_long.f32", (size_t)DECODER_BLOCK_CAPACITY * DECODER_BLOCK_HIDDEN * 4);
     float *y = malloc((size_t)(1 + ARMS) * DECODER_BLOCK_BATCH * DECODER_BLOCK_HIDDEN * 4);
     FILE *trace = fopen("attr.tsv", "wx");
     if (!w || !c || !p1 || !p2 || !y || !trace) goto done;

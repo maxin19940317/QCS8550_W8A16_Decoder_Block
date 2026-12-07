@@ -73,7 +73,7 @@ fi
         "$(git rev-parse HEAD)" "$sdk" "${flags[*]}" "${host_flags[*]}"
     sha256sum "${sources[@]}" "$dsp/"{attention_hvx.h,ffn_parallel.h,worker_pool.h,decoder_block.h,linear_hvx.h,kernels.h} \
         "$host/call_guard.h" "$host/$host_src" "$rpc_src/qcs_decoder_block.idl" "$root/scripts/build.sh" \
-        "$root/tools/stack_audit.py"
+        "$root/tools/stack_audit.py" "$root/tools/run_device.py" "$root/tools/run_profile.py"
     cd "$out"
     sha256sum decoder_block_host libqcs_decoder_block_skel.so qcs_decoder_block_skel.c qcs_decoder_block_stub.c disassembly.txt symbols.txt
 } > "$out/build-identity.txt"

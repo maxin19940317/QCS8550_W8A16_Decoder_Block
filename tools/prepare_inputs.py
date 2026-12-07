@@ -65,12 +65,12 @@ def main():
     c = b"".join(constants(args.model)) + rope
     hidden_hashes = hashes(HIDDEN_ID)
     h = {name: pinned(args.hidden / name, hidden_hashes[name]) for name in
-         ("hidden_P1.f32", "hidden_P2.f32")}
-    if len(h["hidden_P1.f32"]) != 512 * HIDDEN_STRIDE or len(h["hidden_P2.f32"]) != 4096 * HIDDEN_STRIDE:
+         ("hidden_short.f32", "hidden_long.f32")}
+    if len(h["hidden_short.f32"]) != 512 * HIDDEN_STRIDE or len(h["hidden_long.f32"]) != 4096 * HIDDEN_STRIDE:
         raise ValueError("bad hidden state shape")
     args.output.mkdir()
     files = {"weights.bin": w, "constants.bin": c, **h,
-             "next.f32": h["hidden_P2.f32"][512 * HIDDEN_STRIDE:513 * HIDDEN_STRIDE]}
+             "hidden_next.f32": h["hidden_long.f32"][512 * HIDDEN_STRIDE:513 * HIDDEN_STRIDE]}
     for name, data in files.items():
         (args.output / name).write_bytes(data)
         print(f"{hashlib.sha256(data).hexdigest()}  {name}")

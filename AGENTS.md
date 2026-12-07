@@ -33,3 +33,4 @@ It does not claim full-model token throughput.
 - Preserve numerical expression order unless a change has an explicit test and
   evidence record.
 - Documentation and measured numbers must agree with checked-in reports.
+- 文档为中文；文档数字必须与代码/报告一致，review 逐项复算。

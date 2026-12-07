@@ -16,6 +16,60 @@ Supported validation scenarios are:
 - long-KV decode from length 3968 through 4095;
 - one T512 prefill followed by a decode step consuming the committed KV.
 
-Build, input preparation, tests, and device commands will be added as the
-fixed source migration is completed. Large model and tensor artifacts are not
-stored in Git; their required hashes live in `artifacts/manifest.sha256`.
+## Prerequisites
+
+- Qualcomm Hexagon SDK `6.6.0.0` with Hexagon tools `19.0.07`;
+- Android NDK r25c bundled by that SDK;
+- Python 3.8 or newer, GCC/G++ and WSL path conversion tools;
+- an explicitly selected QCS8550 device transport for device runs.
+
+## Build and test
+
+```bash
+bash tests/run_all.sh
+bash scripts/build.sh build/default
+bash scripts/build.sh build/profile --profile
+g++ -std=c++17 -O2 -ffp-contract=off tools/decoder_block_ref.cpp \
+    -o build/decoder_block_ref
+```
+
+All generated files stay under `build/`. The default build enables the promoted
+route. Reference variants require explicit `-DDECODER_BLOCK_*` arguments to
+`scripts/build.sh`.
+
+## Prepare external inputs
+
+Large model and tensor files are not stored in Git. Their accepted hashes are
+in `artifacts/input-sources.sha256` and `artifacts/manifest.sha256`.
+
+```bash
+python3 tools/prepare_inputs.py MODEL_SAFETENSORS WEIGHT_DIRECTORY \
+    ROPE_TABLE_F32 HIDDEN_DIRECTORY build/inputs
+```
+
+The hidden directory contains `hidden_short.f32` and `hidden_long.f32`. The
+tool creates the device images and derives `hidden_next.f32` from the long
+sequence after verifying all available hashes.
+
+## Device run and summary
+
+```bash
+python3 tools/run_device.py --transport TRANSPORT_ID --build build/default \
+    --inputs build/inputs --output build/device-smoke --mode smoke
+python3 tools/verify_bundle.py build/device-smoke
+
+python3 tools/run_device.py --transport TRANSPORT_ID --build build/default \
+    --inputs build/inputs --output build/device-formal --mode formal
+python3 tools/summarize.py build/device-formal build/reference build/summary
+```
+
+The runner rejects implicit device selection, mismatched local/device hashes,
+missing outputs and missing completion sentinels. Formal mode uses one warm-up
+and five recorded repetitions per scene.
+
+## Evidence status
+
+The migrated implementation and key DSP functions are build- and
+disassembly-equivalent to the fixed source commit. Historical QCS8550 timing is
+ADVISORY because clocks were not locked. A new-project device smoke remains a
+separate verification item until the external artifacts are present.

@@ -2,6 +2,8 @@
 4c47819074dff17df2a34ef6726001151ad8595c60a7eec967c8b8871000a3b1	docs/contracts/a16_activation_v2.md	contracts/activation_format.md
 4b51aabc5ed31c3390552c1e16168854ceb76976c7b04a73b31ce3279c06a623	docs/contracts/w8_perchannel_format_v2.md	contracts/weight_format.md
 7bac090c344f3dd0f1b7610ea74717ed7ef8b7b20d7b77e413c0f182e257040d	docs/contracts/w8a16_pc_v2_candidate.md	contracts/decoder_block.md
+c5cac2e480fd5a970379a9c0f2e5becee415815af1a730a6327fec698ededf9a	docs/validation/2026-12-03-w8pc-linear-device-probe/sim-identity.txt	artifacts/source-linear-identity.txt
+7697e053d3636ff7f9012da5789568cefc1999719743785b61b04e3168f26f12	docs/validation/2026-12-07-qnn-phase0-3c-step-d-formal-d2/freeze.txt	artifacts/source-hidden-identity.txt
 85fd6f6996cb7bcbc84e78264f7830f8a745b8e4452505fa86c4ed5ea08c1e04	docs/validation/2026-12-07-w8a16-b1-attn-hvx-promotion-v0.1.md	docs/evidence/source-attention-promotion.md
 03f7008b57f067289a426198a9a2bd8c670968b6c11048a000093f0005e3af0c	docs/validation/2026-12-07-w8a16-b1-attribution-v0.1.md	docs/evidence/source-attribution.md
 51248202ea85ecc86c34794cdf3239e0f53983c4eb58a17129c27331814db0c9	docs/validation/2026-12-07-w8a16-b1-b8-attribution-v0.1.md	docs/evidence/source-prefill-attribution.md

@@ -23,6 +23,7 @@ for arg in "${@:2}"; do
 done
 out=$(realpath -m "$1")
 [[ "$out" == "$root"/build/* ]] || { echo 'output must be under build/' >&2; exit 2; }
+mkdir -p "$(dirname "$out")"
 mkdir "$out"
 dsp=$root/src/dsp
 host=$root/src/host

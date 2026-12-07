@@ -22,3 +22,4 @@ __pycache__/
 artifacts/*
 !artifacts/manifest.sha256
 !artifacts/source-files.sha256
+!artifacts/input-sources.sha256

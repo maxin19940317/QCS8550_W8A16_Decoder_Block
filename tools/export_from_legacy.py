@@ -94,6 +94,8 @@ def build_whitelist() -> Dict[str, str]:
         "docs/contracts/a16_activation_v2.md": "contracts/activation_format.md",
         "docs/contracts/w8_perchannel_format_v2.md": "contracts/weight_format.md",
         "docs/contracts/w8a16_pc_v2_candidate.md": "contracts/decoder_block.md",
+        "docs/validation/2026-12-03-w8pc-linear-device-probe/sim-identity.txt": "artifacts/source-linear-identity.txt",
+        "docs/validation/2026-12-07-qnn-phase0-3c-step-d-formal-d2/freeze.txt": "artifacts/source-hidden-identity.txt",
         "docs/validation/2026-12-07-w8a16-b1-attribution-v0.1.md": "docs/evidence/source-attribution.md",
         "docs/validation/2026-12-07-w8a16-b1-b8-attribution-v0.1.md": "docs/evidence/source-prefill-attribution.md",
         "docs/validation/2026-12-07-w8a16-b1-attn-hvx-promotion-v0.1.md": "docs/evidence/source-attention-promotion.md",

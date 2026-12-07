@@ -2,6 +2,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 cd "$root"
+mkdir -p "$root/build"
 export PYTHONPATH="$root/tools:$root/tests${PYTHONPATH:+:$PYTHONPATH}"
 
 python3 -m unittest discover -s tests -p 'test_*.py' -v

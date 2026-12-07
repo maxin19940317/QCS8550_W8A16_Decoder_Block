@@ -11,7 +11,7 @@
   "kv": {"byte_identical": true},
   "performance": {
     "allowed_regression": 0.10,
-    "baseline_ms": {"short": 3917.780, "long": 2501.019, "prefill": 1877.545}
+    "baseline_ms": {"short": 3646.808, "long": 1461.296, "prefill": 1596.163}
   },
   "environment": {"records": ["env-before.txt", "env-after.txt"]},
   "not_measured": ["clock_lock", "temperature_limit", "sustained_run", "power", "throttling", "model_quality"]

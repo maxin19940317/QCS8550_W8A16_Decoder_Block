@@ -11,8 +11,9 @@ It does not claim full-model token throughput.
 - Main arithmetic is signed per-output-channel INT8 weight times signed
   per-token INT16 activation.
 - The default implementation is HVX attention with prefetch, four-worker
-  projections, eight-token prefill blocks, and four-worker prefill FFN
-  quantization.
+  attention head splitting for visible histories of at least 64 rows,
+  four-worker projections, eight-token prefill blocks, and four-worker
+  prefill FFN quantization.
 - Reference variants require explicit build flags and never replace the
   default silently.
 - Kernel accuracy and model quality are separate results.

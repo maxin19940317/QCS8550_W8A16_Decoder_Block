@@ -4,8 +4,19 @@
 
 下列数据来自 QCS8550 真机、默认电源行为和未锁定时钟，因此均为
 **ADVISORY**。它们用于定位和规划，不代表完整模型 token 吞吐。验收契约
-`contracts/acceptance.md` 以其中三场景的历史记录为回退基线（上限为基线的
-1.10 倍），这不改变数据本身的 ADVISORY 资格。源码来源与报告哈希见 `artifacts/source-files.sha256`。
+`contracts/acceptance.md` 以提交 `ee5770b` 的 formal 结果为回退基线（上限为基线的
+1.10 倍），这不改变数据本身的 ADVISORY 资格。源码来源与报告哈希见
+`artifacts/source-files.sha256`。
+
+## 本仓库的 formal 结果
+
+| 默认组合 | 短 KV 0→512 | 长 KV 3968→4096 | T512 prefill |
+| --- | ---: | ---: | ---: |
+| 单线程 attention（`46c7905`） | 3917.527 ms | 2479.453 ms | 1847.570 ms |
+| attention 分给四个 worker（`ee5770b`） | 3646.808 ms | 1461.296 ms | 1596.163 ms |
+
+每项为 1 次预热加 5 次采样的 wall p50。两组的输出和 K/V 逐字节一致。明细见
+`docs/evidence/migration-report.md`。
 
 ## 默认路线的固定点归因
 
@@ -41,10 +52,12 @@
 
 各正式晋级记录均对独立 CPU 参考核对三场景，28690 行记录中相对 L2 超过
 0.05 的行数为 0，最大相对 L2 为 `6.23885e-05`。K/V 与基线逐字节一致，
-T512 后续 decode 把有效长度推进到 513。以上为历史记录；最终默认组合在本仓库
-的真机复验见 `docs/evidence/migration-report.md` 的“正式验收”一节。
+T512 后续 decode 把有效长度推进到 513。以上为历史记录。
 
-## 最终默认组合的分段归因
+## 单线程 attention 组合的分段归因
+
+本节测于 attention 并行化之前。当前默认组合的分段归因未采集；并行时 profile 构建
+把 QK、softmax、AV 合计记在 QK 段。
 
 2026-12-07，提交 `2699412` 的 profile 构建，在验收契约指定的 kalama 设备上采集
 （序列号哈希和 fingerprint 已核对）。每点预热一次、记录五次，取 p50；DSP 分段为
@@ -76,10 +89,13 @@ T512 后续 decode 把有效长度推进到 513。以上为历史记录；最终
 
 ## 当前瓶颈
 
-- 长上下文 decode（L=3968）：QK、softmax、AV 三段合计约占 wall 65.3%；
-- 短上下文 decode（L=0）：gate/up 投影（28.3%）与 SwiGLU 加 down 输入量化
-  （21.1%）最大；
-- T512 prefill：gate/up 投影最大（27.7%），attention 三段合计约 20.2%。
+当前默认组合的瓶颈分布未测。上表（单线程 attention）中：
+
+- 长上下文 decode（L=3968）的 QK、softmax、AV 三段合计约占 wall 65.3%，是并行化
+  attention 的依据；
+- 短上下文 decode（L=0）以 gate/up 投影（28.3%）与 SwiGLU 加 down 输入量化
+  （21.1%）最大，这两段此后未改动；
+- T512 prefill 以 gate/up 投影最大（27.7%）。
 
 长时间降频、功耗和并发负载未测。
 

@@ -17,14 +17,15 @@ T512 prefill，报告完整调用时延与独立数值参考误差，不把单 B
 ## 默认执行路线
 
 - QK 和 AV 使用显式 HVX，并启用预取；
+- 可见历史达到 64 行时，注意力头分给四个持久 worker；
 - gate、up、down 投影各使用四个持久 worker；
 - prefill 每次处理 8 个 token；
 - prefill 的 SwiGLU 和 down 输入量化使用四个 worker；
 - decode 不启用只适用于 prefill 的 FFN 中段拆分；
 - softmax 保持现有 `expf`、求和和归一化顺序。
 
-标量 attention、关闭预取、单 worker 和逐 token prefill 只作为显式回归
-变体存在，不与默认实现并列。
+标量 attention、关闭预取、单线程 attention、单 worker 和逐 token prefill 只作为显式
+回归变体存在，不与默认实现并列。
 
 ## 调用语义
 

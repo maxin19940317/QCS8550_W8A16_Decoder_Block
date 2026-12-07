@@ -74,8 +74,35 @@
 - 原始结果包和判定结果归档为仓库外的
   `/home/maxin/Code/QNN/QCS8550_evidence/46c7905-formal.tar.gz`，SHA-256
   `eed5561a1c205191cb40c0cb536c02bb335f98df126d0a76fe829a32281bcf75`，登记在
-  `artifacts/manifest.sha256`；归档文件本身不在 Git 中，目前只有这一份；
+  `artifacts/manifest.sha256`；归档文件本身不在 Git 中，在
+  `D:\QCS8550_evidence_backup\` 另有一份副本；
 - 该结论不覆盖锁频、温度上限、持续运行、功耗、降频和模型质量。
+
+## 并行 attention 的正式验收
+
+提交 `ee5770b` 将 attention 按头分给四个 worker 并设为默认。其默认构建在同一设备上
+完成 formal 采集，总结论为 **PASS**。构建、测试和判定都在该提交的干净克隆中进行。
+
+| 场景 | p50 | min | max | 相对 `46c7905` | 收紧后上限 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| short | 3646.808 ms | 3633.482 ms | 3652.831 ms | -6.9% | 4011.489 ms |
+| long | 1461.296 ms | 1444.421 ms | 1474.046 ms | -41.1% | 1607.426 ms |
+| prefill | 1596.163 ms | 1588.431 ms | 1599.248 ms | -13.6% | 1755.779 ms |
+
+- 三场景的 62 个输出文件（含 K/V）与 `46c7905` 的单线程结果逐字节一致；
+- 误差表 28690 行，超限 0 行；`y` 最大 relative L2 `6.23885e-05`、max_abs
+  `2.16007e-04`，K/V 与 CPU 参考逐字节一致；
+- 时钟未锁定（`walt` 调频），`cpu-0-0` 温度运行前 38.8°C、运行后 40.8°C，时间
+  数据仍为 ADVISORY；
+- 默认构建栈审计：调用链 1976 字节，上限 8192；worker 1088 字节，上限 4096；
+- 该结果先在收紧前的门线（契约哈希以 `e2c563f3` 开头）下通过，之后以它为基线收紧
+  门线。归档内的判定按新契约生成，契约哈希
+  `9f94a319f84e0b48ff938c9fd9e0674d925fdc34accf158ef6bd83ada3da072c`；
+- 归档为仓库外的 `/home/maxin/Code/QNN/QCS8550_evidence/ee5770b-formal.tar.gz`，
+  SHA-256 `becb2aa8ac04d63b8776d4162f38f352e2135f77fe1c838092971f184784954a`，登记在
+  `artifacts/manifest.sha256`，在 `D:\QCS8550_evidence_backup\` 另有一份副本；
+- 该结论不覆盖锁频、温度上限、持续运行、功耗、降频和模型质量；多线程 attention
+  对功耗和长时间温度的影响未测。
 
 ## 未验证
 

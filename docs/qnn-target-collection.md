@@ -82,7 +82,8 @@ QNN 转换或运行流程。
 - [ ] `baseline_ms` 填归档中五次正式重复的 p50，不使用最小值、单次值或 kernel 时间；
 - [ ] 运行本仓库 formal 结果判定，确认 `targets.tsv` 输出 `TARGET_MET` 或
   `TARGET_MISSED`；
-- [ ] 复跑 `tests/run_all.sh`，复验既有 `46c7905-formal.tar.gz`，确认回归验收证据未失效；
+- [ ] 复跑 `tests/run_all.sh`，复验当前回归验收归档 `ee5770b-formal.tar.gz`，确认回归验收
+  证据未失效；
 - [ ] 三场景全部晋级后评审是否把 QNN 目标从独立目标升级为硬门线。
 
 ## 完成定义

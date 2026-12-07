@@ -79,7 +79,7 @@ python3 tools/evidence.py verify ARCHIVE.tar.gz build/reference
 
 ## 证据状态
 
-迁移后的实现和关键 DSP 函数与固定来源提交在构建和反汇编层面等价。提交
-`46c7905` 的默认构建已在契约指定的 kalama 设备上通过 formal 验收，明细见
-`docs/evidence/migration-report.md`。由于时钟未锁定，所有时间数据仍为
-ADVISORY。
+迁移完成时，实现和关键 DSP 函数与固定来源提交在构建和反汇编层面等价；提交
+`ee5770b` 起默认 attention 改为多线程，与来源实现不再相同。该默认构建已在契约指定
+的 kalama 设备上通过 formal 验收，输出与单线程版本逐字节一致，明细见
+`docs/evidence/migration-report.md`。由于时钟未锁定，所有时间数据仍为 ADVISORY。

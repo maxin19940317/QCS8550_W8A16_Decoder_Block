@@ -19,9 +19,10 @@ wall 记录。`tools/decoder_block_ref.cpp` 是不复用 DSP kernel 的独立 CP
 
 ## 并行与分块
 
-默认 QK/AV 使用 128 字节 HVX 并预取未来权重或 KV 行。q/k/v/o 留在调用
-线程；gate/up 和 down 分别分给四个持久 worker。`T>1` 时每 8 行组成一个
-prefill 块，SwiGLU 和 down 输入量化按 token 分给同一 worker 池。`T=1`
+默认 QK/AV 使用 128 字节 HVX 并预取未来权重或 KV 行。可见历史达到 64 行时，14 个
+注意力头分给四个持久 worker，每个头内的运算顺序不变；更短时 attention 留在调用线程。
+q/k/v/o 投影留在调用线程；gate/up 和 down 分别分给同一组 worker。`T>1` 时每 8 行组成
+一个 prefill 块，SwiGLU 和 down 输入量化按 token 分给同一 worker 池。`T=1`
 保持单行 FFN 中段，避免短调用的同步成本。
 
 ## 数值边界

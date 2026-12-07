@@ -4,8 +4,8 @@
 v73。实现有意与历史研究仓库分离，使默认路线、契约和证据没有歧义。
 
 该 Block 使用逐输出通道的有符号 INT8 权重和逐 token 的有符号 INT16 激活。已
-晋级的默认组合为：带预取的 HVX QK/AV、四 worker 投影、8 token 的 prefill 分块
-和并行的 prefill FFN 量化。KV 仍以 FP32 存储。
+晋级的默认组合为：带预取的 HVX QK/AV、按头分给四个 worker 的 attention、四 worker
+投影、8 token 的 prefill 分块和并行的 prefill FFN 量化。KV 仍以 FP32 存储。
 
 支持的验证场景：
 

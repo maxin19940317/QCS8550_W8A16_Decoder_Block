@@ -14,6 +14,7 @@ for arg in "${@:2}"; do
     case $arg in
         --profile) host_src=profile.c; profile+=(-DDECODER_BLOCK_PROFILE) ;;
         -DDECODER_BLOCK_ATTN_FORCE_SCALAR|-DDECODER_BLOCK_ATTN_NO_PREFETCH|-DDECODER_BLOCK_ATTN_HVX|-DDECODER_BLOCK_ATTN_PREFETCH|-DDECODER_BLOCK_ATTN_AB|-DDECODER_BLOCK_ATTN_AUDIT) profile+=("$arg") ;;
+        -DDECODER_BLOCK_ATTN_WORKERS=[14]|-DDECODER_BLOCK_ATTN_PARALLEL_ROWS=1|-DDECODER_BLOCK_ATTN_PARALLEL_ROWS=64|-DDECODER_BLOCK_ATTN_PARALLEL_ROWS=256|-DDECODER_BLOCK_ATTN_PARALLEL_ROWS=1024) profile+=("$arg") ;;
         -DDECODER_BLOCK_MT_AB|-DDECODER_BLOCK_GATE_UP_WORKERS=[124]|-DDECODER_BLOCK_DOWN_WORKERS=[124]) profile+=("$arg") ;;
         -DDECODER_BLOCK_MT_COMBO_GU=[24]|-DDECODER_BLOCK_MT_COMBO_DN=[24]) profile+=("$arg") ;;
         -DDECODER_BLOCK_FFN_WORKERS=1|-DDECODER_BLOCK_FFN_WORKERS=4|-DDECODER_BLOCK_FFN_DECODE|-DDECODER_BLOCK_FF_AB|-DDECODER_BLOCK_FF_AUDIT) profile+=("$arg") ;;
@@ -72,7 +73,7 @@ fi
 {
     printf 'source_commit %s\nsdk %s\ndsp_flags %s\nhost_flags %s\n' \
         "$(git rev-parse HEAD)" "$sdk" "${flags[*]}" "${host_flags[*]}"
-    sha256sum "${sources[@]}" "$dsp/"{attention_hvx.h,ffn_parallel.h,worker_pool.h,decoder_block.h,linear_hvx.h,kernels.h} \
+    sha256sum "${sources[@]}" "$dsp/"{attention_hvx.h,attention_split.h,ffn_parallel.h,worker_pool.h,decoder_block.h,linear_hvx.h,kernels.h} \
         "$host/call_guard.h" "$host/$host_src" "$rpc_src/qcs_decoder_block.idl" "$root/scripts/build.sh" \
         "$root/tools/stack_audit.py" "$root/tools/run_device.py" "$root/tools/run_profile.py"
     cd "$out"

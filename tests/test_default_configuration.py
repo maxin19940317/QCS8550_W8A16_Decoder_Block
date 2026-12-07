@@ -15,6 +15,8 @@ class DefaultConfigurationTest(unittest.TestCase):
         self.assertIn("#define DECODER_BLOCK_DOWN_WORKERS 4", header)
         self.assertIn("#define DECODER_BLOCK_PREFILL_BLOCK 8", header)
         self.assertRegex(header, r"#define DECODER_BLOCK_FFN_WORKERS 4")
+        self.assertIn("#define DECODER_BLOCK_ATTN_WORKERS 4", header)
+        self.assertIn("#define DECODER_BLOCK_ATTN_PARALLEL_ROWS 64", header)
         self.assertIn("DECODER_BLOCK_ATTN_VECTOR_PREFETCH", implementation)
         self.assertNotRegex(header, re.compile(r"^#define DECODER_BLOCK_FFN_DECODE\b", re.MULTILINE))
 

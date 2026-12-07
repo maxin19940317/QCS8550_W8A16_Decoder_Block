@@ -10,6 +10,9 @@
 #ifdef DECODER_BLOCK_FF
 #include "ffn_parallel.h"
 #endif
+#if DECODER_BLOCK_ATTN_WORKERS > 1
+#include "attention_split.h"
+#endif
 
 enum { DECODER_BLOCK_MT_MAX = 4, DECODER_BLOCK_MT_STACK = 8192 };
 
@@ -28,6 +31,9 @@ struct decoder_block_job {
 #endif
 #ifdef DECODER_BLOCK_FF
     const struct decoder_block_ff *ff;  // non-NULL selects the FFN split instead of a projection
+#endif
+#if DECODER_BLOCK_ATTN_WORKERS > 1
+    const struct decoder_block_attn *attn;  // non-NULL selects the attention split instead of a projection
 #endif
 };
 
@@ -50,6 +56,12 @@ static void decoder_block_part_run(const struct decoder_block_job *j, int part, 
 #ifdef DECODER_BLOCK_FF
     if (j->ff) {
         decoder_block_ff_part(j->ff, part, j->parts);
+        return;
+    }
+#endif
+#if DECODER_BLOCK_ATTN_WORKERS > 1
+    if (j->attn) {
+        decoder_block_attn_part(j->attn, part, j->parts);
         return;
     }
 #endif

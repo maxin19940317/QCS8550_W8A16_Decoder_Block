@@ -52,6 +52,30 @@ enum { DECODER_BLOCK_PF_MAX = 32, DECODER_BLOCK_PF_TILE = 64 };
 #if defined(DECODER_BLOCK_FF_AUDIT) && !defined(DECODER_BLOCK_FF)
 #error "DECODER_BLOCK_FF_AUDIT requires the FFN split"
 #endif
+// Threads that share the attention heads; 1 keeps attention on the calling thread. Rows attending to
+// fewer than DECODER_BLOCK_ATTN_PARALLEL_ROWS positions stay on the calling thread. Profile builds
+// charge a split attention entirely to the QK segment.
+#ifndef DECODER_BLOCK_ATTN_WORKERS
+// Default: four parts with the fixed HVX attention on the four-thread pool; reference and audit builds
+// keep one.
+#if DECODER_BLOCK_GATE_UP_WORKERS == 4 && !defined(DECODER_BLOCK_ATTN_FORCE_SCALAR) && \
+    !defined(DECODER_BLOCK_ATTN_AB) && !defined(DECODER_BLOCK_ATTN_AUDIT) && !defined(DECODER_BLOCK_MT_AB)
+#define DECODER_BLOCK_ATTN_WORKERS 4
+#else
+#define DECODER_BLOCK_ATTN_WORKERS 1
+#endif
+#endif
+#ifndef DECODER_BLOCK_ATTN_PARALLEL_ROWS
+#define DECODER_BLOCK_ATTN_PARALLEL_ROWS 64
+#endif
+#if DECODER_BLOCK_ATTN_WORKERS > 1
+#if !defined(DECODER_BLOCK_MT) || DECODER_BLOCK_ATTN_WORKERS > DECODER_BLOCK_GATE_UP_WORKERS
+#error "the attention split runs on the gate/up worker pool"
+#endif
+#if defined(DECODER_BLOCK_ATTN_FORCE_SCALAR) || defined(DECODER_BLOCK_ATTN_AB) || defined(DECODER_BLOCK_ATTN_AUDIT) || defined(DECODER_BLOCK_MT_AB)
+#error "the attention split supports only the fixed HVX attention"
+#endif
+#endif
 // DECODER_BLOCK_FF_AUDIT counters of one call: rows recomputed on one thread and how they compared.
 enum { DECODER_BLOCK_FF_CHECKED, DECODER_BLOCK_FF_MISMATCH, DECODER_BLOCK_FF_ZERO_SCALE, DECODER_BLOCK_FF_SUBNORMAL_SCALE, DECODER_BLOCK_FF_COUNTERS };
 

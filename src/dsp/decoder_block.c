@@ -95,6 +95,10 @@ struct decoder_block {
 #ifdef DECODER_BLOCK_MT
     struct decoder_block_pool pool;
 #endif
+#if DECODER_BLOCK_ATTN_WORKERS > 1
+    float split_score[DECODER_BLOCK_ATTN_WORKERS][DECODER_BLOCK_CAPACITY];
+    int split_status[DECODER_BLOCK_ATTN_WORKERS];
+#endif
 #ifdef DECODER_BLOCK_PF_AB
     int pf_block;
 #endif
@@ -286,6 +290,9 @@ static int project(struct decoder_block *b, int op, float scale, float *y) {
 #ifdef DECODER_BLOCK_FF
                                    , NULL
 #endif
+#if DECODER_BLOCK_ATTN_WORKERS > 1
+                                   , NULL
+#endif
         };
         decoder_block_pool_run(&b->pool, &job, b->low, b->high);
     } else
@@ -355,6 +362,19 @@ static void rope(float *row, int width, const float *table) {
 }
 
 static int attend(struct decoder_block *b, unsigned last) {
+#if DECODER_BLOCK_ATTN_WORKERS > 1
+    if (last + 1 >= DECODER_BLOCK_ATTN_PARALLEL_ROWS) {
+        const struct decoder_block_attn split = {b->query, b->key[0], b->next_key[0], b->value[0], b->next_value[0],
+            b->length, last + 1, ATTN_MODE(b) == DECODER_BLOCK_ATTN_VECTOR_PREFETCH, b->split_score[0], b->att,
+            b->split_status};
+        const struct decoder_block_job job = {.parts = DECODER_BLOCK_ATTN_WORKERS, .attn = &split};
+        decoder_block_pool_run(&b->pool, &job, b->low, b->high);
+        LAP(b, DECODER_BLOCK_SEG_QK);
+        for (int i = 0; i < DECODER_BLOCK_ATTN_WORKERS; ++i)
+            if (b->split_status[i]) return b->split_status[i];
+        return DECODER_BLOCK_OK;
+    }
+#endif
     for (int h = 0; h < H / D; ++h) {
         const int offset = h / 7 * D;
         float max = -1e30f;

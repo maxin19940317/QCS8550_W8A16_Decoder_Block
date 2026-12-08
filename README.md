@@ -83,3 +83,13 @@ python3 tools/evidence.py verify ARCHIVE.tar.gz build/reference
 `ee5770b` 起默认 attention 改为多线程，与来源实现不再相同。该默认构建已在契约指定
 的 kalama 设备上通过 formal 验收，输出与单线程版本逐字节一致，明细见
 `docs/evidence/migration-report.md`。由于时钟未锁定，所有时间数据仍为 ADVISORY。
+
+## 固定编码路线的宿主参考
+
+结果仅供参考（`NOT_READY`），限制见 `contracts/qnn_aligned_numeric.md`。`MODEL` 是清单
+`source/model.safetensors` 登记的模型文件。
+
+```bash
+python3 tools/qnn_candidates.py MODEL build/device-inputs/weights.bin build/qnn-candidates
+python3 tools/run_qnn_reference.py build/device-inputs build/qnn-candidates build/qnn-short     --policy fp64_combined_half_away --scene short
+```

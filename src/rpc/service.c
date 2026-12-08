@@ -3,11 +3,42 @@
 #include <AEEStdErr.h>
 #include <stdlib.h>
 #include <string.h>
+// HMX builds vote TURBO unless a corner is given: without a vote they are slower than the HVX default.
+#if defined(DECODER_BLOCK_HMX) && !defined(DECODER_BLOCK_DSP_CORNER)
+#define DECODER_BLOCK_DSP_CORNER HAP_DCVS_VCORNER_TURBO
+#endif
+#ifdef DECODER_BLOCK_DSP_CORNER
+#include <HAP_power.h>
+#endif
 
 struct session {
     struct decoder_block *block;
     void *weight, *constants;
 };
+
+#ifdef DECODER_BLOCK_DSP_CORNER
+// Pins the core and bus votes of this client to DECODER_BLOCK_DSP_CORNER. The vote ends with the process.
+static int vote_corner(void *context) {
+    HAP_power_request_t request;
+    memset(&request, 0, sizeof(request));
+    request.type = HAP_power_set_apptype;
+    request.apptype = HAP_POWER_COMPUTE_CLIENT_CLASS;
+    if (HAP_power_set(context, &request)) return -1;
+    memset(&request, 0, sizeof(request));
+    request.type = HAP_power_set_DCVS_v3;
+    request.dcvs_v3.set_dcvs_enable = TRUE;
+    request.dcvs_v3.dcvs_enable = FALSE;
+    request.dcvs_v3.set_core_params = TRUE;
+    request.dcvs_v3.core_params.min_corner = DECODER_BLOCK_DSP_CORNER;
+    request.dcvs_v3.core_params.max_corner = DECODER_BLOCK_DSP_CORNER;
+    request.dcvs_v3.core_params.target_corner = DECODER_BLOCK_DSP_CORNER;
+    request.dcvs_v3.set_bus_params = TRUE;
+    request.dcvs_v3.bus_params.min_corner = DECODER_BLOCK_DSP_CORNER;
+    request.dcvs_v3.bus_params.max_corner = DECODER_BLOCK_DSP_CORNER;
+    request.dcvs_v3.bus_params.target_corner = DECODER_BLOCK_DSP_CORNER;
+    return HAP_power_set(context, &request);
+}
+#endif
 
 int qcs_decoder_block_open(const char *uri, remote_handle64 *handle) {
     (void)uri;
@@ -33,6 +64,12 @@ int qcs_decoder_block_load(remote_handle64 handle, const unsigned char *weight, 
     *status = DECODER_BLOCK_ARGUMENT;
     if (!s || s->block || wn != DECODER_BLOCK_WEIGHT_BYTES || cn != DECODER_BLOCK_CONSTANT_BYTES)
         return AEE_SUCCESS;
+#ifdef DECODER_BLOCK_DSP_CORNER
+    if (vote_corner(s)) {
+        *status = DECODER_BLOCK_RESOURCE;
+        return AEE_SUCCESS;
+    }
+#endif
     void *w = memalign(128, wn);
     void *c = memalign(128, cn);
     *status = DECODER_BLOCK_RESOURCE;
@@ -84,7 +121,7 @@ int qcs_decoder_block_run(remote_handle64 handle, int expected, int rows,
             !(((uintptr_t)hidden | (uintptr_t)y) & 3)) {
             reply.status = decoder_block_run(s->block, expected, rows, (const float *)hidden, (float *)y);
             if (reply.status == DECODER_BLOCK_OK) {
-                reply.backend = DECODER_BLOCK_HVX;
+                reply.backend = DECODER_BLOCK_BACKEND;
 #ifdef DECODER_BLOCK_MT_AB
                 reply.workers = workers;
 #else

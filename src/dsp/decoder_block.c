@@ -3,6 +3,9 @@
 #include "decoder_block.h"
 #include "linear_hvx.h"
 #include "kernels.h"
+#ifdef DECODER_BLOCK_HMX
+#include "linear_hmx.h"
+#endif
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,7 +47,7 @@
 #define ATTN_MODE(b) DECODER_BLOCK_ATTN_VECTOR
 #endif
 
-#if defined(DECODER_BLOCK_MT) || defined(DECODER_BLOCK_PFB)
+#if defined(DECODER_BLOCK_MT) || defined(DECODER_BLOCK_PFB) || defined(DECODER_BLOCK_HMX)
 #include "worker_pool.h"
 #endif
 #if defined(DECODER_BLOCK_FF_AB)
@@ -125,6 +128,9 @@ struct decoder_block {
 #endif
 #ifdef DECODER_BLOCK_PROFILE
     uint64_t mark, ticks[DECODER_BLOCK_SEGMENTS];
+#endif
+#ifdef DECODER_BLOCK_HMX
+    struct decoder_hmx *hmx;
 #endif
 };
 #ifdef DECODER_BLOCK_PROFILE
@@ -229,6 +235,15 @@ int decoder_block_create(const void *weight, const void *constants, struct decod
         return DECODER_BLOCK_RESOURCE;
     }
 #endif
+#ifdef DECODER_BLOCK_HMX
+    if (decoder_hmx_create(b->w, widths, outputs, PROJECTIONS, &b->hmx)) {
+#ifdef DECODER_BLOCK_MT
+        decoder_block_pool_stop(&b->pool);
+#endif
+        free(b);
+        return DECODER_BLOCK_RESOURCE;
+    }
+#endif
     *out = b;
     return DECODER_BLOCK_OK;
 invalid:
@@ -237,6 +252,9 @@ invalid:
 }
 
 void decoder_block_destroy(struct decoder_block *block) {
+#ifdef DECODER_BLOCK_HMX
+    decoder_hmx_destroy(block->hmx);
+#endif
 #ifdef DECODER_BLOCK_MT
     decoder_block_pool_stop(&block->pool);
 #endif
@@ -278,8 +296,37 @@ static int quantize(struct decoder_block *b, const float *x, int width, float *s
     return DECODER_BLOCK_OK;
 }
 
+#ifdef DECODER_BLOCK_HMX
+// Calls with fewer output values than this keep the tail on the calling thread.
+enum { HMX_TAIL_PARALLEL_VALUES = 4096 };
+
+static int hmx_project(struct decoder_block *b, int op, const int16_t *aq, int tokens, const float *a_scales,
+                       float *y, int stride) {
+    const int count = outputs[op];
+    const int64_t *sum = decoder_hmx_dot(b->hmx, op, aq, tokens);
+    if (!sum) return DECODER_BLOCK_RESOURCE;
+    int nonfinite[DECODER_BLOCK_MT_MAX] = {0};
+    const struct decoder_block_tail tail = {sum, b->scale[op], a_scales, y, tokens, count, stride, nonfinite};
+    struct decoder_block_job job = {.parts = 1, .tail = &tail};
+#ifdef DECODER_BLOCK_MT
+    if (tokens * count >= HMX_TAIL_PARALLEL_VALUES) job.parts = GATE_UP_PARTS(b);
+    if (job.parts > 1)
+        decoder_block_pool_run(&b->pool, &job, b->low, b->high);
+    else
+#endif
+        decoder_block_part_run(&job, 0, b->low, b->high);
+    for (int i = 0; i < DECODER_BLOCK_MT_MAX; ++i)
+        if (nonfinite[i]) return DECODER_BLOCK_LINEAR_NUMERIC;
+    return DECODER_BLOCK_OK;
+}
+#endif
+
 static int project(struct decoder_block *b, int op, float scale, float *y) {
     const int width = widths[op], count = outputs[op];
+#ifdef DECODER_BLOCK_HMX
+    (void)width;
+    return hmx_project(b, op, b->aq, 1, &scale, y, count);
+#else
 #ifdef DECODER_BLOCK_MT
     const int parts = op == GATE || op == UP ? GATE_UP_PARTS(b) : op == DOWN ? DOWN_PARTS(b) : 1;
     if (parts > 1) {
@@ -305,6 +352,7 @@ static int project(struct decoder_block *b, int op, float scale, float *y) {
     for (int n = 0; n < count; ++n)
         if (!isfinite(y[n])) return DECODER_BLOCK_LINEAR_NUMERIC;
     return DECODER_BLOCK_OK;
+#endif
 }
 
 #ifdef DECODER_BLOCK_FF_AB
@@ -505,6 +553,9 @@ static int block_quantize(struct decoder_block *b, const float *x, int width, in
 }
 
 static int block_project(struct decoder_block *b, int op, int tokens, float *y, int stride) {
+#ifdef DECODER_BLOCK_HMX
+    return hmx_project(b, op, b->pf_aq, tokens, b->pf_scale, y, stride);
+#else
     struct decoder_block_job job = {.w = b->w[op], .aq = b->pf_aq, .scale = b->scale[op], .width = widths[op],
                          .count = outputs[op], .parts = 1, .sum = b->sum, .y = y,
                          .tokens = tokens, .a_scales = b->pf_scale, .y_stride = stride};
@@ -519,6 +570,7 @@ static int block_project(struct decoder_block *b, int op, int tokens, float *y, 
         for (int n = 0; n < outputs[op]; ++n)
             if (!isfinite(y[(size_t)t * stride + n])) return DECODER_BLOCK_LINEAR_NUMERIC;
     return DECODER_BLOCK_OK;
+#endif
 }
 
 // Rows t0 .. t0 + count of the current call. Every token goes through the same operations as row().
@@ -604,7 +656,7 @@ static int block_rows(struct decoder_block *b, unsigned t0, int count, const flo
 }
 #endif
 
-int decoder_block_run(struct decoder_block *b, unsigned expected, unsigned rows, const float *input, float *out) {
+static int run_call(struct decoder_block *b, unsigned expected, unsigned rows, const float *input, float *out) {
     if (!rows || rows > DECODER_BLOCK_BATCH || expected != b->length || rows > DECODER_BLOCK_CAPACITY - expected)
         return DECODER_BLOCK_ARGUMENT;
 #ifdef DECODER_BLOCK_PROFILE
@@ -638,4 +690,15 @@ int decoder_block_run(struct decoder_block *b, unsigned expected, unsigned rows,
     b->length += rows;
     LAP(b, DECODER_BLOCK_SEG_COMMIT);
     return DECODER_BLOCK_OK;
+}
+
+int decoder_block_run(struct decoder_block *b, unsigned expected, unsigned rows, const float *input, float *out) {
+#ifdef DECODER_BLOCK_HMX
+    if (decoder_hmx_lock(b->hmx)) return DECODER_BLOCK_RESOURCE;
+    const int rc = run_call(b, expected, rows, input, out);
+    decoder_hmx_unlock(b->hmx);
+    return rc;
+#else
+    return run_call(b, expected, rows, input, out);
+#endif
 }

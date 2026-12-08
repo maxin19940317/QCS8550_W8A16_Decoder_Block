@@ -7,6 +7,9 @@
 #include "kernels.h"
 #include <qurt.h>
 #include <stdlib.h>
+#ifdef DECODER_BLOCK_HMX
+#include <math.h>
+#endif
 #ifdef DECODER_BLOCK_FF
 #include "ffn_parallel.h"
 #endif
@@ -15,6 +18,28 @@
 #endif
 
 enum { DECODER_BLOCK_MT_MAX = 4, DECODER_BLOCK_MT_STACK = 8192 };
+
+#ifdef DECODER_BLOCK_HMX
+// Scaling and the finiteness check of HMX sums, split by output columns.
+struct decoder_block_tail {
+    const int64_t *sum;             // [tokens][count]
+    const float *scale, *a_scales;  // per output, per token
+    float *y;
+    int tokens, count, stride;
+    int *nonfinite;                 // one flag per part
+};
+
+static void decoder_block_tail_part(const struct decoder_block_tail *tail, int part, int parts) {
+    const int n = tail->count / parts, begin = part * n;
+    int bad = 0;
+    for (int t = 0; t < tail->tokens; ++t) {
+        float *y = tail->y + (size_t)t * tail->stride + begin;
+        decoder_scale_output(tail->sum + (size_t)t * tail->count + begin, tail->scale + begin, tail->a_scales[t], n, y);
+        for (int i = 0; i < n; ++i) bad |= !isfinite(y[i]);
+    }
+    tail->nonfinite[part] = bad;
+}
+#endif
 
 struct decoder_block_job {
     const int8_t *w;
@@ -35,6 +60,9 @@ struct decoder_block_job {
 #if DECODER_BLOCK_ATTN_WORKERS > 1
     const struct decoder_block_attn *attn;  // non-NULL selects the attention split instead of a projection
 #endif
+#ifdef DECODER_BLOCK_HMX
+    const struct decoder_block_tail *tail;  // non-NULL selects the HMX output tail
+#endif
 };
 
 struct decoder_block_worker {
@@ -53,6 +81,12 @@ struct decoder_block_pool {
 };
 
 static void decoder_block_part_run(const struct decoder_block_job *j, int part, uint8_t *low, int8_t *high) {
+#ifdef DECODER_BLOCK_HMX
+    if (j->tail) {
+        decoder_block_tail_part(j->tail, part, j->parts);
+        return;
+    }
+#endif
 #ifdef DECODER_BLOCK_FF
     if (j->ff) {
         decoder_block_ff_part(j->ff, part, j->parts);

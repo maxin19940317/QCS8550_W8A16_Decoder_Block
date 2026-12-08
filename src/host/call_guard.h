@@ -19,7 +19,7 @@ static inline int decoder_block_call(remote_handle64 handle, unsigned wire, unsi
     *transport = qcs_decoder_block_run(handle, wire, rows, (const unsigned char *)input, n * 4,
                               (unsigned char *)stage, n * 4, (unsigned char *)reply, sizeof(*reply));
     if (*transport || reply->magic != DECODER_BLOCK_MAGIC || reply->version != DECODER_BLOCK_VERSION ||
-        reply->status != DECODER_BLOCK_OK || reply->backend != DECODER_BLOCK_HVX || reply->workers != workers ||
+        reply->status != DECODER_BLOCK_OK || reply->backend != DECODER_BLOCK_BACKEND || reply->workers != workers ||
         reply->length != length + rows)
         return 0;
     for (size_t i = 0; i < n; ++i)

@@ -9,10 +9,12 @@ usage() {
 }
 [[ $# -ge 1 ]] || usage
 # --profile pairs the segment-timing DSP build with the attribution host.
-host_src=benchmark.c; profile=(); route=dynamic_a16_v1
+host_src=benchmark.c; profile=(); route=dynamic_a16_v1; hmx=
 for arg in "${@:2}"; do
     case $arg in
         --profile) host_src=profile.c; profile+=(-DDECODER_BLOCK_PROFILE) ;;
+        -DDECODER_BLOCK_HMX) hmx=1; profile+=("$arg") ;;
+        -DDECODER_BLOCK_DSP_CORNER=HAP_DCVS_VCORNER_SVS_PLUS|-DDECODER_BLOCK_DSP_CORNER=HAP_DCVS_VCORNER_NOM|-DDECODER_BLOCK_DSP_CORNER=HAP_DCVS_VCORNER_TURBO|-DDECODER_BLOCK_DSP_CORNER=HAP_DCVS_VCORNER_MAX) profile+=("$arg") ;;
         -DDECODER_BLOCK_ATTN_FORCE_SCALAR|-DDECODER_BLOCK_ATTN_NO_PREFETCH|-DDECODER_BLOCK_ATTN_HVX|-DDECODER_BLOCK_ATTN_PREFETCH|-DDECODER_BLOCK_ATTN_AB|-DDECODER_BLOCK_ATTN_AUDIT) profile+=("$arg") ;;
         -DDECODER_BLOCK_ATTN_WORKERS=[14]|-DDECODER_BLOCK_ATTN_PARALLEL_ROWS=1|-DDECODER_BLOCK_ATTN_PARALLEL_ROWS=64|-DDECODER_BLOCK_ATTN_PARALLEL_ROWS=256|-DDECODER_BLOCK_ATTN_PARALLEL_ROWS=1024) profile+=("$arg") ;;
         -DDECODER_BLOCK_MT_AB|-DDECODER_BLOCK_GATE_UP_WORKERS=[124]|-DDECODER_BLOCK_DOWN_WORKERS=[124]) profile+=("$arg") ;;
@@ -49,23 +51,37 @@ includes=("-I$(win "$out")" "-I$(win "$dsp")" "-I$(win "$host")"
 if [[ $route == dynamic_a16_v1 ]]; then
     sources=("$dsp/decoder_block.c" "$rpc_src/service.c" "$dsp/linear_hvx.c"
              "$dsp/quantize_amax.c" "$dsp/quantize_values.c" "$dsp/scale_output.c")
-    headers=("$dsp/"{attention_hvx.h,attention_split.h,ffn_parallel.h,worker_pool.h,decoder_block.h,linear_hvx.h,kernels.h})
+    headers=("$dsp/"{attention_hvx.h,attention_split.h,ffn_parallel.h,worker_pool.h,decoder_block.h,linear_hvx.h,linear_hmx.h,kernels.h})
 else
     sources=("$rpc_src/service_fixed.c" "$dsp/fixed/fixed_block.c" "$dsp/fixed/fixed_kernels.c"
              "$dsp/fixed/fixed_project.c" "$dsp/fixed/fixed_attention.c" "$dsp/linear_hvx.c")
     headers=("$dsp/decoder_block.h" "$dsp/linear_hvx.h" "$dsp/fixed/"{fixed_attention.h,fixed_block.h,fixed_kernels.h,fixed_profile.h,fixed_project.h})
     flags+=(-DFIXED_THREADS)  # Not a host switch: only the DSP has the worker threads.
 fi
+# HMX builds add the HexKL micro library, pinned by hash, and one source compiled with -mhmx.
+hexkl=/mnt/c/Qualcomm/HEXKL/hexkl-1.0-beta.2/hexkl_addon
+hexkl_lib=$hexkl/lib/6.6.0.0/hexagon_toolv19_v73/libhexkl_micro.a
+extra=(); libs=()
+if [[ $hmx ]]; then
+    sha256sum --quiet -c - <<SUMS
+ca3dc5b2a68c78eb96a1316877847ac194a45d319d59cd98d19301f57da9e14c  $hexkl/include/hexkl_micro.h
+e7ffdccc39cb313b923f3ebd548407c99e546ec9dec798f590502e79ed1d3262  $hexkl_lib
+SUMS
+    sources+=("$dsp/linear_hmx.c")
+    extra=("$hexkl_lib"); libs=("$(win "$hexkl_lib")")
+fi
 objects=()
 for file in "${sources[@]}"; do
     name=$(basename "$file" .c)
     objects+=("$(win "$out/$name.o")")
-    "$tool/hexagon-clang.exe" "${flags[@]}" "${includes[@]}" -c "$(win "$file")" -o "${objects[-1]}"
+    only=()
+    [[ $name != linear_hmx ]] || only=(-mhmx "-I$(win "$hexkl/include")")
+    "$tool/hexagon-clang.exe" "${flags[@]}" "${only[@]}" "${includes[@]}" -c "$(win "$file")" -o "${objects[-1]}"
 done
 skel=$(win "$out/skel.o")
 "$tool/hexagon-clang.exe" "${opt[@]}" "${includes[@]}" -w -c "$(win "$out/qcs_decoder_block_skel.c")" -o "$skel"
 "$tool/hexagon-clang.exe" -mcpu=hexagonv73 -shared -fPIC -Wl,-Bsymbolic -Wl,--no-threads \
-    "${objects[@]}" "$skel" -lc -lm -o "$(win "$out/libqcs_decoder_block_skel.so")"
+    "${objects[@]}" "$skel" "${libs[@]}" -lc -lm -o "$(win "$out/libqcs_decoder_block_skel.so")"
 readelf --dyn-syms --wide "$out/libqcs_decoder_block_skel.so" > "$out/symbols.txt"
 awk '$7 != "UND" { defined[$8] = 1 }
      END { exit !(defined["qcs_decoder_block_open"] && defined["qcs_decoder_block_close"] &&
@@ -95,7 +111,7 @@ done
 {
     printf 'source_commit %s\nroute %s\nperformance_profile regression_default\nsdk %s\ndsp_flags %s\nhost_flags %s\n' \
         "$(git rev-parse HEAD)" "$route" "$sdk" "${flags[*]}" "${host_flags[*]}"
-    sha256sum "${sources[@]}" "${headers[@]}" "${host_files[@]}" "$rpc_src/qcs_decoder_block.idl" "$root/scripts/build.sh" \
+    sha256sum "${sources[@]}" "${headers[@]}" "${extra[@]}" "${host_files[@]}" "$rpc_src/qcs_decoder_block.idl" "$root/scripts/build.sh" \
         "$root/tools/stack_audit.py" "$root/tools/run_device.py" "$root/tools/run_profile.py"
     cd "$out"
     sha256sum decoder_block_host libqcs_decoder_block_skel.so qcs_decoder_block_skel.c qcs_decoder_block_stub.c disassembly.txt symbols.txt

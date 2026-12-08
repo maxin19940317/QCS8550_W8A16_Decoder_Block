@@ -29,7 +29,8 @@ ENVIRONMENT = THERMAL + CPUFREQ + "\nDECODER_BLOCK_ENV_RC=0\n"
 
 def build_identity():
     commit = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
-    lines = [f"source_commit {commit}", "dsp_flags -O2", "host_flags -O2"]
+    lines = [f"source_commit {commit}", "route dynamic_a16_v1", "performance_profile regression_default",
+             "dsp_flags -O2", "host_flags -O2"]
     for name in SOURCES:
         data = subprocess.check_output(["git", "-C", str(ROOT), "show", f"{commit}:{name}"])
         lines.append(f"{hashlib.sha256(data).hexdigest()}  /elsewhere/{name}")
@@ -183,7 +184,7 @@ class AcceptanceTest(unittest.TestCase):
             "variant build": ("build", lambda r: replace(r / "run/build-identity.txt", "dsp_flags -O2",
                                                          "dsp_flags -O2 -DDECODER_BLOCK_ATTN_FORCE_SCALAR")),
             "uncommitted source": ("build", lambda r: replace(r / "run/build-identity.txt",
-                                                              build_identity().splitlines()[4][:64], "0" * 64)),
+                                                              build_identity().splitlines()[6][:64], "0" * 64)),
             "inputs": ("inputs", lambda r: [replace(r / "run" / f, "weights.bin", "other.bin")
                                             for f in ("inputs.sha256", "device-inputs.sha256")]),
             "reference": ("reference", lambda r: replace(r / "ref/reference.sha256", "  long/y.f32", "  long/x.f32")),
@@ -194,6 +195,58 @@ class AcceptanceTest(unittest.TestCase):
                 accepted, verdict = self.case(mutate)
                 self.assertFalse(accepted)
                 self.assertEqual(failed(verdict), {item})
+
+    def build_row(self, mutate=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_run(root)
+            if mutate:
+                mutate(root / "run/build-identity.txt")
+            accepted, verdict = judge(root)
+            rows = (root / "out/verdict.tsv").read_text().splitlines()
+            return accepted, verdict, [row for row in rows if row.startswith("build\t")]
+
+    def test_legacy_identity_is_the_dynamic_route_with_an_unchanged_build_row(self):
+        def legacy(path):
+            replace(path, "route dynamic_a16_v1\n", "")
+            replace(path, "performance_profile regression_default\n", "")
+
+        commit = build_identity().split()[1]
+        accepted, verdict, row = self.build_row(legacy)
+        self.assertTrue(accepted, verdict)
+        self.assertEqual(row, [f"build\tPASS\t{commit}\t"])
+        self.assertEqual(self.build_row()[2], row)
+
+    def test_bad_route_identity_fails_the_build_item(self):
+        cases = {
+            "route alone": lambda p: replace(p, "performance_profile regression_default\n", ""),
+            "profile alone": lambda p: replace(p, "route dynamic_a16_v1\n", ""),
+            "unknown route": lambda p: replace(p, "route dynamic_a16_v1", "route other"),
+            "legacy variant": lambda p: [replace(p, "route dynamic_a16_v1\n", ""),
+                                         replace(p, "performance_profile regression_default\n", ""),
+                                         replace(p, "dsp_flags -O2", "dsp_flags -O2 -DDECODER_BLOCK_MT_AB")],
+            "dynamic variant": lambda p: replace(p, "host_flags -O2", "host_flags -O2 -DDECODER_BLOCK_MT_AB"),
+            "fixed without its flag": lambda p: replace(p, "route dynamic_a16_v1",
+                                                        "route qnn_aligned_fixed_a16_v1"),
+        }
+        for name, mutate in cases.items():
+            with self.subTest(name=name):
+                accepted, verdict, _ = self.build_row(mutate)
+                self.assertFalse(accepted)
+                self.assertEqual(verdict["build"], "FAIL")
+
+    def test_fixed_route_uses_its_own_contract_and_cannot_pass(self):
+        def fixed(path):
+            replace(path, "route dynamic_a16_v1", "route qnn_aligned_fixed_a16_v1")
+            for field in ("dsp_flags", "host_flags"):
+                replace(path, f"{field} -O2", f"{field} -O2 -DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16")
+
+        accepted, verdict, _ = self.build_row(fixed)
+        self.assertFalse(accepted)
+        self.assertEqual(verdict["build"], "PASS")
+        self.assertEqual(verdict["contract.not_ready"], "FAIL")
+        self.assertEqual(verdict["acceptance"], "FAIL")
+        self.assertFalse([item for item in verdict if item.startswith(("accuracy.", "performance."))])
 
     def test_slow_run_fails_performance(self):
         # Two calls of 3 s each exceed every scene limit; prefill has one measured and one next call.

@@ -16,6 +16,9 @@ from verify_bundle import manifest_inputs, parse_hashes, verify
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = ROOT / "contracts" / "acceptance.json"
 TARGET_CONTRACT = ROOT / "contracts" / "qnn_target.json"
+FIXED_CONTRACT = ROOT / "contracts" / "qnn_aligned_acceptance.json"
+DYNAMIC_ROUTE, FIXED_ROUTE = "dynamic_a16_v1", "qnn_aligned_fixed_a16_v1"
+FIXED_FLAG = "-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16"
 
 SCENES = {"short": (0, 512, 1), "long": (3968, 4096, 1), "prefill": (0, 512, 512)}
 
@@ -67,14 +70,38 @@ def check_device(raw, contract):
     return lines[1]
 
 
-def check_build(raw):
-    """The build must be the default one and every recorded source must be the committed one."""
+def read_build_identity(raw):
+    """Return the identity fields and whether the route was inferred for a bundle predating it."""
     text = (raw / "build-identity.txt").read_text()
     fields = dict(line.split(" ", 1) for line in text.splitlines() if re.match(r"^[a-z_]+ ", line))
+    present = [name for name in ("route", "performance_profile") if name in fields]
+    legacy = not present
+    if legacy:
+        require("-DDECODER_BLOCK_" not in fields.get("dsp_flags", "") + fields.get("host_flags", ""),
+                "not the default build")
+        fields.update(route=DYNAMIC_ROUTE, performance_profile="regression_default")
+    require(len(present) != 1, "route and performance_profile must be recorded together")
+    require(fields["route"] in (DYNAMIC_ROUTE, FIXED_ROUTE), "unknown route")
+    return fields, legacy
+
+
+def select_acceptance(route):
+    require(route in (DYNAMIC_ROUTE, FIXED_ROUTE), "unknown route")
+    return CONTRACT if route == DYNAMIC_ROUTE else FIXED_CONTRACT
+
+
+def check_build(raw, fields):
+    """The build must match its route and every recorded source must be the committed one."""
+    text = (raw / "build-identity.txt").read_text()
     commit = fields.get("source_commit", "")
     require(re.fullmatch(r"[0-9a-f]{40}", commit), "missing source commit")
     require("dsp_flags" in fields and "host_flags" in fields, "missing build flags")
-    require("-DDECODER_BLOCK_" not in fields["dsp_flags"] + fields["host_flags"], "not the default build")
+    if fields["route"] == DYNAMIC_ROUTE:
+        require("-DDECODER_BLOCK_" not in fields["dsp_flags"] + fields["host_flags"], "not the default build")
+    else:
+        for name in ("dsp_flags", "host_flags"):
+            switches = [flag for flag in fields[name].split() if flag.startswith("-DDECODER_BLOCK_")]
+            require(switches == [FIXED_FLAG], "build flags differ from the route")
     hashes = dict(reversed(line.split(maxsplit=1)) for line in text.splitlines()
                   if re.match(r"^[0-9a-f]{64}  ", line))
     scripts = [name for name in hashes if name.endswith("/scripts/build.sh")]
@@ -126,8 +153,38 @@ def check_environment(raw, contract):
     return "recorded, not judged"
 
 
+def reject_unready(args, identity):
+    """A route whose acceptance contract is not frozen is never compared and never passes."""
+    path = select_acceptance(identity["route"])
+    contract = json.loads(path.read_text())
+    try:
+        build = ("build", "PASS", check_build(args.raw, identity), "")
+    except (OSError, ValueError) as error:
+        build = ("build", "FAIL", str(error), "")
+    verdict = [build, ("contract.not_ready", "FAIL", contract["reason"], f"status={contract['status']}"),
+               ("acceptance", "FAIL", f"contract_sha256={digest(path)}", "")]
+    args.output.mkdir()
+    with (args.output / "verdict.tsv").open("w", newline="") as outfile:
+        writer = csv.writer(outfile, delimiter="\t", lineterminator="\n")
+        writer.writerow(["item", "status", "observed", "limit"])
+        writer.writerows(verdict)
+    with (args.output / "targets.tsv").open("w", newline="") as outfile:
+        csv.writer(outfile, delimiter="\t", lineterminator="\n").writerow(
+            ["item", "status", "observed", "limit", "contract_sha256"])
+    for item, status, observed, limit in verdict:
+        print("  ".join(x for x in (status, item, observed, limit and f"(limit {limit})") if x))
+    return False
+
+
 def summarize(args):
     """Write the tables and verdict.tsv; return True only if every contract item passed."""
+    identity, identity_error = None, ""
+    try:
+        identity = read_build_identity(args.raw)[0]
+    except (OSError, ValueError) as error:
+        identity_error = str(error)
+    if identity and identity["route"] == FIXED_ROUTE:
+        return reject_unready(args, identity)
     contract = json.loads(CONTRACT.read_text())
     accuracy, performance = contract["accuracy"], contract["performance"]
     verdict = []
@@ -151,7 +208,10 @@ def summarize(args):
     problems = verify(args.raw)
     judge("bundle", not problems, "; ".join(problems), "")
     attempt("device", check_device, args.raw, contract)
-    attempt("build", check_build, args.raw)
+    if identity:
+        attempt("build", check_build, args.raw, identity)
+    else:
+        judge("build", False, identity_error, "")
     attempt("inputs", check_inputs, args.raw)
     attempt("reference", check_reference, args.reference)
     attempt("environment", check_environment, args.raw, contract)

@@ -71,7 +71,7 @@ if grep -q '<decoder_block_worker_main>:' "$out/disassembly.txt"; then
     python3 "$root/tools/stack_audit.py" "$out/disassembly.txt" decoder_block_worker_main 4096 | tee -a "$out/stack-audit.txt"
 fi
 {
-    printf 'source_commit %s\nsdk %s\ndsp_flags %s\nhost_flags %s\n' \
+    printf 'source_commit %s\nroute dynamic_a16_v1\nperformance_profile regression_default\nsdk %s\ndsp_flags %s\nhost_flags %s\n' \
         "$(git rev-parse HEAD)" "$sdk" "${flags[*]}" "${host_flags[*]}"
     sha256sum "${sources[@]}" "$dsp/"{attention_hvx.h,attention_split.h,ffn_parallel.h,worker_pool.h,decoder_block.h,linear_hvx.h,kernels.h} \
         "$host/call_guard.h" "$host/$host_src" "$rpc_src/qcs_decoder_block.idl" "$root/scripts/build.sh" \

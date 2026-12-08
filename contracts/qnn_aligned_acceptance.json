@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "route": "qnn_aligned_fixed_a16_v1",
+  "status": "NOT_READY",
+  "reason": "numeric_reference_and_device_route_not_implemented"
+}

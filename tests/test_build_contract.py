@@ -37,6 +37,20 @@ class BuildContractTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("under build", result.stdout)
 
+    def test_build_identity_names_the_dynamic_route_only(self) -> None:
+        text = BUILD.read_text(encoding="utf-8")
+        self.assertIn("route dynamic_a16_v1\\n", text)
+        self.assertIn("performance_profile regression_default\\n", text)
+        result = subprocess.run(
+            ["bash", str(BUILD), str(ROOT / "outside-build"), "-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16"],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("usage", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

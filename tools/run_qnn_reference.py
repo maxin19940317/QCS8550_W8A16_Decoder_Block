@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Run the fixed-encoding host reference for the short and long scenes.
+
+Every result is advisory: rounding, constant encodings and QNN tensors are unresolved, so the block
+status stays NOT_READY whatever the numbers are."""
+import argparse
+import array
+import json
+import subprocess
+from pathlib import Path
+
+from run_device import digest, is_within
+from verify_bundle import manifest_inputs
+
+ROOT = Path(__file__).resolve().parents[1]
+CONTRACT = ROOT / "contracts" / "qnn_aligned_numeric.json"
+SOURCES = ("tools/qnn_fixed_ref.cpp", "tools/qnn_fixed/codec.hpp", "tools/qnn_fixed/linear.hpp",
+           "tools/qnn_fixed/block.hpp")
+POLICIES = ("fp64_combined_half_away", "fp64_combined_half_even", "fp64_split_half_away",
+            "fp32_combined_half_away")
+ASSUMPTIONS = ("node_output_fp64", "masked_slots_not_evaluated", "rope_cos_sin_repeated_halves",
+               "derived_candidate_constants", "documented_candidate_weights")
+DIMENSIONS = {"hidden": 896, "heads": 14, "kv_heads": 2, "head_dim": 64, "ffn": 4864}
+INPUTS = ("weights.bin", "constants.bin", "hidden_short.f32", "hidden_long.f32")
+ROPE_BYTES = 4608 * 64 * 4
+UNRESOLVED_EXIT = 3
+
+
+def write_spec(directory, name, dimensions, graph, encodings, kv8, weights, constants, epsilon=1e-6):
+    """Write one spec file; constants are written beside it as FP64 values."""
+    lines = ["dim {hidden} {heads} {kv_heads} {head_dim} {ffn}".format(**dimensions),
+             "epsilon {!r}".format(epsilon)]
+    for tensor, e in sorted(encodings.items()):
+        lines.append("enc {} {!r} {}".format(tensor, e["scale"], e["offset"]))
+    for side, e in sorted(kv8.items()):
+        lines.append("kv8 {} {!r} {}".format(side, e["scale"], e["offset"]))
+    for weight, (path, rows, width) in sorted(weights.items()):
+        lines.append("weight {} {} {} {}".format(weight, path, rows, width))
+    for constant, values in sorted(constants.items()):
+        (directory / (constant + ".f64")).write_bytes(array.array("d", values).tobytes())
+        lines.append("const {0} {0}.f64".format(constant))
+    for node in graph["nodes"]:
+        lines.append(" ".join(["node", node["output"], node["op"]] + node["inputs"]))
+    path = directory / (name + ".spec")
+    path.write_text("\n".join(lines) + "\n")
+    return path
+
+
+def compile_reference(binary):
+    subprocess.run(["g++", "-std=c++17", "-O2", "-ffp-contract=off", "-Wall", "-Wextra", "-Werror",
+                    "-I", str(ROOT / "tools" / "qnn_fixed"), str(ROOT / "tools" / "qnn_fixed_ref.cpp"),
+                    "-o", str(binary)], check=True)
+
+
+def candidate_constants(candidates):
+    """Dequantized candidate constants, plus the exact values of those without a known encoding."""
+    described = json.loads((candidates / "constants.json").read_text())
+    values = {}
+    for name, entry in described.items():
+        if entry["status"] == "DERIVED_CANDIDATE":
+            codes = array.array("B" if entry["qmax"] == 255 else "H",
+                                (candidates / entry["codes_file"]).read_bytes())
+            values[name] = [entry["scale"] * (code + entry["offset"]) for code in codes]
+    half = DIMENSIONS["head_dim"] // 2
+    sign = described["rope_sign"]["value"]
+    values["rope_sign"] = [sign[0]] * half + [sign[1]] * half
+    values["attention_scale"] = [described["attention_scale"]["value"]]
+    for name in ("o_in_zero", "rms1_bias_reshape", "rms2_bias_reshape"):
+        values[name] = [described[name]["value"]] * DIMENSIONS["hidden"]
+    return values
+
+
+def split_weights(image, directory):
+    h, k, ffn = DIMENSIONS["hidden"], DIMENSIONS["kv_heads"] * DIMENSIONS["head_dim"], DIMENSIONS["ffn"]
+    shapes = (("q", h, h), ("k", k, h), ("v", k, h), ("o", h, h), ("gate", ffn, h), ("up", ffn, h),
+              ("down", h, ffn))
+    if len(image) != sum(rows * (width + 4) for _, rows, width in shapes):
+        raise ValueError("bad weight image length")
+    result, offset = {}, 0
+    for name, rows, width in shapes:
+        size = rows * (width + 4)
+        (directory / (name + ".w8pc")).write_bytes(image[offset:offset + size])
+        result[name + "_weight"] = (name + ".w8pc", rows, width)
+        offset += size
+    return result
+
+
+def summarize_traces(traces, output):
+    """Aggregate saturation per tensor over the executed steps."""
+    totals = {}
+    for scenario, trace in traces:
+        for line in trace.read_text().splitlines()[1:]:
+            position, tensor, _, _, low, high, count = line.split("\t")
+            entry = totals.setdefault((scenario, tensor), [0, 0, 0, None])
+            entry[0] += int(low)
+            entry[1] += int(high)
+            entry[2] += int(count)
+            if (int(low) or int(high)) and entry[3] is None:
+                entry[3] = int(position)
+    rows = ["scenario\ttensor\tlow\thigh\tcount\tfirst_saturated_position"]
+    for (scenario, tensor), (low, high, count, first) in sorted(totals.items()):
+        rows.append("{}\t{}\t{}\t{}\t{}\t{}".format(scenario, tensor, low, high, count,
+                                                    "none" if first is None else first))
+    (output / "summary.tsv").write_text("\n".join(rows) + "\n")
+
+
+def run(inputs, candidates, output, policy, scene):
+    if policy not in POLICIES:
+        raise ValueError("unknown rounding policy")
+    output = output.resolve()
+    if not is_within(output, ROOT / "build"):
+        raise ValueError("output directory must be inside build/")
+    manifest = manifest_inputs(ROOT / "artifacts" / "manifest.sha256")
+    for name in INPUTS:
+        if digest(inputs / name) != manifest[name]:
+            raise ValueError("input differs from the manifest: " + name)
+    contract = json.loads(CONTRACT.read_text())
+    output.mkdir()
+    work = output / "work"
+    work.mkdir()
+    weights = split_weights((candidates / "weights_candidate.bin").read_bytes(), work)
+    constants = candidate_constants(candidates)
+    constants_image = (inputs / "constants.bin").read_bytes()
+    (work / "rope.f32").write_bytes(constants_image[-ROPE_BYTES:])
+    binary = work / "qnn_fixed_ref"
+    compile_reference(binary)
+
+    capacity = "c512" if scene == "short" else "c4096"
+    kv8 = contract["converted_kv"][capacity]
+
+    def spec(scenario, graph):
+        return write_spec(work, scenario, DIMENSIONS, contract["graphs"][graph],
+                          contract["activation_encodings"][scenario]["tensors"], kv8, weights, constants)
+
+    def call(scenario, graph, first, steps, out, kv=None, prefix=False):
+        command = [str(binary), "--policy", policy, "--spec", str(spec(scenario, graph)),
+                   "--hidden", str(inputs / "hidden_{}.f32".format(scene)), "--rope", str(work / "rope.f32"),
+                   "--first", str(first), "--steps", str(steps), "--out", str(out)]
+        command += ["--kv-in", str(kv)] if kv else []
+        command += ["--prefix"] if prefix else []
+        subprocess.run(command, check=True)
+        return out
+
+    identity = [("scene", scene), ("policy", policy), ("block_status", "NOT_READY")]
+    identity += [("assumption", name) for name in ASSUMPTIONS]
+    identity += [("contract_sha256", digest(CONTRACT))]
+    identity += [("source_sha256 " + name, digest(ROOT / name)) for name in SOURCES + (
+        "tools/run_qnn_reference.py", "tools/qnn_candidates.py")]
+    identity += [("candidate_sha256 " + p.name, digest(p)) for p in sorted(candidates.iterdir()) if p.is_file()]
+    identity += [("input_sha256 " + name, manifest[name]) for name in INPUTS]
+
+    traces = []
+    if scene == "short":
+        head = call("short_l0", "l0", 0, 1, output / "short_l0")
+        main = call("short_stateful", "stateful", 1, 511, output / "short_stateful", kv=head)
+        traces = [("short_l0", head / "trace.tsv"), ("short_stateful", main / "trace.tsv")]
+        parts = [head, main]
+    else:
+        # The prefix rows are produced by this reference, not captured from QNN.
+        prefix = call("long_stateful", "stateful", 0, 3968, output / "long_prefix", prefix=True)
+        main = call("long_stateful", "stateful", 3968, 128, output / "long_stateful", kv=prefix)
+        traces = [("long_prefix", prefix / "trace.tsv"), ("long_stateful", main / "trace.tsv")]
+        parts = [main]
+        identity.append(("prefix_origin", "generated_by_this_reference"))
+        identity.append(("prefix_rows", "3968"))
+        tensors = contract["activation_encodings"]["long_stateful"]["tensors"]
+        for side in ("k", "v"):
+            e = tensors[side + "_out"]
+            identity.append(("prefix_encoding {}_out".format(side),
+                             "UFIXED_POINT_16 scale={!r} offset={}".format(e["scale"], e["offset"])))
+            identity.append(("prefix_sha256 {}.u16".format(side), digest(prefix / (side + ".u16"))))
+    for name in ("hidden_out.u16", "hidden_out.f32"):
+        (output / name).write_bytes(b"".join((part / name).read_bytes() for part in parts))
+    for name in ("k.u16", "v.u16"):
+        (output / name).write_bytes((main / name).read_bytes())
+    identity += [("output_sha256 " + name, digest(output / name))
+                 for name in ("hidden_out.u16", "hidden_out.f32", "k.u16", "v.u16")]
+    summarize_traces(traces, output)
+    (output / "identity.tsv").write_text("".join("{}\t{}\n".format(k, v) for k, v in identity))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("inputs", "candidates", "output"):
+        parser.add_argument(name, type=Path)
+    parser.add_argument("--policy", required=True, choices=POLICIES)
+    parser.add_argument("--scene", required=True, choices=("short", "long", "prefill"))
+    args = parser.parse_args()
+    if args.scene == "prefill":
+        parser.exit(UNRESOLVED_EXIT, "ENCODING_UNRESOLVED: no T512 encoding table is committed\n")
+    try:
+        run(args.inputs, args.candidates, args.output, args.policy, args.scene)
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+        parser.exit(1, "{}\n".format(error))
+
+
+if __name__ == "__main__":
+    main()

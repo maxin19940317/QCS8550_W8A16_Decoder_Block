@@ -1,0 +1,39 @@
+// Scalar kernels of the fixed-encoding route: real = scale * (code + offset).
+// Integer nodes follow the adjudicated QNN rules code for code; the others are FP32.
+#ifndef DECODER_BLOCK_FIXED_KERNELS_H
+#define DECODER_BLOCK_FIXED_KERNELS_H
+#include <stddef.h>
+#include <stdint.h>
+
+struct fixed_encoding {
+    double scale;
+    int32_t offset;
+};
+
+// FP32 quantization to `0..top`, half away from zero.
+int32_t fixed_quantize(float real, struct fixed_encoding e, int32_t top);
+static inline float fixed_real(int32_t code, struct fixed_encoding e) {
+    return (float)e.scale * (float)(code + e.offset);
+}
+
+// One output of a matrix product, as a U16 code of `out`. `product` is sum(w * u) over unsigned input codes.
+uint16_t fixed_product_code(int64_t product, int64_t weight_sum, int32_t input_offset, double multiplier,
+                            struct fixed_encoding out);
+// Projection of one token: `codes` is rows * width INT8 weights.
+void fixed_matmul(const int8_t *codes, const float *scales, size_t rows, size_t width, const uint16_t *x,
+                  struct fixed_encoding in, struct fixed_encoding out, uint16_t *y);
+// Add and BiasAdd; `b` repeats every `period` elements.
+void fixed_add(const uint16_t *a, struct fixed_encoding ea, const uint16_t *b, struct fixed_encoding eb, size_t period,
+               size_t n, struct fixed_encoding out, uint16_t *y);
+// K/V U16 to U8; the two scales must differ by exactly 256.
+void fixed_narrow(const uint16_t *x, size_t n, struct fixed_encoding in, struct fixed_encoding out, uint8_t *y);
+
+// FP32 nodes.
+void fixed_rmsnorm(const uint16_t *x, struct fixed_encoding in, const float *gamma, const float *bias, size_t n,
+                   float epsilon, struct fixed_encoding out, uint16_t *y);
+void fixed_mul(const uint16_t *a, struct fixed_encoding ea, const float *b, size_t period, size_t n,
+               struct fixed_encoding out, uint16_t *y);
+void fixed_softmax(const uint16_t *x, size_t n, struct fixed_encoding in, struct fixed_encoding out, float *scratch,
+                   uint16_t *y);
+void fixed_sigmoid(const uint16_t *x, size_t n, struct fixed_encoding in, struct fixed_encoding out, uint16_t *y);
+#endif

@@ -1,0 +1,21 @@
+// One decode step of the fixed-encoding route with encoded U16 KV. Statuses are those of decoder_block.h.
+#ifndef DECODER_BLOCK_FIXED_BLOCK_H
+#define DECODER_BLOCK_FIXED_BLOCK_H
+#include <stddef.h>
+#include <stdint.h>
+
+struct fixed_block;
+
+// `weights` is fixed_weights.bin and `profile` one fixed_c*.bin; both are copied.
+int fixed_block_create(const void *weights, size_t weight_bytes, const void *profile, size_t profile_bytes,
+                       struct fixed_block **block);
+void fixed_block_destroy(struct fixed_block *block);
+// Replaces the history with `rows` encoded KV rows of 128 codes each.
+int fixed_block_write_kv(struct fixed_block *block, unsigned rows, const uint16_t *k, const uint16_t *v);
+// `expected` must be the current length and lie inside the RoPE range of the profile. A failed call
+// changes neither the output, the KV nor the length.
+int fixed_block_run(struct fixed_block *block, unsigned expected, const float *hidden, uint16_t *output);
+unsigned fixed_block_length(const struct fixed_block *block);
+// Copies the first fixed_block_length() rows.
+void fixed_block_read_kv(const struct fixed_block *block, uint16_t *k, uint16_t *v);
+#endif

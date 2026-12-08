@@ -79,10 +79,32 @@ python3 tools/prepare_fixed_inputs.py \
 
 **文件：** 新增 `src/dsp/fixed/`（标量 C，FP32）和 `tests/unit/test_fixed_kernels.*`。
 
-- [ ] 整数节点（累加与换算、BiasAdd、Add、K/V U8 转换、`v_out`、重排）对参考逐码值一致。
-- [ ] RmsNorm、Softmax、Sigmoid、Mul 类用 FP32，不要求逐码值一致。
-- [ ] 整块在宿主上跑 short 和 long，用 `summarize.judge_fixed_numeric` 对 QNN 真机判定通过。
-- [ ] 变异构建（去掉 256 截断、去掉 `c & 1`）必须使测试失败。
+- [x] 整数节点（累加与换算、BiasAdd、Add、K/V U8 转换、`v_out`、重排）对参考逐码值一致。
+- [x] RmsNorm、Softmax、Sigmoid、Mul 类用 FP32，不要求逐码值一致。
+- [x] 整块在宿主上跑 short 和 long，用 `summarize.judge_fixed_numeric` 对 QNN 真机判定通过。
+- [x] 变异构建（去掉 256 截断、去掉 `c & 1`）必须使测试失败。
+
+结果（宿主 gcc，不是设备结果）：矩阵乘换算和 `hidden_in` 换算保留 FP64，使整数节点与参考逐码值
+一致；其余浮点节点为 FP32。整块对 QNN 真机六项全部通过，超限行数 0：
+
+| 场景 | 张量 | 单行最大 | 中位 | max_abs | 相同码值 / 总数 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| short | hidden_out | 4.93e-03 | 4.40e-04 | 1.42e-02 | 256377 / 458752 |
+| short | k_out | 1.18e-04 | 8.26e-05 | 1.26e-03 | 55672 / 65536 |
+| short | v_out | 1.83e-04 | 7.35e-05 | 4.08e-04 | 57680 / 65536 |
+| long | hidden_out | 3.04e-03 | 4.72e-04 | 1.02e-02 | 61932 / 114688 |
+| long | k_out | 9.33e-05 | 5.56e-05 | 9.61e-04 | 15217 / 16384 |
+| long | v_out | 1.36e-04 | 7.51e-05 | 3.41e-04 | 14990 / 16384 |
+
+复算（输出目录须为新目录）：
+
+```bash
+python3 tools/check_fixed_host.py build/device-inputs build/fixed-inputs \
+    /home/maxin/Code/QNN/QCS8550_evidence/qnn-0.3c-formal-d2.tar.gz build/<新目录>
+```
+
+`src/dsp/fixed/` 尚未进入 `scripts/build.sh`，在 Task 3 接入时加入源和哈希清单。DSP 没有硬件
+FP64，上述两处 FP64 换算和每头每行的注意力打分换算在设备上是软件浮点，耗时未测。
 
 ### Task 3：块接口与事务
 

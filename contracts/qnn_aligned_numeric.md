@@ -28,11 +28,17 @@ L0 50 个）。KV 以 `k_out`、`v_out` 编码的 U16 码值存储。
 | `derived_candidate_constants` | gamma、bias 编码由 FP32 原值推导 |
 | `documented_candidate_weights` | 权重码值按规格 §6 候选公式生成 |
 
+## QNN 证据
+
+归档 `qnn-evidence/qnn-0.3c-formal-d2.tar.gz`（哈希见清单和 JSON 的 `evidence`）含四张图、
+18 个常量、真机 `hidden_out`/`k_out`/`v_out`/`cos`/`sin` 和 long 初始 KV。权重与常量状态
+为 `QUALIFIED_BY_EVIDENCE`；`tools/run_qnn_reference.py --evidence` 直接使用归档内容。
+裁定结果见 `docs/evidence/qnn-evidence-adjudication.md`。
+
 ## 限制
 
-- 舍入、常量完整编码与码值、QNN 权重字节和边界张量均未取证；`block_status` 恒为
-  `NOT_READY`。
-- 参考结果不代表 QNN 输出，也不能用于定位与 QNN 的第一处分歧。
-- long 场景的 3968 行前缀由本参考生成，不是 QNN 实采；第 0 行用 C4096 L0 图和编码，
-  其余用 C4096 stateful。QNN 侧第 0 行的来源未取证，阶段 2 须逐项核对。
+- 中间边界张量和激活舍入未取证；`block_status` 恒为 `NOT_READY`。
+- 参考结果与 QNN 输出不逐码值一致，也还不能定位与 QNN 的第一处分歧。
+- 不带 `--qnn-prefix` 时，long 前缀由本参考生成（第 0 行用 C4096 L0，其余用 C4096
+  stateful）；QNN 的初始 KV 是 FP32 参考量化值，只有归档里的那一份。
 - T512 prefill 没有编码表，状态 `ENCODING_UNRESOLVED`。

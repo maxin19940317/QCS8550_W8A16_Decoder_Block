@@ -1708,11 +1708,11 @@
   },
   "constants": {
     "attention_scale": {
-      "code_status": "EVIDENCE_MISSING",
+      "code_status": "QUALIFIED_BY_EVIDENCE",
       "consumer": "Eltwise_Binary",
       "dtype": "UFIXED_POINT_16",
       "dtype_status": "SOURCE_COMMITTED",
-      "encoding_status": "EVIDENCE_MISSING",
+      "encoding_status": "QUALIFIED_BY_EVIDENCE",
       "shape": [
         1,
         1,
@@ -1720,29 +1720,29 @@
       ]
     },
     "down_weight": {
-      "code_status": "EVIDENCE_MISSING",
+      "code_status": "QUALIFIED_BY_EVIDENCE",
       "consumer": "FullyConnected",
       "dtype": "SFIXED_POINT_8",
       "dtype_status": "SOURCE_COMMITTED",
-      "encoding_status": "EVIDENCE_MISSING",
+      "encoding_status": "QUALIFIED_BY_EVIDENCE",
       "shape": [
         896,
         4864
       ]
     },
     "gate_weight": {
-      "code_status": "EVIDENCE_MISSING",
+      "code_status": "QUALIFIED_BY_EVIDENCE",
       "consumer": "FullyConnected",
       "dtype": "SFIXED_POINT_8",
       "dtype_status": "SOURCE_COMMITTED",
-      "encoding_status": "EVIDENCE_MISSING",
+      "encoding_status": "QUALIFIED_BY_EVIDENCE",
       "shape": [
         4864,
         896
       ]
     },
     "gqa_repeat": {
-      "code_status": "EVIDENCE_MISSING",
+      "code_status": "QUALIFIED_BY_EVIDENCE",
       "consumer": "Gather",
       "dtype": "INDEX",
       "dtype_status": "SOURCE_COMMITTED",
@@ -1752,146 +1752,146 @@
       ]
     },
     "k_bias": {
-      "code_status": "EVIDENCE_MISSING",
+      "code_status": "QUALIFIED_BY_EVIDENCE",
       "consumer": "Eltwise_Binary",
       "dtype": "UFIXED_POINT_16",
       "dtype_status": "SOURCE_COMMITTED",
-      "encoding_status": "EVIDENCE_MISSING",
+      "encoding_status": "QUALIFIED_BY_EVIDENCE",
       "shape": [
         128
       ]
     },
     "k_weight": {
-      "code_status": "EVIDENCE_MISSING",
+      "code_status": "QUALIFIED_BY_EVIDENCE",
       "consumer": "FullyConnected",
       "dtype": "SFIXED_POINT_8",
       "dtype_status": "SOURCE_COMMITTED",
-      "encoding_status": "EVIDENCE_MISSING",
+      "encoding_status": "QUALIFIED_BY_EVIDENCE",
       "shape": [
         128,
         896
       ]
     },
     "o_in_zero": {
-      "code_status": "EVIDENCE_MISSING",
+      "code_status": "QUALIFIED_BY_EVIDENCE",
       "consumer": "Eltwise_Binary",
       "dtype": "UFIXED_POINT_16",
       "dtype_status": "SOURCE_COMMITTED",
-      "encoding_status": "EVIDENCE_MISSING",
+      "encoding_status": "QUALIFIED_BY_EVIDENCE",
       "shape": [
         1,
         896
       ]
     },
     "o_weight": {
-      "code_status": "EVIDENCE_MISSING",
+      "code_status": "QUALIFIED_BY_EVIDENCE",
       "consumer": "FullyConnected",
       "dtype": "SFIXED_POINT_8",
       "dtype_status": "SOURCE_COMMITTED",
-      "encoding_status": "EVIDENCE_MISSING",
+      "encoding_status": "QUALIFIED_BY_EVIDENCE",
       "shape": [
         896,
         896
       ]
     },
     "q_bias": {
-      "code_status": "EVIDENCE_MISSING",
+      "code_status": "QUALIFIED_BY_EVIDENCE",
       "consumer": "Eltwise_Binary",
       "dtype": "UFIXED_POINT_16",
       "dtype_status": "SOURCE_COMMITTED",
-      "encoding_status": "EVIDENCE_MISSING",
+      "encoding_status": "QUALIFIED_BY_EVIDENCE",
       "shape": [
         896
       ]
     },
     "q_weight": {
-      "code_status": "EVIDENCE_MISSING",
+      "code_status": "QUALIFIED_BY_EVIDENCE",
       "consumer": "FullyConnected",
       "dtype": "SFIXED_POINT_8",
       "dtype_status": "SOURCE_COMMITTED",
-      "encoding_status": "EVIDENCE_MISSING",
+      "encoding_status": "QUALIFIED_BY_EVIDENCE",
       "shape": [
         896,
         896
       ]
     },
     "rms1_bias_reshape": {
-      "code_status": "EVIDENCE_MISSING",
+      "code_status": "QUALIFIED_BY_EVIDENCE",
       "consumer": "RmsNorm",
       "dtype": "SFIXED_POINT_32",
       "dtype_status": "SOURCE_COMMITTED",
-      "encoding_status": "EVIDENCE_MISSING",
+      "encoding_status": "QUALIFIED_BY_EVIDENCE",
       "shape": [
         896
       ]
     },
     "rms1_gamma": {
-      "code_status": "EVIDENCE_MISSING",
+      "code_status": "QUALIFIED_BY_EVIDENCE",
       "consumer": "RmsNorm",
       "dtype": "UFIXED_POINT_8",
       "dtype_status": "SOURCE_COMMITTED",
-      "encoding_status": "EVIDENCE_MISSING",
+      "encoding_status": "QUALIFIED_BY_EVIDENCE",
       "shape": [
         896
       ]
     },
     "rms2_bias_reshape": {
-      "code_status": "EVIDENCE_MISSING",
+      "code_status": "QUALIFIED_BY_EVIDENCE",
       "consumer": "RmsNorm",
       "dtype": "SFIXED_POINT_32",
       "dtype_status": "SOURCE_COMMITTED",
-      "encoding_status": "EVIDENCE_MISSING",
+      "encoding_status": "QUALIFIED_BY_EVIDENCE",
       "shape": [
         896
       ]
     },
     "rms2_gamma": {
-      "code_status": "EVIDENCE_MISSING",
+      "code_status": "QUALIFIED_BY_EVIDENCE",
       "consumer": "RmsNorm",
       "dtype": "UFIXED_POINT_8",
       "dtype_status": "SOURCE_COMMITTED",
-      "encoding_status": "EVIDENCE_MISSING",
+      "encoding_status": "QUALIFIED_BY_EVIDENCE",
       "shape": [
         896
       ]
     },
     "rope_sign": {
-      "code_status": "EVIDENCE_MISSING",
+      "code_status": "QUALIFIED_BY_EVIDENCE",
       "consumer": "Eltwise_Binary",
       "dtype": "UFIXED_POINT_16",
       "dtype_status": "SOURCE_COMMITTED",
-      "encoding_status": "EVIDENCE_MISSING",
+      "encoding_status": "QUALIFIED_BY_EVIDENCE",
       "shape": [
         64
       ]
     },
     "up_weight": {
-      "code_status": "EVIDENCE_MISSING",
+      "code_status": "QUALIFIED_BY_EVIDENCE",
       "consumer": "FullyConnected",
       "dtype": "SFIXED_POINT_8",
       "dtype_status": "SOURCE_COMMITTED",
-      "encoding_status": "EVIDENCE_MISSING",
+      "encoding_status": "QUALIFIED_BY_EVIDENCE",
       "shape": [
         4864,
         896
       ]
     },
     "v_bias": {
-      "code_status": "EVIDENCE_MISSING",
+      "code_status": "QUALIFIED_BY_EVIDENCE",
       "consumer": "Eltwise_Binary",
       "dtype": "UFIXED_POINT_16",
       "dtype_status": "SOURCE_COMMITTED",
-      "encoding_status": "EVIDENCE_MISSING",
+      "encoding_status": "QUALIFIED_BY_EVIDENCE",
       "shape": [
         128
       ]
     },
     "v_weight": {
-      "code_status": "EVIDENCE_MISSING",
+      "code_status": "QUALIFIED_BY_EVIDENCE",
       "consumer": "FullyConnected",
       "dtype": "SFIXED_POINT_8",
       "dtype_status": "SOURCE_COMMITTED",
-      "encoding_status": "EVIDENCE_MISSING",
+      "encoding_status": "QUALIFIED_BY_EVIDENCE",
       "shape": [
         128,
         896
@@ -1923,6 +1923,10 @@
         "scale": 0.034799523651599884
       }
     }
+  },
+  "evidence": {
+    "archive": "qnn-evidence/qnn-0.3c-formal-d2.tar.gz",
+    "sha256": "fd0a17b65d7270a20dff3aff267bcf6405621273bfcb6ab090afd41c123cc712"
   },
   "graphs": {
     "l0": {
@@ -2711,251 +2715,6 @@
   },
   "missing_evidence": [
     {
-      "id": "weights.q.codes",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw QNN weight bytes are not committed",
-      "required_for": "weight_rounding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "weights.q.per_row_scales",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "per-row scales are not committed",
-      "required_for": "weight_rounding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "weights.k.codes",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw QNN weight bytes are not committed",
-      "required_for": "weight_rounding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "weights.k.per_row_scales",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "per-row scales are not committed",
-      "required_for": "weight_rounding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "weights.v.codes",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw QNN weight bytes are not committed",
-      "required_for": "weight_rounding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "weights.v.per_row_scales",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "per-row scales are not committed",
-      "required_for": "weight_rounding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "weights.o.codes",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw QNN weight bytes are not committed",
-      "required_for": "weight_rounding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "weights.o.per_row_scales",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "per-row scales are not committed",
-      "required_for": "weight_rounding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "weights.gate.codes",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw QNN weight bytes are not committed",
-      "required_for": "weight_rounding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "weights.gate.per_row_scales",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "per-row scales are not committed",
-      "required_for": "weight_rounding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "weights.up.codes",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw QNN weight bytes are not committed",
-      "required_for": "weight_rounding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "weights.up.per_row_scales",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "per-row scales are not committed",
-      "required_for": "weight_rounding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "weights.down.codes",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw QNN weight bytes are not committed",
-      "required_for": "weight_rounding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "weights.down.per_row_scales",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "per-row scales are not committed",
-      "required_for": "weight_rounding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "constants.q_bias.encoding",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "full scale and offset are unavailable",
-      "required_for": "constant_encoding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "constants.q_bias.codes",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw constant codes are not committed",
-      "required_for": "constant_encoding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "constants.k_bias.encoding",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "full scale and offset are unavailable",
-      "required_for": "constant_encoding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "constants.k_bias.codes",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw constant codes are not committed",
-      "required_for": "constant_encoding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "constants.v_bias.encoding",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "full scale and offset are unavailable",
-      "required_for": "constant_encoding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "constants.v_bias.codes",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw constant codes are not committed",
-      "required_for": "constant_encoding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "constants.rms1_gamma.encoding",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "full scale and offset are unavailable",
-      "required_for": "constant_encoding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "constants.rms1_gamma.codes",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw constant codes are not committed",
-      "required_for": "constant_encoding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "constants.rms2_gamma.encoding",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "full scale and offset are unavailable",
-      "required_for": "constant_encoding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "constants.rms2_gamma.codes",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw constant codes are not committed",
-      "required_for": "constant_encoding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "constants.rms1_bias_reshape.encoding",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "full scale and offset are unavailable",
-      "required_for": "constant_encoding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "constants.rms1_bias_reshape.codes",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw constant codes are not committed",
-      "required_for": "constant_encoding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "constants.rms2_bias_reshape.encoding",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "full scale and offset are unavailable",
-      "required_for": "constant_encoding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "constants.rms2_bias_reshape.codes",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw constant codes are not committed",
-      "required_for": "constant_encoding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "constants.rope_sign.encoding",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "full scale and offset are unavailable",
-      "required_for": "constant_encoding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "constants.rope_sign.codes",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw constant codes are not committed",
-      "required_for": "constant_encoding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "constants.attention_scale.encoding",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "full scale and offset are unavailable",
-      "required_for": "constant_encoding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "constants.attention_scale.codes",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw constant codes are not committed",
-      "required_for": "constant_encoding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "constants.o_in_zero.encoding",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "full scale and offset are unavailable",
-      "required_for": "constant_encoding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "constants.o_in_zero.codes",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw constant codes are not committed",
-      "required_for": "constant_encoding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "constants.gqa_repeat.codes",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw constant codes are not committed",
-      "required_for": "constant_encoding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
       "id": "boundaries.short_l0.q_matmul_split",
       "kind": "QNN_RAW_EVIDENCE",
       "reason": "raw boundary tensor is unavailable",
@@ -2994,27 +2753,6 @@
       "id": "boundaries.short_l0.v",
       "kind": "QNN_RAW_EVIDENCE",
       "reason": "raw boundary tensor is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "final.short_l0.hidden_out",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw final output is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "final.short_l0.k_out",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw final output is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "final.short_l0.v_out",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw final output is unavailable",
       "required_for": "first_divergence",
       "status": "EVIDENCE_MISSING"
     },
@@ -3061,27 +2799,6 @@
       "status": "EVIDENCE_MISSING"
     },
     {
-      "id": "final.short_stateful.hidden_out",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw final output is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "final.short_stateful.k_out",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw final output is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "final.short_stateful.v_out",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw final output is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
       "id": "boundaries.long_stateful.q_matmul_split",
       "kind": "QNN_RAW_EVIDENCE",
       "reason": "raw boundary tensor is unavailable",
@@ -3124,45 +2841,10 @@
       "status": "EVIDENCE_MISSING"
     },
     {
-      "id": "final.long_stateful.hidden_out",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw final output is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "final.long_stateful.k_out",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw final output is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "final.long_stateful.v_out",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw final output is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "prefix.long.row0",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "the QNN origin and codes of prefix row 0 are not evidenced",
-      "required_for": "prefix_reconciliation",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
       "id": "rounding.activation",
       "kind": "QNN_RAW_EVIDENCE",
-      "reason": "rounding mode, precision and evaluation order are not evidenced",
+      "reason": "node-level evidence for rounding and precision is unavailable",
       "required_for": "activation_rounding_qualification",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "rounding.weight",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "the documented formula cannot be rechecked without raw weight bytes",
-      "required_for": "weight_rounding_qualification",
       "status": "EVIDENCE_MISSING"
     },
     {
@@ -3182,7 +2864,7 @@
   ],
   "rounding": {
     "activation": "ROUNDING_UNRESOLVED",
-    "weight": "DOCUMENTED_CANDIDATE"
+    "weight": "QUALIFIED_BY_EVIDENCE"
   },
   "route": "qnn_aligned_fixed_a16_v1",
   "scenarios": {

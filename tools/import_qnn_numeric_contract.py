@@ -154,6 +154,11 @@ def check_graph(name: str, encoded) -> None:
     require(known == set(encoded), "{} graph and encodings differ: {}".format(name, sorted(known ^ set(encoded))))
 
 
+# Registered archive that supplied the constants, weights, final outputs and initial KV.
+EVIDENCE = {"archive": "qnn-evidence/qnn-0.3c-formal-d2.tar.gz",
+            "sha256": "fd0a17b65d7270a20dff3aff267bcf6405621273bfcb6ab090afd41c123cc712"}
+
+
 class ContractError(ValueError):
     pass
 
@@ -254,34 +259,16 @@ def missing(identifier: str, required_for: str, reason: str) -> dict:
 
 
 def missing_evidence(boundaries: dict) -> List[dict]:
+    """What the registered archive does not contain."""
     result = []
-    for name, (dtype, _, _) in CONSTANTS.items():
-        if name.endswith("_weight"):
-            prefix = "weights." + name[:-len("_weight")]
-            result.append(missing(prefix + ".codes", "weight_rounding_qualification",
-                                  "raw QNN weight bytes are not committed"))
-            result.append(missing(prefix + ".per_row_scales", "weight_rounding_qualification",
-                                  "per-row scales are not committed"))
-            continue
-        if dtype != "INDEX":
-            result.append(missing("constants." + name + ".encoding", "constant_encoding_qualification",
-                                  "full scale and offset are unavailable"))
-        result.append(missing("constants." + name + ".codes", "constant_encoding_qualification",
-                              "raw constant codes are not committed"))
     for scenario, (_, _, status) in SCENARIOS.items():
         if status != "PARSED":
             continue
         for steps in boundaries[scenario].values():
-            result += [missing("boundaries.{}.{}".format(scenario, s["name"]), "first_divergence",
-                               "raw boundary tensor is unavailable") for s in steps]
-        result += [missing("final.{}.{}".format(scenario, name), "first_divergence",
-                           "raw final output is unavailable") for name in ("hidden_out", "k_out", "v_out")]
-    result.append(missing("prefix.long.row0", "prefix_reconciliation",
-                          "the QNN origin and codes of prefix row 0 are not evidenced"))
+            result += [missing("boundaries.{}.{}".format(scenario, step["name"]), "first_divergence",
+                               "raw boundary tensor is unavailable") for step in steps]
     result.append(missing("rounding.activation", "activation_rounding_qualification",
-                          "rounding mode, precision and evaluation order are not evidenced"))
-    result.append(missing("rounding.weight", "weight_rounding_qualification",
-                          "the documented formula cannot be rechecked without raw weight bytes"))
+                          "node-level evidence for rounding and precision is unavailable"))
     result.append(missing("t512.encodings", "prefill_support", "no T512 encoding table is committed"))
     result.append(missing("t512.tensors", "prefill_support", "no T512 raw tensors are committed"))
     return result
@@ -335,8 +322,8 @@ def build_contract(repo: Path, commit: str, pinned: Optional[Dict[str, str]] = N
     scenarios["prefill"] = {"status": "ENCODING_UNRESOLVED"}
     constants = {name: {"dtype": dtype, "shape": shape, "consumer": consumer,
                         "dtype_status": "SOURCE_COMMITTED",
-                        "encoding_status": "NOT_APPLICABLE" if dtype == "INDEX" else "EVIDENCE_MISSING",
-                        "code_status": "EVIDENCE_MISSING"}
+                        "encoding_status": "NOT_APPLICABLE" if dtype == "INDEX" else "QUALIFIED_BY_EVIDENCE",
+                        "code_status": "QUALIFIED_BY_EVIDENCE"}
                  for name, (dtype, shape, consumer) in CONSTANTS.items()}
     return {
         "version": 1,
@@ -349,7 +336,8 @@ def build_contract(repo: Path, commit: str, pinned: Optional[Dict[str, str]] = N
         "graphs": GRAPHS,
         "constants": constants,
         "constant_summaries": summaries,
-        "rounding": {"activation": "ROUNDING_UNRESOLVED", "weight": "DOCUMENTED_CANDIDATE"},
+        "rounding": {"activation": "ROUNDING_UNRESOLVED", "weight": "QUALIFIED_BY_EVIDENCE"},
+        "evidence": EVIDENCE,
         "missing_evidence": missing_evidence(boundaries),
         "legacy_performance": {"profile": "legacy_burst_no_polling", "short_ms": 679.945,
                                "short_status": "NUMERIC_REJECTED", "long_ms": 923.138},

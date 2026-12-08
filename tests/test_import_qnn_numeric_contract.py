@@ -173,14 +173,19 @@ class CheckedInContractTest(unittest.TestCase):
         self.assertEqual(set(constants), set(module.CONSTANTS))
         self.assertEqual(len(constants), 18)
         for name, entry in constants.items():
-            self.assertEqual(entry["code_status"], "EVIDENCE_MISSING", name)
+            self.assertEqual(entry["code_status"], "QUALIFIED_BY_EVIDENCE", name)
             self.assertNotIn("offset", entry)
         ids = [item["id"] for item in self.contract["missing_evidence"]]
         self.assertEqual(len(ids), len(set(ids)))
-        for required in ("weights.down.codes", "weights.q.per_row_scales", "constants.rms1_gamma.encoding",
-                         "boundaries.long_stateful.v_matmul_split", "final.short_l0.hidden_out",
-                         "rounding.activation", "rounding.weight", "prefix.long.row0", "t512.encodings", "t512.tensors"):
+        for required in ("boundaries.long_stateful.v_matmul_split", "rounding.activation", "t512.encodings",
+                         "t512.tensors"):
             self.assertIn(required, ids)
+        self.assertFalse([i for i in ids if i.startswith(("weights.", "constants.", "final.", "prefix."))])
+        self.assertEqual(self.contract["rounding"],
+                         {"activation": "ROUNDING_UNRESOLVED", "weight": "QUALIFIED_BY_EVIDENCE"})
+        evidence = self.contract["evidence"]
+        self.assertIn("{}  {}\n".format(evidence["sha256"], evidence["archive"]),
+                      (ROOT / "artifacts/manifest.sha256").read_text())
         for item in self.contract["missing_evidence"]:
             self.assertEqual(set(item), {"id", "kind", "status", "required_for", "reason"})
 

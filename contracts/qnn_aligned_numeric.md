@@ -33,5 +33,6 @@ L0 50 个）。KV 以 `k_out`、`v_out` 编码的 U16 码值存储。
 - 舍入、常量完整编码与码值、QNN 权重字节和边界张量均未取证；`block_status` 恒为
   `NOT_READY`。
 - 参考结果不代表 QNN 输出，也不能用于定位与 QNN 的第一处分歧。
-- long 场景的 3968 行前缀由本参考生成，不是 QNN 实采；阶段 2 须逐项核对。
+- long 场景的 3968 行前缀由本参考生成，不是 QNN 实采；第 0 行用 C4096 L0 图和编码，
+  其余用 C4096 stateful。QNN 侧第 0 行的来源未取证，阶段 2 须逐项核对。
 - T512 prefill 没有编码表，状态 `ENCODING_UNRESOLVED`。

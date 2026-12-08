@@ -10,7 +10,7 @@ from run_device import digest
 from run_qnn_reference import CONTRACT, POLICIES
 
 HIDDEN, KV = 896, 128
-SCENES = {"short": (0, 512), "long": (3968, 4096), "long-l0row0": (3968, 4096)}
+SCENES = {"short": (0, 512), "long": (3968, 4096), "long-statefulrow0": (3968, 4096)}
 LARGE = 0.05  # Only used to list positions; it is not a gate.
 
 

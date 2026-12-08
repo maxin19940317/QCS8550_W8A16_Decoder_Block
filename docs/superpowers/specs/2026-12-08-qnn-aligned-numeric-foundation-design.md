@@ -70,7 +70,7 @@ manifest 语义固定为：裸文件名是现有设备输入，`evidence/<文件
 | short decode，L=0 | C512 L0 | 已解析 |
 | short decode，L=1..511 | C512 stateful | 已解析 |
 | long decode，L=3968..4095 | C4096 stateful | 已解析 |
-| C4096 L0 | C4096 L0 | 仅作诊断与控制，不映射 formal 场景 |
+| long 前缀第 0 行 | C4096 L0 | 宿主参考生成前缀时使用（2026-12-08 裁定）；其余用途仍只作诊断与控制，不映射 formal 场景 |
 | T512 prefill | 无对应编码 TSV | `ENCODING_UNRESOLVED` |
 
 规范化 JSON 必须保存完整来源路径、来源提交、文件 SHA-256 和继承根，不能只保存最终数值。

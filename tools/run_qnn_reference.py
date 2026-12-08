@@ -20,6 +20,7 @@ POLICIES = ("fp64_combined_half_away", "fp64_combined_half_even", "fp64_split_ha
             "fp32_combined_half_away")
 ASSUMPTIONS = ("node_output_fp64", "masked_slots_not_evaluated", "rope_cos_sin_repeated_halves",
                "derived_candidate_constants", "documented_candidate_weights")
+PREFIX_ROWS = 3968
 DIMENSIONS = {"hidden": 896, "heads": 14, "kv_heads": 2, "head_dim": 64, "ffn": 4864}
 INPUTS = ("weights.bin", "constants.bin", "hidden_short.f32", "hidden_long.f32")
 ROPE_BYTES = 4608 * 64 * 4
@@ -104,7 +105,20 @@ def summarize_traces(traces, output):
     (output / "summary.tsv").write_text("\n".join(rows) + "\n")
 
 
-def run(inputs, candidates, output, policy, scene, prefix_row0="stateful"):
+def prefix_plan(prefix_row0):
+    """Calls that build the long prefix: (output name, scenario, graph, first, steps).
+
+    Position 0 uses the C4096 L0 graph, as the short scene does: the stateful encodings clip it heavily.
+    "stateful" is kept only to reproduce that comparison."""
+    if prefix_row0 == "stateful":
+        return [("long_prefix", "long_stateful", "stateful", 0, PREFIX_ROWS)]
+    if prefix_row0 != "l0":
+        raise ValueError("unknown prefix row 0 graph")
+    return [("long_row0", "long_l0_control", "l0", 0, 1),
+            ("long_prefix", "long_stateful", "stateful", 1, PREFIX_ROWS - 1)]
+
+
+def run(inputs, candidates, output, policy, scene, prefix_row0="l0"):
     if policy not in POLICIES:
         raise ValueError("unknown rounding policy")
     output = output.resolve()
@@ -157,19 +171,16 @@ def run(inputs, candidates, output, policy, scene, prefix_row0="stateful"):
         parts = [head, main]
     else:
         # The prefix rows are produced by this reference, not captured from QNN.
-        if prefix_row0 == "l0":  # Diagnostic only: the C4096 L0 table is not mapped to a formal scene.
-            row0 = call("long_l0_control", "l0", 0, 1, output / "long_row0", prefix=True)
-            prefix = call("long_stateful", "stateful", 1, 3967, output / "long_prefix", kv=row0, prefix=True)
-        else:
-            prefix = call("long_stateful", "stateful", 0, 3968, output / "long_prefix", prefix=True)
-        main = call("long_stateful", "stateful", 3968, 128, output / "long_stateful", kv=prefix)
-        traces = [("long_prefix", prefix / "trace.tsv"), ("long_stateful", main / "trace.tsv")]
-        if prefix_row0 == "l0":
-            traces.insert(0, ("long_row0", row0 / "trace.tsv"))
+        prefix = None
+        for name, scenario, graph, first, steps in prefix_plan(prefix_row0):
+            prefix = call(scenario, graph, first, steps, output / name, kv=prefix, prefix=True)
+            traces.append((name, prefix / "trace.tsv"))
+        main = call("long_stateful", "stateful", PREFIX_ROWS, 128, output / "long_stateful", kv=prefix)
+        traces.append(("long_stateful", main / "trace.tsv"))
         identity.append(("prefix_row0_graph", prefix_row0))
         parts = [main]
         identity.append(("prefix_origin", "generated_by_this_reference"))
-        identity.append(("prefix_rows", "3968"))
+        identity.append(("prefix_rows", str(PREFIX_ROWS)))
         tensors = contract["activation_encodings"]["long_stateful"]["tensors"]
         for side in ("k", "v"):
             e = tensors[side + "_out"]
@@ -192,8 +203,8 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--policy", required=True, choices=POLICIES)
     parser.add_argument("--scene", required=True, choices=("short", "long", "prefill"))
-    parser.add_argument("--prefix-row0", default="stateful", choices=("stateful", "l0"),
-                        help="long only; l0 is a diagnostic that builds prefix row 0 with the L0 graph")
+    parser.add_argument("--prefix-row0", default="l0", choices=("l0", "stateful"),
+                        help="long only; stateful is a diagnostic that reproduces the clipped row 0")
     args = parser.parse_args()
     if args.scene == "prefill":
         parser.exit(UNRESOLVED_EXIT, "ENCODING_UNRESOLVED: no T512 encoding table is committed\n")

@@ -34,6 +34,14 @@ class RunnerTest(unittest.TestCase):
                 runner.run(Path(tmp), Path(tmp), self.OUTPUT, runner.POLICIES[0], "short")
             self.assertFalse(self.OUTPUT.exists())
 
+    def test_long_prefix_builds_position_zero_with_the_l0_graph(self):
+        self.assertEqual(runner.prefix_plan("l0"),
+                         [("long_row0", "long_l0_control", "l0", 0, 1),
+                          ("long_prefix", "long_stateful", "stateful", 1, 3967)])
+        self.assertEqual(runner.run.__defaults__, ("l0",))
+        with self.assertRaises(ValueError):
+            runner.prefix_plan("other")
+
     def test_saturation_is_aggregated_per_tensor(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

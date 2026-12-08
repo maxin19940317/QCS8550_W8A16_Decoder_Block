@@ -143,7 +143,7 @@ class CheckedInContractTest(unittest.TestCase):
         self.assertEqual(set(self.contract["source"]["files"]), set(module.ALLOWLIST))
         self.assertEqual({k: v["status"] for k, v in self.contract["scenarios"].items()},
                          {"short_l0": "PARSED", "short_stateful": "PARSED", "long_stateful": "PARSED",
-                          "long_l0_control": "CONTROL_ONLY", "prefill": "ENCODING_UNRESOLVED"})
+                          "long_l0_control": "PREFIX_ROW0_AND_CONTROL", "prefill": "ENCODING_UNRESOLVED"})
         self.assertEqual(self.contract["legacy_performance"],
                          {"profile": "legacy_burst_no_polling", "short_ms": 679.945,
                           "short_status": "NUMERIC_REJECTED", "long_ms": 923.138})
@@ -179,7 +179,7 @@ class CheckedInContractTest(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
         for required in ("weights.down.codes", "weights.q.per_row_scales", "constants.rms1_gamma.encoding",
                          "boundaries.long_stateful.v_matmul_split", "final.short_l0.hidden_out",
-                         "rounding.activation", "rounding.weight", "t512.encodings", "t512.tensors"):
+                         "rounding.activation", "rounding.weight", "prefix.long.row0", "t512.encodings", "t512.tensors"):
             self.assertIn(required, ids)
         for item in self.contract["missing_evidence"]:
             self.assertEqual(set(item), {"id", "kind", "status", "required_for", "reason"})

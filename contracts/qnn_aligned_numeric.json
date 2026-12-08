@@ -3145,6 +3145,13 @@
       "status": "EVIDENCE_MISSING"
     },
     {
+      "id": "prefix.long.row0",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "the QNN origin and codes of prefix row 0 are not evidenced",
+      "required_for": "prefix_reconciliation",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
       "id": "rounding.activation",
       "kind": "QNN_RAW_EVIDENCE",
       "reason": "rounding mode, precision and evaluation order are not evidenced",
@@ -3181,7 +3188,7 @@
   "scenarios": {
     "long_l0_control": {
       "encoding_source": "c4096_l0",
-      "status": "CONTROL_ONLY"
+      "status": "PREFIX_ROW0_AND_CONTROL"
     },
     "long_stateful": {
       "encoding_source": "c4096_stateful",

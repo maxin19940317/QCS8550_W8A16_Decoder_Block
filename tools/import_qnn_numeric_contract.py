@@ -41,7 +41,7 @@ SCENARIOS = {
     "short_l0": ("c512", "l0", "PARSED"),
     "short_stateful": ("c512", "stateful", "PARSED"),
     "long_stateful": ("c4096", "stateful", "PARSED"),
-    "long_l0_control": ("c4096", "l0", "CONTROL_ONLY"),
+    "long_l0_control": ("c4096", "l0", "PREFIX_ROW0_AND_CONTROL"),
 }
 
 
@@ -276,6 +276,8 @@ def missing_evidence(boundaries: dict) -> List[dict]:
                                "raw boundary tensor is unavailable") for s in steps]
         result += [missing("final.{}.{}".format(scenario, name), "first_divergence",
                            "raw final output is unavailable") for name in ("hidden_out", "k_out", "v_out")]
+    result.append(missing("prefix.long.row0", "prefix_reconciliation",
+                          "the QNN origin and codes of prefix row 0 are not evidenced"))
     result.append(missing("rounding.activation", "activation_rounding_qualification",
                           "rounding mode, precision and evaluation order are not evidenced"))
     result.append(missing("rounding.weight", "weight_rounding_qualification",

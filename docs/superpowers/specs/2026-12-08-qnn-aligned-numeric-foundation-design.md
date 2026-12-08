@@ -59,6 +59,14 @@
 2. `HOST_SOURCE`：宿主机上的原始模型等输入。`model.safetensors` 必须以 `source/model.safetensors` 的逻辑名及 SHA-256 登记到 `artifacts/manifest.sha256` 后才能用于审计。
 3. `QNN_RAW_EVIDENCE`：QNN 权重和常量字节、完整编码、最终输出及选定边界张量。它们必须打包归档、计算 SHA-256、以 `qnn-evidence/<文件名>` 登记，并记录生成提交、图版本、场景、张量名、形状、数据类型和编码。
 
+来源例外（2026-12-08 批准）：兄弟仓库 `build/` 中的文件，只要其 SHA-256 能从固定提交内
+的记录逐级核对，就可以打包成 `qnn-evidence/` 归档。可用的根记录是
+`docs/validation/2026-12-07-qnn-phase0-3c-step-d-formal-d2/` 下的 `freeze.txt`、
+`P1-sequence/rep-outputs.sha256`、`P2-sequence/rep-outputs.sha256`，哈希固定在
+`tools/qnn_evidence.py`。归档内每个载荷必须是根记录、被可达记录列出、从可达 tar 取出，
+或由可达图描述导出的逐行 scale；核对不上的一律不收。其余规则（不以 `build/` 或工作区
+状态作冻结依据）不变。
+
 manifest 语义固定为：裸文件名是现有设备输入，`evidence/<文件名>` 是通过本仓库验收门的设备结果归档，`source/<文件名>` 是不推送到设备的宿主来源，`qnn-evidence/<文件名>` 是不经过本仓库 PASS 判定的 QNN 原始证据。`manifest_inputs()` 只返回裸文件名；其余类别由各自的读取器显式选择。`tools/evidence.py` 继续只处理 `evidence/`；QNN 归档使用独立的结构与哈希验证器，不能调用 `evidence.py verify` 冒充本仓库验收通过。上述语义必须同步写入 `contracts/acceptance.md`。
 
 当前状态：`SOURCE_COMMITTED` 可用；`HOST_SOURCE` 尚未完成 manifest 登记；`QNN_RAW_EVIDENCE` 缺失。任何依赖后两类证据的判定必须保持阻塞状态。

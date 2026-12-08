@@ -1,6 +1,8 @@
-// Weight MatMul and BiasAdd of the QNN graph: two separate quantization steps.
+// Weight MatMul, BiasAdd and Add of the QNN graph. MatMul and BiasAdd are two separate quantization steps.
 #pragma once
 #include "codec.hpp"
+
+#include <algorithm>
 
 namespace qnn_fixed {
 
@@ -27,14 +29,52 @@ inline std::vector<double> matmul(const Weight &w, const std::vector<int32_t> &x
     return real;
 }
 
-// The already quantized MatMul output is dequantized, added to the dequantized bias, and quantized again
-// by the caller to the output encoding.
-inline std::vector<double> bias_add(const std::vector<int32_t> &x, const Encoding &in,
-                                    const std::vector<double> &bias) {
-    if (x.size() != bias.size()) throw std::runtime_error("bad BiasAdd shape");
+// The projection as the archived QNN codes show it. With u the unsigned input codes:
+//   acc = (floor(sum w*u / 256) + round_half_down(sum w*x_offset / 256)) * 256
+//   out = round_half_up(round_half_up(acc * w_scale * x_scale / out_scale * 256) / 256) - out_offset
+// The final two-stage rounding is a best fit and still misses some near-half values. Returns the real value of
+// the unclamped code, so quantizing it to `out` under any policy yields that code.
+inline std::vector<double> htp_matmul(const Weight &w, const std::vector<int32_t> &x, const Encoding &in,
+                                      const Encoding &out) {
+    validate(in);
+    validate(out);
+    if (x.size() != w.width || w.codes.size() != w.rows * w.width || w.scale.size() != w.rows)
+        throw std::runtime_error("bad MatMul shape");
+    std::vector<double> real(w.rows);
+    for (size_t n = 0; n < w.rows; ++n) {
+        const int8_t *row = w.codes.data() + n * w.width;
+        int64_t product = 0, sum = 0;
+        for (size_t k = 0; k < w.width; ++k) {
+            product += static_cast<int64_t>(row[k]) * x[k];
+            sum += row[k];
+        }
+        const int64_t acc = ((product >> 8) + ((sum * in.offset + 127) >> 8)) * 256;
+        const double value = static_cast<double>(acc) * (static_cast<double>(w.scale[n]) * in.scale / out.scale);
+        const double code = std::floor(std::floor(value * 256 + 0.5) / 256 + 0.5);
+        real[n] = out.scale * code;  // Dequantized value of the code `code - out.offset`.
+    }
+    return real;
+}
+
+// BiasAdd and Add as the archived QNN codes show them: both multipliers scale / out_scale are rounded to
+// 15 bits under the exponent of the larger one, the integer sum is exact and rounds half up. `y` repeats to
+// the length of `x`. Returns the real value of the unclamped code, as htp_matmul does.
+inline std::vector<double> htp_add(const std::vector<int32_t> &x, const Encoding &a, const std::vector<int32_t> &y,
+                                   const Encoding &b, const Encoding &out) {
+    validate(a);
+    validate(b);
+    validate(out);
+    if (y.empty() || x.size() % y.size()) throw std::runtime_error("bad Add shape");
+    const double ma = a.scale / out.scale, mb = b.scale / out.scale;
+    int exponent = 0;
+    std::frexp(std::max(ma, mb), &exponent);
+    const int64_t ia = std::llround(std::ldexp(ma, 15 - exponent)), ib = std::llround(std::ldexp(mb, 15 - exponent));
     std::vector<double> real(x.size());
-    dequantize(x.data(), x.size(), in, real.data());
-    for (size_t i = 0; i < real.size(); ++i) real[i] += bias[i];
+    for (size_t i = 0; i < x.size(); ++i) {
+        const int64_t sum = (static_cast<int64_t>(x[i]) + a.offset) * ia +
+                            (static_cast<int64_t>(y[i % y.size()]) + b.offset) * ib;
+        real[i] = out.scale * std::floor(std::ldexp(static_cast<double>(sum), exponent - 15) + 0.5);
+    }
     return real;
 }
 

@@ -10,7 +10,9 @@
 
 namespace qnn_fixed {
 
-enum class Policy { Fp64CombinedHalfAway, Fp64CombinedHalfEven, Fp64SplitHalfAway, Fp32CombinedHalfAway };
+// Fp64CombinedFloor is not a run policy: it is the adjudicated RmsNorm output rule and cannot be named.
+enum class Policy { Fp64CombinedHalfAway, Fp64CombinedHalfEven, Fp64SplitHalfAway, Fp32CombinedHalfAway,
+                    Fp64CombinedFloor };
 
 inline Policy parse_policy(const std::string &name) {
     if (name == "fp64_combined_half_away") return Policy::Fp64CombinedHalfAway;
@@ -50,6 +52,8 @@ inline double rounded(double real, const Encoding &e, Policy policy) {
         const float ratio = static_cast<float>(real) / static_cast<float>(e.scale);
         return std::round(ratio - static_cast<float>(e.offset));
     }
+    case Policy::Fp64CombinedFloor:
+        return std::floor(real / e.scale - e.offset);
     }
     throw std::runtime_error("unknown rounding policy");
 }

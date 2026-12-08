@@ -131,6 +131,15 @@ def evidence_model(evidence, directory):
     return weights, constants
 
 
+def bias_encodings(candidates, evidence=None):
+    """Encodings of the bias constants: BiasAdd works on their codes, not only on their values."""
+    names = ("q_bias", "k_bias", "v_bias")
+    if evidence is not None:
+        return {name: evidence.entry("constants", name)["encoding"] for name in names}
+    described = json.loads((candidates / "constants.json").read_text())
+    return {name: described[name] for name in names}
+
+
 def evidence_rope(evidence, scene, table):
     """Replace the table rows of the scene with the cos/sin inputs the device was fed."""
     first, rows = (0, 512) if scene == "short" else (PREFIX_ROWS, 128)
@@ -171,6 +180,7 @@ def run(inputs, candidates, output, policy, scene, prefix_row0="l0", evidence=No
         constants = candidate_constants(candidates)
     else:
         weights, constants = evidence_model(evidence, work)
+    biases = bias_encodings(candidates, evidence)
     constants_image = (inputs / "constants.bin").read_bytes()
     rope = constants_image[-ROPE_BYTES:]
     epsilon = 1e-6
@@ -186,7 +196,8 @@ def run(inputs, candidates, output, policy, scene, prefix_row0="l0", evidence=No
 
     def spec(scenario, graph):
         return write_spec(work, scenario, DIMENSIONS, contract["graphs"][graph],
-                          contract["activation_encodings"][scenario]["tensors"], kv8, weights, constants,
+                          dict(contract["activation_encodings"][scenario]["tensors"], **biases), kv8, weights,
+                          constants,
                           epsilon)
 
     def call(scenario, graph, first, steps, out, kv=None, prefix=False):

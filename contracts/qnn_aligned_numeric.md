@@ -40,8 +40,8 @@ L0 50 个）。KV 以 `k_out`、`v_out` 编码的 U16 码值存储。
 
 ## 限制
 
-- 激活舍入与节点内部算法未裁定；中间张量只来自模拟器；`block_status` 恒为 `NOT_READY`。
-- 参考结果与 QNN 输出不逐码值一致；第一处分歧在第一个节点 `rms1`。
+- RmsNorm 输出已裁定为 FP64 计算后向下取整（不随舍入策略改变）；投影按 256 粒度累加（末级舍入为经验拟合，仍有少量差 1）；BiasAdd 与 Add 已裁定为 15 位共指数定点求和；其余激活舍入与节点内部算法未裁定；中间张量只来自模拟器；`block_status` 恒为 `NOT_READY`。
+- 参考结果与 QNN 输出不逐码值一致；级联比较的第一处分歧在投影或 RoPE 的 `Sign` 节点。
 - 不带 `--qnn-prefix` 时，long 前缀由本参考生成（第 0 行用 C4096 L0，其余用 C4096
   stateful）；QNN 的初始 KV 是 FP32 参考量化值，只有归档里的那一份。
 - T512 prefill 没有编码表，状态 `ENCODING_UNRESOLVED`。

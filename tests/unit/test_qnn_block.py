@@ -56,6 +56,9 @@ class Model:
                       "k_bias": [rng.uniform(-1, 1) for _ in range(D)],
                       "v_bias": [rng.uniform(-1, 1) for _ in range(D)],
                       "rope_sign": [-1.0] * 2 + [1.0] * 2, "attention_scale": [0.5], "o_in_zero": [0.0] * H}
+        for name in ("q_bias", "k_bias", "v_bias"):
+            self.enc[name] = {"scale": 1.0 / 3000, "offset": -32768}
+            self.const[name] = snap(self.const[name], self.enc[name])
         self.hidden = [array.array("f", [rng.uniform(-3, 3) for _ in range(H)]) for _ in range(4)]
         self.rope = [array.array("f", [rng.uniform(-1, 1) for _ in range(D)]) for _ in range(4)]
 
@@ -65,7 +68,7 @@ class Model:
             data = array.array("b", [c for row in rows for c in row]).tobytes()
             (root / (name + ".w8pc")).write_bytes(data + array.array("f", scales).tobytes())
             files[name + "_weight"] = (name + ".w8pc", len(rows), len(rows[0]))
-        used = {t: self.enc[t] for t in contract.graph_tensors(graph)}
+        used = {t: self.enc[t] for t in list(contract.graph_tensors(graph)) + ["q_bias", "k_bias", "v_bias"]}
         (root / "hidden.f32").write_bytes(b"".join(h.tobytes() for h in self.hidden))
         (root / "rope.f32").write_bytes(b"".join(r.tobytes() for r in self.rope))
         return runner.write_spec(root, graph, DIMS, contract.GRAPHS[graph], used, self.kv8, files, self.const)
@@ -73,14 +76,33 @@ class Model:
     # Independent evaluation, written from the model structure rather than the node table.
     def linear(self, x, in_name, out_name, weight):
         e = self.enc[in_name]
-        centered = [code(v, e) + e["offset"] for v in x]
+        u = [code(v, e) for v in x]
         rows, scales = self.weights[weight]
-        return snap([sum(w * c for w, c in zip(row, centered)) * s * e["scale"] for row, s in zip(rows, scales)],
-                    self.enc[out_name])
+        out, result = self.enc[out_name], []
+        for row, s in zip(rows, scales):
+            acc = (sum(w * c for w, c in zip(row, u)) // 256 + (sum(row) * e["offset"] + 127) // 256) * 256
+            value = acc * (s * e["scale"] / out["scale"])
+            rounded = math.floor(math.floor(value * 256 + 0.5) / 256 + 0.5)
+            result.append(out["scale"] * (min(65535, max(0, rounded - out["offset"])) + out["offset"]))
+        return result
+
+    def add(self, x, in_a, y, in_b, out_name):
+        a, b, out = self.enc[in_a], self.enc[in_b], self.enc[out_name]
+        ma, mb = a["scale"] / out["scale"], b["scale"] / out["scale"]
+        shift = 15 - math.frexp(max(ma, mb))[1]
+        ia, ib = (int(math.floor(math.ldexp(m, shift) + 0.5)) for m in (ma, mb))
+        result = []
+        for u, v in zip(x, y):
+            total = (code(u, a) + a["offset"]) * ia + (code(v, b) + b["offset"]) * ib
+            value = math.floor(math.ldexp(total, -shift) + 0.5) - out["offset"]
+            result.append(out["scale"] * (min(65535, max(0, value)) + out["offset"]))
+        return result
 
     def rms(self, x, gamma, name):
         root = math.sqrt(sum(v * v for v in x) / len(x) + EPS)
-        return snap([v / root * g for v, g in zip(x, self.const[gamma])], self.enc[name])
+        e = self.enc[name]  # RmsNorm truncates toward minus infinity under every policy.
+        return [e["scale"] * (min(65535, max(0, math.floor(v / root * g / e["scale"] - e["offset"]))) + e["offset"])
+                for v, g in zip(x, self.const[gamma])]
 
     def rope_apply(self, x, p, result, position):
         en = self.enc
@@ -95,7 +117,7 @@ class Model:
             signed = snap([s * g for s, g in zip(swap, self.const["rope_sign"])], en[p + "_rope_signed"])
             a = snap([v * c for v, c in zip(head, cos)], en[p + "_rope_cos"])
             b = snap([v * s for v, s in zip(signed, sin)], en[p + "_rope_sin"])
-            out += snap([u + v for u, v in zip(a, b)], en[result])
+            out += self.add(a, p + "_rope_cos", b, p + "_rope_sin", result)
         return out
 
     def step(self, position, past_k, past_v, graph):
@@ -105,7 +127,7 @@ class Model:
         projected = {}
         for p in "qkv":
             m = self.linear(x, "rms1", p + "_matmul_split", p)
-            projected[p] = snap([a + b for a, b in zip(m, self.const[p + "_bias"])], en[p])
+            projected[p] = self.add(m, p + "_matmul_split", self.const[p + "_bias"], p + "_bias", p)
         q = self.rope_apply(projected["q"], "q", "q_rope", position)
         k = self.rope_apply(projected["k"], "k", "k_out", position)
         v = snap(snap(projected["v"], en["v_heads_reshape"]), en["v_out"])
@@ -133,7 +155,7 @@ class Model:
                                for i in range(D)], en["av"])
         attention = snap(snap(snap(attention, en["av_t"]), en["attn_out"]), en["o_in_2d"])
         o = self.linear(attention, "o_in_2d", "o", "o")
-        residual = snap([a + b for a, b in zip(o, hidden)], en["residual1"])
+        residual = self.add(o, "o", hidden, "hidden_in", "residual1")
         m = self.rms(residual, "rms2_gamma", "rms2")
         gate = self.linear(m, "rms2", "gate", "gate")
         up = self.linear(m, "rms2", "up", "up")
@@ -141,7 +163,7 @@ class Model:
         silu = snap([g * s for g, s in zip(gate, sigmoid)], en["silu"])
         product = snap([a * b for a, b in zip(silu, up)], en["silu_product"])
         down = self.linear(product, "silu_product", "down", "down")
-        output = snap([a + b for a, b in zip(down, residual)], en["hidden_out"])
+        output = self.add(down, "down", residual, "residual1", "hidden_out")
         return ([code(x, en["hidden_out"]) for x in output],
                 snap(k, en["k_out"]), snap(v, en["v_out"]))
 

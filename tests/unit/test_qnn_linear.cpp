@@ -22,15 +22,26 @@ int main() {
     CHECK(real[0] == 5.0 && real[1] == -6.5 && real[2] == 0.0);
 
     Counts counts;
+    // HTP form: product 1000 keeps 768 (floor to 256); the zero-point term -128 is a tie and goes down to
+    // -256. acc is 512, not the exact 872.
+    const Weight one{1, 1, {1}, {1.0f}};
+    const Encoding shifted{1, -128, 0, 65535};
+    CHECK(q(htp_matmul(one, {1000}, shifted, {1, 0, 0, 65535}), {1, 0, 0, 65535}, counts)[0] == 512);
+    // Output rounding goes through 8 fraction bits: 100.499 becomes 100.5 and then 101.
+    const Encoding fine{512 / 100.499, 0, 0, 65535};
+    CHECK(q(htp_matmul(one, {1000}, shifted, fine), fine, counts)[0] == 101);
     const auto codes = q({real[0], real[1], real[2], 1e6, -1e6}, Encoding{1, -3, 0, 100}, counts);
     CHECK(codes[0] == 8 && codes[1] == 0 && codes[2] == 3 && codes[3] == 100 && codes[4] == 0);
     CHECK(counts.low == 2 && counts.high == 1);
 
-    // Two quantizations differ from one: product 0.4 and bias 0.4 on an integer grid.
-    const Encoding grid{1, -10, 0, 65535};
-    const auto split = q(bias_add(q({0.4}, grid, counts), grid, {0.4}), grid, counts);
-    const auto merged = q({0.4 + 0.4}, grid, counts);
-    CHECK(split[0] == 10 && merged[0] == 11);
+    // Add: both multipliers keep 15 bits under the larger one's exponent. 0.75 becomes 24576 / 32768 and
+    // 10.49 / 32768 becomes 10 / 32768, so code 65535 gives 20, not the exact 20.98 -> 21.
+    const Encoding grid{1, 0, 0, 65535}, large{0.75, 0, 0, 65535}, small{10.49 / 32768, 0, 0, 65535};
+    CHECK(q(htp_add({0}, large, {65535}, small, grid), grid, counts)[0] == 20);
+    // y repeats over x, offsets are applied before scaling and a half rounds up.
+    const Encoding half{0.5, -2, 0, 65535};
+    const auto sums = q(htp_add({3, 5}, half, {2}, half, grid), grid, counts);
+    CHECK(sums[0] == 1 && sums[1] == 2);
     // A refused rename is retried; other errors and persistent refusals are not swallowed.
     int calls = 0;
     const auto refuse = [&](std::errc code, int times) {

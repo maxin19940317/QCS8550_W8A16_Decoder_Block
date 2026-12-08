@@ -141,10 +141,10 @@ struct Session {
         std::map<std::string, std::vector<double>> converted;
         std::vector<Stat> stats;
 
-        auto record = [&](const std::string &name, const std::vector<double> &real, const Encoding &e) {
+        auto record = [&](const std::string &name, const std::vector<double> &real, const Encoding &e, Policy rule) {
             Stat stat{position, name, 0, 0, {}};
             std::vector<int32_t> result(real.size());
-            quantize(real.data(), real.size(), e, policy, result.data(), stat.counts);
+            quantize(real.data(), real.size(), e, rule, result.data(), stat.counts);
             const auto range = std::minmax_element(result.begin(), result.end());
             stat.minimum = *range.first;
             stat.maximum = *range.second;
@@ -174,7 +174,7 @@ struct Session {
             if (name == fail_at) throw std::runtime_error("injected failure at " + name);
         };
         auto emit = [&](const std::string &name, const std::vector<double> &real) {
-            record(name, real, spec.encoding(name));
+            record(name, real, spec.encoding(name), policy);
         };
         auto real_of = [&](const std::string &name) -> std::vector<double> {
             const auto constant = spec.constants.find(name);
@@ -225,11 +225,24 @@ struct Session {
                 const double root = std::sqrt(sum / x.size() + spec.epsilon);
                 std::vector<double> y(x.size());
                 for (size_t i = 0; i < x.size(); ++i) y[i] = x[i] / root * gamma.at(i) + bias.at(i);
-                emit(out, y);
+                // Adjudicated: FP64 internals, output truncated toward minus infinity.
+                record(out, y, spec.encoding(out), Policy::Fp64CombinedFloor);
             } else if (op == "WeightMatMul") {
-                emit(out, matmul(spec.weights.at(node.inputs.at(1)), codes.at(a), spec.encoding(a)));
+                emit(out, htp_matmul(spec.weights.at(node.inputs.at(1)), codes.at(a), spec.encoding(a),
+                                     spec.encoding(out)));
             } else if (op == "BiasAdd") {
-                emit(out, bias_add(codes.at(a), spec.encoding(a), spec.constants.at(node.inputs.at(1))));
+                // The bias is a constant with its own encoding; recover its codes from the values.
+                const std::string &name = node.inputs.at(1);
+                const auto &bias = spec.constants.at(name);
+                std::vector<int32_t> narrow(bias.size());
+                Counts counts;
+                quantize(bias.data(), bias.size(), spec.encoding(name), Policy::Fp64CombinedHalfAway, narrow.data(),
+                         counts);
+                if (bias.size() != codes.at(a).size()) throw std::runtime_error("bad BiasAdd shape");
+                emit(out, htp_add(codes.at(a), spec.encoding(a), narrow, spec.encoding(name), spec.encoding(out)));
+            } else if (op == "Add") {
+                const std::string &b = node.inputs.at(1);
+                emit(out, htp_add(codes.at(a), spec.encoding(a), codes.at(b), spec.encoding(b), spec.encoding(out)));
             } else if (op == "Reorder") {  // Layout only: with one token the element order is unchanged.
                 emit(out, real_of(a));
             } else if (op == "SliceHigh" || op == "SliceLow") {
@@ -246,11 +259,11 @@ struct Session {
                     y.insert(y.end(), low.begin() + h * half, low.begin() + (h + 1) * half);
                 }
                 emit(out, y);
-            } else if (op == "Sign" || op == "Mul" || op == "Add" || op == "AddZero" || op == "Scale") {
+            } else if (op == "Sign" || op == "Mul" || op == "AddZero" || op == "Scale") {
                 auto x = real_of(a);
                 const auto y = real_of(node.inputs.at(1));
                 if (y.empty() || x.size() % y.size()) throw std::runtime_error("bad broadcast: " + out);
-                const bool add = op == "Add" || op == "AddZero";
+                const bool add = op == "AddZero";
                 for (size_t i = 0; i < x.size(); ++i) x[i] = add ? x[i] + y[i % y.size()] : x[i] * y[i % y.size()];
                 emit(out, x);
             } else if (op == "ConcatPast") {
@@ -271,7 +284,7 @@ struct Session {
                 }
                 emit(out, y);
                 const Encoding &e = spec.kv8.at(out.substr(0, 1));
-                record(out + "_converted", real_of(out), e);
+                record(out + "_converted", real_of(out), e, policy);
                 const auto &narrow = codes.at(out + "_converted");
                 std::vector<double> real(narrow.size());
                 dequantize(narrow.data(), narrow.size(), e, real.data());

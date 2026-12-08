@@ -93,7 +93,8 @@ def locate(inputs, final, boundary, output, policies):
         for side, rows in history(final, scene, position).items():
             (kv / (side + ".u16")).write_bytes(rows.tobytes())
         spec = runner.write_spec(directory, scenario, runner.DIMENSIONS, contract["graphs"][graph],
-                                 contract["activation_encodings"][scenario]["tensors"],
+                                 dict(contract["activation_encodings"][scenario]["tensors"],
+                                      **runner.bias_encodings(None, final)),
                                  contract["converted_kv"]["c{}".format(capacity)], weights, constants,
                                  final.epsilon())
         order = ["hidden_in"]

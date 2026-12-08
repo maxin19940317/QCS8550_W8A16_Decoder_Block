@@ -21,14 +21,15 @@ def parse_hashes(path: Path) -> Dict[str, str]:
     return result
 
 
-MANIFEST_PREFIXES = ("evidence", "source", "qnn-evidence")
+MANIFEST_PREFIXES = ("evidence", "source", "qnn-evidence", "fixed")
 
 
 def manifest_entries(path: Path) -> Dict[str, str]:
     """Return every manifest entry after checking its namespace.
 
-    A bare name is a device input, evidence/NAME an accepted device result, source/NAME a host-only
-    source and qnn-evidence/NAME raw QNN evidence; nothing else is allowed."""
+    A bare name is a device input of the dynamic route, fixed/NAME a device input of the fixed route,
+    evidence/NAME an accepted device result, source/NAME a host-only source and qnn-evidence/NAME raw QNN
+    evidence; nothing else is allowed."""
     entries = parse_hashes(path)
     for name in entries:
         prefix, slash, rest = name.partition("/")

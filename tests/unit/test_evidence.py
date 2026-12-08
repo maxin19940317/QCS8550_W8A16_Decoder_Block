@@ -97,10 +97,12 @@ class EvidenceTest(unittest.TestCase):
             "0" * 64 + "  weights.bin\n" +
             "1" * 64 + "  evidence/formal.tar.gz\n" +
             "2" * 64 + "  source/model.safetensors\n" +
-            "3" * 64 + "  qnn-evidence/boundaries.tar.gz\n")
+            "3" * 64 + "  qnn-evidence/boundaries.tar.gz\n" +
+            "4" * 64 + "  fixed/fixed_c512.bin\n")
         self.assertEqual(manifest_inputs(self.manifest), {"weights.bin": "0" * 64})
         self.assertEqual(manifest_group(self.manifest, "source"), {"model.safetensors": "2" * 64})
         self.assertEqual(manifest_group(self.manifest, "qnn-evidence"), {"boundaries.tar.gz": "3" * 64})
+        self.assertEqual(manifest_group(self.manifest, "fixed"), {"fixed_c512.bin": "4" * 64})
         with self.assertRaises(ValueError):
             manifest_group(self.manifest, "other")
         for bad in ("source/a/b", "qnn-evidence/", "sources/a"):

@@ -1,0 +1,120 @@
+# 固定编码路线设备实现计划
+
+日期：2026-12-09。状态：已批准（开工前五项按建议）。
+
+## 目标与范围
+
+在设备上实现 `qnn_aligned_fixed_a16_v1`，使 short（0→512）和 long（3968→4096）的
+`hidden_out`、`k_out`、`v_out` 通过 `contracts/qnn_aligned_acceptance.json` 的数值门，且失败调用
+不提交输出和 KV。默认动态路线的行为不变。
+
+不在本计划内：T512 prefill（编码未定）、性能达标判定、HMX。性能只记录，不设线。
+
+## 依据
+
+### FP32 能否留在门内
+
+参考的部分步骤用 FP64，DSP 上用 FP32。在 `build/qnn-fp32` 复制参考源码，逐项换成 FP32 后对
+QNN 真机判定（临时脚本，不是归档证据；宿主 g++ 与 glibc，默认策略）。
+
+| 换成 FP32 的步骤 | 是否过门 |
+| --- | --- |
+| RmsNorm、Softmax、Sigmoid、Mul 类、矩阵乘末级换算（各自单独） | 全部通过 |
+| 五项同时 | 通过 |
+
+五项同时的最差值：`hidden_out` 单行 relative L2 4.96e-03（门 1e-02）、中位 4.74e-04（门
+1e-03）、max_abs 1.39e-02（门 3e-02）；`k_out`、`v_out` 单行 1.83e-04（门 5e-04）、max_abs
+1.26e-03（门 2e-03）。
+
+这不证明 DSP 上能过：DSP 的 `exp`、`sqrt` 近似和向量归约次序与宿主不同。
+
+### 现有内核可复用
+
+- `decoder_linear_dot` 给出精确 INT64 和。固定路线输入是 U16 码值 `u`，取 `aq = u − 32768`，
+  则 `Σw·u = S + 32768·Σw`，256 粒度截断在精确和之上完成。投影不需要新的点积内核。
+- HVX 线程池、注意力分头可沿用结构；数值内核（K/V U8 点积、Softmax）需新写。
+- 参考与设备实现不得共用内核代码：`tools/qnn_fixed/` 不进入 `src/dsp/`。
+
+## 开工前要定的事
+
+1. **模型输入来源。** 权重、常量、逐行 scale、各图激活编码、两组 K/V U8 编码打包成固定路线
+   自己的镜像，由 QNN 证据归档和数值契约生成，SHA-256 登记到 `artifacts/manifest.sha256`。
+   现有 `weights.bin` 不复用（与 QNN 权重有舍入差异），也不改写。
+2. **RoPE 输入。** 门规定用归档的 cos、sin 码值，归档只覆盖位置 0–511 和 3968–4095。建议镜像
+   只带这两段，范围外的位置返回 `DECODER_BLOCK_ARGUMENT`。后果：本路线暂时不能在其他位置
+   运行。
+3. **编码档位。** C512 与 C4096 的编码不同，会话在 `load` 时由镜像指定一档，不按长度自动切换。
+4. **初始 KV。** 门规定 long 用归档的 3968 行初始 KV，现有 RPC 不能写 KV。建议新增
+   `write_kv`（仅固定路线实现；默认构建返回错误），默认构建的内核反汇编须与改动前一致。
+5. **输出类型。** `y` 返回 896 个 U16 码值，KV 以 U16 码值存储和导出。host 用单独的源文件
+   处理固定路线，不在动态路线 host 里分支。
+
+## 全局约束
+
+- 只由 `-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16` 启用，`build-identity.txt` 写对应 route。
+- 新源文件进 `scripts/build.sh` 的源与哈希清单，新开关进白名单；栈预算与
+  `-Wall -Wextra -Werror` 不放宽。
+- 尺寸计算防溢出，逆序清理；新的 runner 行为配 fake-adb 回归。
+- 真机步骤逐次单独授权。
+
+## 任务
+
+### Task 1：镜像生成器
+
+**文件：** 新增 `tools/prepare_fixed_inputs.py` 和单测；修改 `artifacts/manifest.sha256`。
+
+- [x] 从归档和数值契约生成两档镜像（权重、常量码值、编码、RoPE 段、初始 KV）。
+- [x] 归档哈希不符、编码缺失、尺寸不符时不写任何文件。
+- [x] 逐项回读与归档一致。
+
+结果：清单新增 `fixed/` 类别五项。权重 14960128 字节两档共用；`fixed_c512.bin` 150144 字节，
+`fixed_c4096.bin` 49440 字节；初始 K、V 各 1015808 字节。两次生成逐字节一致。复算：
+
+```bash
+python3 tools/prepare_fixed_inputs.py \
+    /home/maxin/Code/QNN/QCS8550_evidence/qnn-0.3c-formal-d2.tar.gz build/<新目录>
+```
+
+### Task 2：可在宿主编译的 C 内核
+
+**文件：** 新增 `src/dsp/fixed/`（标量 C，FP32）和 `tests/unit/test_fixed_kernels.*`。
+
+- [ ] 整数节点（累加与换算、BiasAdd、Add、K/V U8 转换、`v_out`、重排）对参考逐码值一致。
+- [ ] RmsNorm、Softmax、Sigmoid、Mul 类用 FP32，不要求逐码值一致。
+- [ ] 整块在宿主上跑 short 和 long，用 `summarize.judge_fixed_numeric` 对 QNN 真机判定通过。
+- [ ] 变异构建（去掉 256 截断、去掉 `c & 1`）必须使测试失败。
+
+### Task 3：块接口与事务
+
+**文件：** `src/dsp/`、`src/rpc/`、`scripts/build.sh`、`tests/integration/`。
+
+- [ ] 编码 KV、长度事务；故障注入下输出、KV、长度保持调用前内容。
+- [ ] `write_kv` 与固定路线 `run`；默认构建反汇编比对。
+- [ ] hexagon-sim 上单步结果与宿主 C 内核比对：整数节点一致，整块输出在门内。
+
+### Task 4：采集与判定
+
+**文件：** 新增固定路线 host；修改 `tools/run_device.py`、`tools/summarize.py` 及测试。
+
+- [ ] 固定路线结果包：逐步 `hidden_out`、`k_out`、`v_out` 码值和身份文件。
+- [ ] `summarize.py` 用归档的 QNN 输出判定，接入重复运行逐字节一致项。
+- [ ] fake-adb 覆盖超限、重复不一致、身份不符三种失败。
+
+### Task 5：真机数值验收（需授权）
+
+- [ ] smoke，再 formal；不过门时先逐节点定位，不改门限。
+- [ ] 通过后归档并登记；契约 `status` 的变更单独提请裁定。
+
+### Task 6：向量化与线程
+
+- [ ] 投影接 `decoder_linear_dot` 与现有线程池，注意力和其余节点按分段耗时决定次序。
+- [ ] 每次替换后重过 Task 3 的比对；整数节点保持逐码值一致。
+- [ ] 完整调用 wall 记录为 ADVISORY。
+
+## 风险与停止条件
+
+- DSP 浮点近似使结果超限：先定位到节点，提高该节点精度；仍超限则停下，报告所需精度和代价，
+  不自行放宽门。
+- 门限只在一组输入上标定过，换输入的表现未知。
+- 标量实现（Task 2、3）预计很慢，formal 采集的时长在 Task 3 后估计；不可接受则把 Task 6 提前
+  到 Task 5 之前。

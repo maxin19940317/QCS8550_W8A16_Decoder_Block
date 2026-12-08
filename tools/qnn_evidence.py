@@ -19,11 +19,15 @@ from verify_bundle import manifest_group, parse_hashes
 MANIFEST = Path(__file__).resolve().parents[1] / "artifacts" / "manifest.sha256"
 SOURCE_COMMIT = "52aae82b78f806693c5601d2700bf591087a5c32"
 FORMAL = "docs/validation/2026-12-07-qnn-phase0-3c-step-d-formal-d2/"
+# x86 boundary capture, committed in the sibling repository on branch qnn-boundary-capture.
+CAPTURE_COMMIT = "0afc96d21921a6f05276caea3e86b48e55c0f8d9"
+CAPTURE = "docs/validation/2026-12-08-qnn-boundary-capture/"
 # Committed records at SOURCE_COMMIT that an archive may be anchored to.
 ROOTS = {
     FORMAL + "freeze.txt": "7697e053d3636ff7f9012da5789568cefc1999719743785b61b04e3168f26f12",
     FORMAL + "P1-sequence/rep-outputs.sha256": "21ae227cb99675ec9170d2638d026a307427834ab6ea458191ce6994a0497b36",
     FORMAL + "P2-sequence/rep-outputs.sha256": "80b9aeb1c438ff625c2be20926ac6778391cb0bc4d32d3aacbe0eafd583b543c",
+    CAPTURE + "identity.txt": "c0897acc66f155332c9986d564ae7c644695eb40b326437ef67bb88b76d35f0a",
 }
 ITEM_BYTES = {"SFIXED_POINT_8": 1, "UFIXED_POINT_8": 1, "UFIXED_POINT_16": 2, "SFIXED_POINT_32": 4, "INDEX": 4}
 FIELDS = ("version", "source_commit", "graphs", "device", "inputs", "chain", "tensors")
@@ -133,7 +137,7 @@ def check_tensor(entry, listed, root: Path, graphs) -> None:
 def check_metadata(metadata, listed, root: Path, roots) -> None:
     require(isinstance(metadata, dict) and all(f in metadata for f in FIELDS), "missing metadata field")
     require(metadata["version"] == 2, "unknown metadata version")
-    require(metadata["source_commit"] == SOURCE_COMMIT, "unexpected source commit")
+    require(metadata["source_commit"] in (SOURCE_COMMIT, CAPTURE_COMMIT), "unexpected source commit")
     device = metadata["device"]
     require(isinstance(device, dict) and device.get("product") and device.get("fingerprint"),
             "missing device metadata field")

@@ -144,7 +144,73 @@ def stage(repo, root, plan, roots):
     (root / "files.sha256").write_text("".join("{}  {}\n".format(digest(root / n), n) for n in names))
 
 
-def pack(repo, archive, plan=PLAN, roots=None):
+BOUNDARY_PLAN = {
+    "commit": qnn_evidence.CAPTURE_COMMIT,
+    "root": qnn_evidence.CAPTURE + "identity.txt",
+    "capture_dir": BUILD + "p03c-boundaries/",
+    "graph_dir": PLAN["graph_dir"],
+    "device": PLAN["device"],
+    # Hashes of the manifest inputs the reconstructed hidden_in came from.
+    "inputs": {"hidden_short.f32": "500863dcc054381cf6a59ba56b7adc6210fb38b223b79ccdea5d6488f763724c",
+               "hidden_long.f32": "cf69d312dd46cb3e90dd905f07a9bfac824a876498c955ac652f6ed42ad0c688"},
+}
+
+
+def stage_boundaries(repo, root, plan, roots):
+    """The emulator tensors of the positions that reproduced the device outputs byte for byte."""
+    chain, tensors = [], []
+
+    def put(payload, data=None, source=None, **anchor):
+        path = root / payload
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if source is None:
+            path.write_bytes(data)
+        else:
+            shutil.copyfile(str(repo / source), str(path))
+        chain.append(dict(anchor, payload=payload))
+        return path
+
+    identity = put("committed/capture.txt", git_bytes(repo, plan["commit"], plan["root"]), root=plan["root"])
+    names = [line.split()[-1] for line in identity.read_text(encoding="utf-8").splitlines()]
+    put("graphs/identity.txt", source=plan["graph_dir"] + "identity.txt",
+        listed_in="committed/capture.txt", name="graphs/identity.txt")
+    put("positions.tsv", source=plan["capture_dir"] + "positions.tsv",
+        listed_in="committed/capture.txt", name="positions.tsv")
+    positions = {}
+    for line in (root / "positions.tsv").read_text().splitlines()[1:]:
+        unit, position, graph, status = line.split("\t")
+        if status == "REPRODUCED":
+            positions["{}_L{}".format(unit, position)] = graph
+    graphs, nets = [], {}
+    for graph in sorted(set(positions.values())):
+        for name in ("graph.bin", "graph_net.json"):
+            put("graphs/{}/{}".format(graph, name), source=plan["graph_dir"] + graph + "/" + name,
+                listed_in="graphs/identity.txt", name=graph + "/" + name)
+        binary = "graphs/{}/graph.bin".format(graph)
+        graphs.append({"id": graph, "file": binary, "net": "graphs/{}/graph_net.json".format(graph),
+                       "sha256": digest(root / binary)})
+        nets[graph] = qnn_evidence.graph_tensors(root / "graphs" / graph / "graph_net.json")
+    for name in names:
+        parts = name.split("/")
+        if len(parts) != 3 or parts[0] != "tensors":
+            continue
+        _, scenario, file = parts
+        put(name, source=plan["capture_dir"] + name, listed_in="committed/capture.txt", name=name)
+        graph, tensor = positions[scenario], file[:-len(".raw")]
+        info = nets[graph][tensor]
+        quant = info["quant_params"]["scale_offset"]
+        tensors.append({"scenario": scenario, "name": tensor, "file": name, "shape": info["dims"],
+                        "dtype": DTYPES[info["data_type"]], "graph": graph, "layout": None,
+                        "encoding": {"scale": quant["scale"], "offset": quant["offset"]}})
+    metadata = {"version": 2, "source_commit": qnn_evidence.CAPTURE_COMMIT, "graphs": graphs,
+                "device": plan["device"], "inputs": plan["inputs"], "chain": chain, "tensors": tensors,
+                "producer": "x86_htp_emulator"}
+    (root / "metadata.json").write_text(json.dumps(metadata, indent=1, sort_keys=True) + "\n")
+    names = sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+    (root / "files.sha256").write_text("".join("{}  {}\n".format(digest(root / n), n) for n in names))
+
+
+def pack(repo, archive, plan=PLAN, roots=None, stage=stage):
     """Write a reproducible archive; return its manifest line. Leaves nothing behind on failure."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -167,9 +233,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sibling_repo", type=Path)
     parser.add_argument("archive", type=Path)
+    parser.add_argument("--boundaries", action="store_true", help="pack the x86 boundary capture")
     args = parser.parse_args()
     try:
-        print(pack(args.sibling_repo, args.archive))
+        if args.boundaries:
+            print(pack(args.sibling_repo, args.archive, BOUNDARY_PLAN, None, stage_boundaries))
+        else:
+            print(pack(args.sibling_repo, args.archive))
     except (OSError, ValueError, KeyError, tarfile.TarError) as error:
         parser.exit(1, "{}\n".format(error))
 

@@ -138,7 +138,6 @@ struct Session {
     void step(const float *hidden, const float *rope, bool prefix_only) {
         const size_t position = length(), len = position + 1, d = spec.head_dim, half = d / 2;
         std::map<std::string, std::vector<int32_t>> codes;
-        std::map<std::string, std::vector<double>> converted;
         std::vector<Stat> stats;
 
         auto record = [&](const std::string &name, const std::vector<double> &real, const Encoding &e, Policy rule) {
@@ -284,19 +283,7 @@ struct Session {
                 }
                 emit(out, y);
                 const Encoding &e = spec.kv8.at(out.substr(0, 1));
-                record(out + "_converted", real_of(out), e, policy);
-                const auto &narrow = codes.at(out + "_converted");
-                std::vector<double> real(narrow.size());
-                dequantize(narrow.data(), narrow.size(), e, real.data());
-                converted[out] = std::move(real);
-            } else if (op == "ScoreMatMul") {
-                const auto q = real_of(a);
-                const auto &k = converted.at(node.inputs.at(1));
-                std::vector<double> y(spec.heads * len, 0.0);
-                for (size_t h = 0; h < spec.heads; ++h)
-                    for (size_t j = 0; j < len; ++j)
-                        for (size_t i = 0; i < d; ++i) y[h * len + j] += q[h * d + i] * k[(h * len + j) * d + i];
-                emit(out, y);
+                record(out + "_converted", htp_narrow(codes.at(out), spec.encoding(out), e), e, policy);
             } else if (op == "Softmax") {
                 auto x = real_of(a);
                 for (size_t h = 0; h < spec.heads; ++h) {
@@ -307,13 +294,30 @@ struct Session {
                     for (size_t j = 0; j < len; ++j) row[j] /= sum;
                 }
                 emit(out, x);
-            } else if (op == "ValueMatMul") {
-                const auto p = real_of(a);
-                const auto &v = converted.at(node.inputs.at(1));
-                std::vector<double> y(spec.heads * d, 0.0);
+            } else if (op == "ScoreMatMul" || op == "ValueMatMul") {
+                // Same HTP form as the projections: the converted K or V plays the signed weight.
+                const bool score = op == "ScoreMatMul";
+                const std::string &kv = node.inputs.at(1);
+                const Encoding &in = spec.encoding(a), &narrow = spec.kv8.at(kv.substr(0, 1));
+                const Encoding &e = spec.encoding(out);
+                const auto &x = codes.at(a);
+                const auto &w = codes.at(kv + "_converted");
+                if (x.size() != spec.heads * (score ? d : len) || w.size() != spec.heads * len * d)
+                    throw std::runtime_error("bad attention shape: " + out);
+                const size_t columns = score ? len : d, terms = score ? d : len;
+                const double multiplier = narrow.scale * in.scale / e.scale;
+                std::vector<double> y(spec.heads * columns);
                 for (size_t h = 0; h < spec.heads; ++h)
-                    for (size_t j = 0; j < len; ++j)
-                        for (size_t i = 0; i < d; ++i) y[h * d + i] += p[h * len + j] * v[(h * len + j) * d + i];
+                    for (size_t n = 0; n < columns; ++n) {
+                        int64_t product = 0, sum = 0;
+                        for (size_t k = 0; k < terms; ++k) {
+                            const size_t row = score ? n : k, element = score ? k : n;
+                            const int64_t weight = w[(h * len + row) * d + element] + narrow.offset;
+                            product += weight * x[h * terms + k];
+                            sum += weight;
+                        }
+                        y[h * columns + n] = e.scale * htp_code(product, sum, in.offset, multiplier);
+                    }
                 emit(out, y);
             } else if (op == "Sigmoid") {
                 auto x = real_of(a);

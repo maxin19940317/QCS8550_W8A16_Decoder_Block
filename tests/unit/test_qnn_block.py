@@ -44,6 +44,9 @@ class Model:
             self.enc[name] = self.enc["v_out"]
         self.enc["attention_probs"] = {"scale": 1.0 / 65536, "offset": 0}
         self.kv8 = {"k": {"scale": 0.1, "offset": -128}, "v": {"scale": 0.07, "offset": -128}}
+        for side in "kv":  # An odd combined offset and the 1:256 ratio of the real encodings.
+            self.enc[side + "_expand"] = {"scale": self.enc[side + "_expand"]["scale"], "offset": -32767}
+            self.kv8[side] = {"scale": 256 * self.enc[side + "_expand"]["scale"], "offset": -128}
         shapes = {"q": (H, H), "k": (D, H), "v": (D, H), "o": (H, H), "gate": (FFN, H), "up": (FFN, H),
                   "down": (H, FFN)}
         self.weights = {n: ([[rng.randint(-127, 127) for _ in range(w)] for _ in range(r)],
@@ -85,6 +88,23 @@ class Model:
             rounded = math.floor(math.floor(value * 256 + 0.5) / 256 + 0.5)
             result.append(out["scale"] * (min(65535, max(0, rounded - out["offset"])) + out["offset"]))
         return result
+
+    def narrow(self, values, side):
+        a, b = self.enc[side + "_expand"], self.kv8[side]
+        if abs(b["scale"] / a["scale"] - 256) >= 1e-4:
+            return snap(snap(values, a), b, 255)
+        c = a["offset"] - 256 * b["offset"]
+        return [b["scale"] * (min(255, max(0, (code(v, a) + c + 128 + (c & 1)) // 256)) + b["offset"])
+                for v in values]
+
+    def dot(self, x, in_name, weights, side, out_name):
+        a, w, out = self.enc[in_name], self.kv8[side], self.enc[out_name]
+        u = [code(v, a) for v in x]
+        s = [int(round(v / w["scale"])) for v in weights]  # code + offset
+        acc = (sum(p * q for p, q in zip(u, s)) // 256 + (sum(s) * a["offset"] + 127) // 256) * 256
+        value = acc * (w["scale"] * a["scale"] / out["scale"])
+        rounded = math.floor(math.floor(value * 256 + 0.5) / 256 + 0.5)
+        return out["scale"] * (min(65535, max(0, rounded - out["offset"])) + out["offset"])
 
     def add(self, x, in_a, y, in_b, out_name):
         a, b, out = self.enc[in_a], self.enc[in_b], self.enc[out_name]
@@ -138,21 +158,21 @@ class Model:
             values = snap([c for row in past_v for c in row] + v, en["v_cat"])
         else:
             keys, values = new_k, v
-        narrow_k = snap(snap(keys, en["k_expand"]), self.kv8["k"], 255)
-        narrow_v = snap(snap(values, en["v_expand"]), self.kv8["v"], 255)
+        narrow_k = self.narrow(keys, "k")
+        narrow_v = self.narrow(values, "v")
         length = len(narrow_k) // D
         attention = []
         for h in range(HEADS):
-            scores = snap([sum(q[h * D + i] * narrow_k[j * D + i] for i in range(D)) for j in range(length)],
-                          en["qk"])
+            scores = [self.dot(q[h * D:(h + 1) * D], "q_rope", narrow_k[j * D:(j + 1) * D], "k", "qk")
+                      for j in range(length)]
             scores = snap([s * 0.5 for s in scores], en["scaled_qk"])
             if stateful:
                 scores = snap(snap(snap(scores, en["scaled_qk_nfc"]), en["masked_qk"]), en["masked_qk_ncf"])
             top = max(scores)
             weight = [math.exp(s - top) for s in scores]
             probabilities = snap([w / sum(weight) for w in weight], en["attention_probs"])
-            attention += snap([sum(probabilities[j] * narrow_v[j * D + i] for j in range(length))
-                               for i in range(D)], en["av"])
+            attention += [self.dot(probabilities, "attention_probs", narrow_v[i:length * D:D], "v", "av")
+                          for i in range(D)]
         attention = snap(snap(snap(attention, en["av_t"]), en["attn_out"]), en["o_in_2d"])
         o = self.linear(attention, "o_in_2d", "o", "o")
         residual = self.add(o, "o", hidden, "hidden_in", "residual1")

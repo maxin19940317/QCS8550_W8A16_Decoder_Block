@@ -1,4 +1,4 @@
-// Weight MatMul, BiasAdd and Add of the QNN graph. MatMul and BiasAdd are two separate quantization steps.
+// Matrix products, K/V conversion, BiasAdd and Add of the QNN graph. MatMul and BiasAdd are two separate quantization steps.
 #pragma once
 #include "codec.hpp"
 
@@ -29,6 +29,13 @@ inline std::vector<double> matmul(const Weight &w, const std::vector<int32_t> &x
     return real;
 }
 
+// One output of an HTP matrix product, before the output offset is subtracted.
+inline double htp_code(int64_t product, int64_t weight_sum, int32_t x_offset, double multiplier) {
+    const int64_t acc = ((product >> 8) + ((weight_sum * x_offset + 127) >> 8)) * 256;
+    const double value = static_cast<double>(acc) * multiplier;
+    return std::floor(std::floor(value * 256 + 0.5) / 256 + 0.5);
+}
+
 // The projection as the archived QNN codes show it. With u the unsigned input codes:
 //   acc = (floor(sum w*u / 256) + round_half_down(sum w*x_offset / 256)) * 256
 //   out = round_half_up(round_half_up(acc * w_scale * x_scale / out_scale * 256) / 256) - out_offset
@@ -48,10 +55,27 @@ inline std::vector<double> htp_matmul(const Weight &w, const std::vector<int32_t
             product += static_cast<int64_t>(row[k]) * x[k];
             sum += row[k];
         }
-        const int64_t acc = ((product >> 8) + ((sum * in.offset + 127) >> 8)) * 256;
-        const double value = static_cast<double>(acc) * (static_cast<double>(w.scale[n]) * in.scale / out.scale);
-        const double code = std::floor(std::floor(value * 256 + 0.5) / 256 + 0.5);
-        real[n] = out.scale * code;  // Dequantized value of the code `code - out.offset`.
+        // Dequantized value of the code `htp_code - out.offset`.
+        real[n] = out.scale * htp_code(product, sum, in.offset,
+                                       static_cast<double>(w.scale[n]) * in.scale / out.scale);
+    }
+    return real;
+}
+
+// The K/V U16 to U8 conversion as the archived QNN codes show it, for scales that differ by exactly 256:
+//   c = in_offset - 256 * out_offset; code = floor((u + c + 128 + (c & 1)) / 256)
+// Other scale ratios have no evidence and return the exact real values.
+inline std::vector<double> htp_narrow(const std::vector<int32_t> &x, const Encoding &in, const Encoding &out) {
+    validate(in);
+    validate(out);
+    const bool shift = std::fabs(out.scale / in.scale - 256) < 1e-4;
+    const int64_t c = static_cast<int64_t>(in.offset) - 256 * static_cast<int64_t>(out.offset);
+    std::vector<double> real(x.size());
+    for (size_t i = 0; i < x.size(); ++i) {
+        if (shift)
+            real[i] = out.scale * static_cast<double>(((x[i] + c + 128 + (c & 1)) >> 8) + out.offset);
+        else
+            real[i] = in.scale * (static_cast<int64_t>(x[i]) + in.offset);
     }
     return real;
 }

@@ -42,6 +42,10 @@ int main() {
     const Encoding half{0.5, -2, 0, 65535};
     const auto sums = q(htp_add({3, 5}, half, {2}, half, grid), grid, counts);
     CHECK(sums[0] == 1 && sums[1] == 2);
+    // K/V conversion: a 127/256 remainder rounds up only when the combined offset is odd.
+    const Encoding narrow{256, 0, 0, 255};
+    CHECK(q(htp_narrow({382}, {1, -255, 0, 65535}, narrow), narrow, counts)[0] == 1);
+    CHECK(q(htp_narrow({383}, {1, -256, 0, 65535}, narrow), narrow, counts)[0] == 0);
     // A refused rename is retried; other errors and persistent refusals are not swallowed.
     int calls = 0;
     const auto refuse = [&](std::errc code, int times) {

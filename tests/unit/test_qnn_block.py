@@ -157,7 +157,8 @@ class Model:
             projected[p] = self.add(m, p + "_matmul_split", self.const[p + "_bias"], p + "_bias", p)
         q = self.rope_apply(projected["q"], "q", "q_rope", position)
         k = self.rope_apply(projected["k"], "k", "k_out", position)
-        v = snap(snap(projected["v"], en["v_heads_reshape"]), en["v_out"])
+        v_matmul = self.linear(x, "rms1", "v_matmul_split", "v")
+        v = self.add(v_matmul, "v_matmul_split", self.const["v_bias"], "v_bias", "v_out")
         keys, values = [], []
         new_k = snap(k, en["k_new_t"])
         if stateful:

@@ -139,6 +139,7 @@ struct Session {
         const size_t position = length(), len = position + 1, d = spec.head_dim, half = d / 2;
         std::map<std::string, std::vector<int32_t>> codes;
         std::vector<Stat> stats;
+        std::vector<double> v_direct;  // v_out, taken from the v BiasAdd inputs.
 
         auto record = [&](const std::string &name, const std::vector<double> &real, const Encoding &e, Policy rule) {
             Stat stat{position, name, 0, 0, {}};
@@ -239,11 +240,15 @@ struct Session {
                          counts);
                 if (bias.size() != codes.at(a).size()) throw std::runtime_error("bad BiasAdd shape");
                 emit(out, htp_add(codes.at(a), spec.encoding(a), narrow, spec.encoding(name), spec.encoding(out)));
+                // Adjudicated: v_out is not derived from the quantized (and possibly saturated) v.
+                if (out == "v")
+                    v_direct = htp_add(codes.at(a), spec.encoding(a), narrow, spec.encoding(name),
+                                       spec.encoding("v_out"));
             } else if (op == "Add") {
                 const std::string &b = node.inputs.at(1);
                 emit(out, htp_add(codes.at(a), spec.encoding(a), codes.at(b), spec.encoding(b), spec.encoding(out)));
             } else if (op == "Reorder") {  // Layout only: with one token the element order is unchanged.
-                emit(out, real_of(a));
+                emit(out, out == "v_out" ? v_direct : real_of(a));
             } else if (op == "SliceHigh" || op == "SliceLow") {
                 const auto x = real_of(a);
                 std::vector<double> y;

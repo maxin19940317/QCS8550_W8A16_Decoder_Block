@@ -197,6 +197,29 @@ def write_targets(output, identity, scene_p50):
     return rows
 
 
+def judge_fixed_numeric(measured, expected, encodings, width, limits):
+    """Judge one encoded output of the fixed route against the QNN codes, one encoding per row.
+
+    limits is one entry of numeric.tensors. Returns (passed, worst L2, median L2, worst max_abs, rejected rows)."""
+    require(width > 0 and encodings and len(measured) == len(expected) == len(encodings) * width,
+            "invalid fixed route output size")
+    relative, worst_abs, rejected = [], 0.0, 0
+    for row, encoding in enumerate(encodings):
+        scale, offset = encoding["scale"], encoding["offset"]
+        part = slice(row * width, (row + 1) * width)
+        d = [scale * abs(a - b) for a, b in zip(measured[part], expected[part])]
+        norm = math.sqrt(sum((scale * (b + offset)) ** 2 for b in expected[part]))
+        err = math.sqrt(sum(x * x for x in d))
+        value = err / norm if norm else err
+        require(math.isfinite(value), "non-finite discrepancy")
+        relative.append(value)
+        worst_abs = max(worst_abs, max(d))
+        rejected += value > limits["max_relative_l2"] or max(d) > limits["max_abs"]
+    middle = median(relative)
+    passed = not rejected and middle <= limits.get("max_median_relative_l2", math.inf)
+    return passed, max(relative), middle, worst_abs, rejected
+
+
 def reject_unready(args, identity):
     """A route whose acceptance contract is not frozen is never compared and never passes."""
     path = select_acceptance(identity["route"])

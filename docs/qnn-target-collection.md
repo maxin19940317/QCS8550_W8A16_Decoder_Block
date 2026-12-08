@@ -19,8 +19,10 @@ QNN 图修改在兄弟工程 `QCS8550_Decoder_Quant` 完成，本仓库不增加
 | long 3968→4096 | 923.138 ms | 尚未按固定路线口径取得资格 |
 | T512 prefill | 未测 | 缺含 K/V 输出、批量提交和下一步 decode 的完整调用 |
 
-固定路线的数值门（输出准确度口径、KV 是否逐字节一致）尚未冻结，须由对应固定编码
-图的证据决定，不沿用动态路线的门值。QNN 原始证据以 `qnn-evidence/<文件名>` 登记，
+固定路线的数值门已于 2026-12-09 冻结（short、long），数值在
+`contracts/qnn_aligned_acceptance.json` 的 `numeric`，依据见
+`docs/superpowers/specs/2026-12-09-qnn-fixed-numeric-gate-proposal.md`；K/V 按容限判定，prefill
+未定。设备实现完成前契约仍为 `NOT_READY`。QNN 原始证据以 `qnn-evidence/<文件名>` 登记，
 由 `tools/qnn_evidence.py verify` 复验身份和完整性。
 
 ## 任务与顺序

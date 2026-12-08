@@ -1,6 +1,18 @@
 {
-  "version": 1,
+  "version": 2,
   "route": "qnn_aligned_fixed_a16_v1",
   "status": "NOT_READY",
-  "reason": "numeric_reference_and_device_route_not_implemented"
+  "reason": "device_route_not_implemented",
+  "numeric": {
+    "baseline": "qnn_device_outputs",
+    "evidence": "qnn-evidence/qnn-0.3c-formal-d2.tar.gz",
+    "scenes": ["short", "long"],
+    "max_exceeding_rows": 0,
+    "repeat_byte_identical": true,
+    "tensors": {
+      "hidden_out": {"max_relative_l2": 1e-2, "max_median_relative_l2": 1e-3, "max_abs": 3e-2},
+      "k_out": {"max_relative_l2": 5e-4, "max_abs": 2e-3},
+      "v_out": {"max_relative_l2": 5e-4, "max_abs": 2e-3}
+    }
+  }
 }

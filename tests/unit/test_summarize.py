@@ -257,6 +257,36 @@ class AcceptanceTest(unittest.TestCase):
             self.assertEqual(run.returncode, 1, run.stderr)
 
 
+class FixedNumericTest(unittest.TestCase):
+    LIMITS = {"max_relative_l2": 0.02, "max_median_relative_l2": 0.005, "max_abs": 3.0}
+
+    def judge(self, measured, limits=LIMITS):
+        # Three rows of two codes; real = 1 * (code - 10), so every expected row is {100, 100}.
+        return summarize.judge_fixed_numeric(measured, [110] * 6, [{"scale": 1.0, "offset": -10}] * 3, 2, limits)
+
+    def test_identical_output_passes(self):
+        self.assertEqual(self.judge([110] * 6), (True, 0.0, 0.0, 0.0, 0))
+
+    def test_row_and_absolute_limits_reject_a_row(self):
+        passed, worst, middle, largest, rejected = self.judge([113, 113] + [110] * 4)
+        self.assertEqual((passed, middle, largest, rejected), (False, 0.0, 3.0, 1))
+        self.assertAlmostEqual(worst, 0.03)
+        self.assertEqual(self.judge([114] + [110] * 5, dict(self.LIMITS, max_relative_l2=1.0))[4], 1)
+
+    def test_median_limit_catches_drift_below_the_row_limit(self):
+        passed, _, middle, _, rejected = self.judge([111] * 6)
+        self.assertEqual((passed, rejected), (False, 0))
+        self.assertAlmostEqual(middle, 0.01)
+
+    def test_size_mismatch_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.judge([110] * 4)
+
+    def test_contract_names_every_output(self):
+        numeric = json.loads(summarize.FIXED_CONTRACT.read_text())["numeric"]
+        self.assertEqual(set(numeric["tensors"]), {"hidden_out", "k_out", "v_out"})
+
+
 class QnnTargetTest(unittest.TestCase):
     FIXED = "qnn_aligned_fixed_a16_v1"
 

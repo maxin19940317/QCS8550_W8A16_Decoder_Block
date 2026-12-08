@@ -80,7 +80,9 @@ def check_metadata(metadata, listed, root: Path) -> None:
     require(isinstance(inputs, dict) and inputs and
             all(isinstance(v, str) and SHA256.fullmatch(v) for v in inputs.values()),
             "invalid input hashes")
-    require(listed.get(metadata["graph_file"]) == metadata["graph_sha256"], "graph hash differs")
+    graph = metadata["graph_file"]
+    require(isinstance(graph, str) and graph in listed, "graph file is not listed in files.sha256")
+    require(listed[graph] == metadata["graph_sha256"], "graph hash differs")
     require(isinstance(metadata["tensors"], list) and metadata["tensors"], "missing tensor records")
     seen = set()
     for entry in metadata["tensors"]:

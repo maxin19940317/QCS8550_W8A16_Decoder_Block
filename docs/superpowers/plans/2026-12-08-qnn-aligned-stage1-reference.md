@@ -196,7 +196,8 @@ long 场景的 3968 行前缀由本阶段参考实现生成，Task 6/7 记录其
 2026-12-08 追加裁定：long 前缀第 0 行改用 C4096 L0 图和编码。Task 6 中“0..3967 全部用
 `long_stateful`”被此项取代，原做法保留为诊断开关 `--prefix-row0 stateful`。
 
-跟踪项（阶段 2 接收正式归档前修复，不在本阶段处理）：`tools/qnn_evidence.py` 的图文件
+跟踪项（原定阶段 2 接收正式归档前修复，2026-12-08 已修复：图文件必须是字符串且列在
+`files.sha256` 中）：`tools/qnn_evidence.py` 的图文件
 校验用 `listed.get(graph_file) == graph_sha256`，当 `graph_file` 不存在且 `graph_sha256`
 为 `null` 时两侧都是 `None`，会通过校验。
 

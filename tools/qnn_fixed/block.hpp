@@ -4,10 +4,13 @@
 #include "linear.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <sstream>
+#include <system_error>
+#include <thread>
 
 namespace qnn_fixed {
 
@@ -307,5 +310,20 @@ struct Session {
         }
     }
 };
+
+// WSL1 refuses to rename a directory while another process still holds one of its new files open, so a
+// refused publish is retried for a bounded time. Any other error, or a persistent refusal, is thrown.
+template <class Rename>
+void publish(Rename rename, int attempts = 100, std::chrono::milliseconds pause = std::chrono::milliseconds(100)) {
+    for (int attempt = 1;; ++attempt) {
+        try {
+            rename();
+            return;
+        } catch (const std::filesystem::filesystem_error &error) {
+            if (error.code() != std::errc::permission_denied || attempt >= attempts) throw;
+            std::this_thread::sleep_for(pause);
+        }
+    }
+}
 
 }  // namespace qnn_fixed

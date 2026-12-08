@@ -76,7 +76,7 @@ void run(int argc, char **argv) {
         length.exceptions(std::ios::badbit | std::ios::failbit);
         length << session.length() << '\n';
         length.close();
-        fs::rename(staged, out);
+        publish([&] { fs::rename(staged, out); });
     } catch (...) {
         std::error_code ignored;
         fs::remove_all(staged, ignored);

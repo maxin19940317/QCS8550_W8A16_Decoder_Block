@@ -1,4 +1,4 @@
-#include "linear.hpp"
+#include "block.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -31,5 +31,26 @@ int main() {
     const auto split = q(bias_add(q({0.4}, grid, counts), grid, {0.4}), grid, counts);
     const auto merged = q({0.4 + 0.4}, grid, counts);
     CHECK(split[0] == 10 && merged[0] == 11);
+    // A refused rename is retried; other errors and persistent refusals are not swallowed.
+    int calls = 0;
+    const auto refuse = [&](std::errc code, int times) {
+        return [&calls, code, times] {
+            if (++calls <= times)
+                throw std::filesystem::filesystem_error("rename", std::make_error_code(code));
+        };
+    };
+    const std::chrono::milliseconds none(0);
+    publish(refuse(std::errc::permission_denied, 2), 5, none);
+    CHECK(calls == 3);
+    for (const auto code : {std::errc::permission_denied, std::errc::no_such_file_or_directory}) {
+        calls = 0;
+        bool thrown = false;
+        try {
+            publish(refuse(code, 99), 5, none);
+        } catch (const std::filesystem::filesystem_error &) {
+            thrown = true;
+        }
+        CHECK(thrown && calls == (code == std::errc::permission_denied ? 5 : 1));
+    }
     std::puts("qnn linear: PASS");
 }

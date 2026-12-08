@@ -159,6 +159,9 @@
 2026-12-08：Task 1–4 完成。Task 5 的门槛未通过（12 个位置中 6 个逐字节一致），按计划
 停止；Task 6 未开始。详见 `docs/evidence/qnn-evidence-adjudication.md`。
 
+2026-12-08 同意将门槛改为“只有逐字节一致的位置算证据，其余记缺失”。此后 Task 5、6、7
+完成：边界归档含 6 个位置；首处分歧为 `rms1`；激活舍入保持 `ROUNDING_UNRESOLVED`。
+
 ## 本阶段结束时可能仍阻塞的项
 
 - HTP 内部算子语义无法由具名策略复现时，激活舍入保持 `ROUNDING_UNRESOLVED`。

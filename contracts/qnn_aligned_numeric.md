@@ -35,10 +35,13 @@ L0 50 个）。KV 以 `k_out`、`v_out` 编码的 U16 码值存储。
 为 `QUALIFIED_BY_EVIDENCE`；`tools/run_qnn_reference.py --evidence` 直接使用归档内容。
 裁定结果见 `docs/evidence/qnn-evidence-adjudication.md`。
 
+归档 `qnn-evidence/qnn-0.3c-boundaries.tar.gz` 含 6 个位置的 x86 模拟器中间张量；
+`tools/locate_qnn_divergence.py` 据此做逐节点与级联比较。
+
 ## 限制
 
-- 中间边界张量和激活舍入未取证；`block_status` 恒为 `NOT_READY`。
-- 参考结果与 QNN 输出不逐码值一致，也还不能定位与 QNN 的第一处分歧。
+- 激活舍入与节点内部算法未裁定；中间张量只来自模拟器；`block_status` 恒为 `NOT_READY`。
+- 参考结果与 QNN 输出不逐码值一致；第一处分歧在第一个节点 `rms1`。
 - 不带 `--qnn-prefix` 时，long 前缀由本参考生成（第 0 行用 C4096 L0，其余用 C4096
   stateful）；QNN 的初始 KV 是 FP32 参考量化值，只有归档里的那一份。
 - T512 prefill 没有编码表，状态 `ENCODING_UNRESOLVED`。

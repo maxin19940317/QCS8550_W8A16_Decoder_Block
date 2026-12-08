@@ -157,6 +157,11 @@ def check_graph(name: str, encoded) -> None:
 # Registered archive that supplied the constants, weights, final outputs and initial KV.
 EVIDENCE = {"archive": "qnn-evidence/qnn-0.3c-formal-d2.tar.gz",
             "sha256": "fd0a17b65d7270a20dff3aff267bcf6405621273bfcb6ab090afd41c123cc712"}
+# x86 emulator tensors of the positions that reproduced the device outputs byte for byte.
+BOUNDARY_EVIDENCE = {"archive": "qnn-evidence/qnn-0.3c-boundaries.tar.gz",
+                     "sha256": "ad3a06fbc595ff6cbb2dde577df694702569423cb9727cb61b1e05b64f6ffd49",
+                     "producer": "x86_htp_emulator",
+                     "positions": {"short": [0, 1, 2, 83, 498], "long": [3996]}}
 
 
 class ContractError(ValueError):
@@ -258,20 +263,16 @@ def missing(identifier: str, required_for: str, reason: str) -> dict:
             "required_for": required_for, "reason": reason}
 
 
-def missing_evidence(boundaries: dict) -> List[dict]:
-    """What the registered archive does not contain."""
-    result = []
-    for scenario, (_, _, status) in SCENARIOS.items():
-        if status != "PARSED":
-            continue
-        for steps in boundaries[scenario].values():
-            result += [missing("boundaries.{}.{}".format(scenario, step["name"]), "first_divergence",
-                               "raw boundary tensor is unavailable") for step in steps]
-    result.append(missing("rounding.activation", "activation_rounding_qualification",
-                          "node-level evidence for rounding and precision is unavailable"))
-    result.append(missing("t512.encodings", "prefill_support", "no T512 encoding table is committed"))
-    result.append(missing("t512.tensors", "prefill_support", "no T512 raw tensors are committed"))
-    return result
+def missing_evidence() -> List[dict]:
+    """What the registered archives do not contain."""
+    return [
+        missing("boundaries.device", "activation_rounding_qualification",
+                "boundary tensors come from the x86 emulator; no device boundary tensor is archived"),
+        missing("rounding.activation", "activation_rounding_qualification",
+                "no named policy reproduces every node of the archived boundaries"),
+        missing("t512.encodings", "prefill_support", "no T512 encoding table is committed"),
+        missing("t512.tensors", "prefill_support", "no T512 raw tensors are committed"),
+    ]
 
 
 def build_contract(repo: Path, commit: str, pinned: Optional[Dict[str, str]] = None) -> dict:
@@ -338,7 +339,8 @@ def build_contract(repo: Path, commit: str, pinned: Optional[Dict[str, str]] = N
         "constant_summaries": summaries,
         "rounding": {"activation": "ROUNDING_UNRESOLVED", "weight": "QUALIFIED_BY_EVIDENCE"},
         "evidence": EVIDENCE,
-        "missing_evidence": missing_evidence(boundaries),
+        "boundary_evidence": BOUNDARY_EVIDENCE,
+        "missing_evidence": missing_evidence(),
         "legacy_performance": {"profile": "legacy_burst_no_polling", "short_ms": 679.945,
                                "short_status": "NUMERIC_REJECTED", "long_ms": 923.138},
     }

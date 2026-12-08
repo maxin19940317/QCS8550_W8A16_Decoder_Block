@@ -177,15 +177,13 @@ class CheckedInContractTest(unittest.TestCase):
             self.assertNotIn("offset", entry)
         ids = [item["id"] for item in self.contract["missing_evidence"]]
         self.assertEqual(len(ids), len(set(ids)))
-        for required in ("boundaries.long_stateful.v_matmul_split", "rounding.activation", "t512.encodings",
-                         "t512.tensors"):
-            self.assertIn(required, ids)
+        self.assertEqual(ids, ["boundaries.device", "rounding.activation", "t512.encodings", "t512.tensors"])
         self.assertFalse([i for i in ids if i.startswith(("weights.", "constants.", "final.", "prefix."))])
         self.assertEqual(self.contract["rounding"],
                          {"activation": "ROUNDING_UNRESOLVED", "weight": "QUALIFIED_BY_EVIDENCE"})
-        evidence = self.contract["evidence"]
-        self.assertIn("{}  {}\n".format(evidence["sha256"], evidence["archive"]),
-                      (ROOT / "artifacts/manifest.sha256").read_text())
+        manifest = (ROOT / "artifacts/manifest.sha256").read_text()
+        for evidence in (self.contract["evidence"], self.contract["boundary_evidence"]):
+            self.assertIn("{}  {}\n".format(evidence["sha256"], evidence["archive"]), manifest)
         for item in self.contract["missing_evidence"]:
             self.assertEqual(set(item), {"id", "kind", "status", "required_for", "reason"})
 

@@ -36,7 +36,13 @@ void run(int argc, char **argv) {
     for (const char *key : {"--policy", "--spec", "--hidden", "--rope", "--first", "--steps", "--out"})
         if (!options.count(key)) throw std::runtime_error(std::string("missing ") + key);
     const Spec spec = read_spec(options["--spec"]);
-    Session session{spec, parse_policy(options["--policy"]), {}, {}, {}, {}, {}, {}, options["--fail-at"]};
+    Session session{spec, parse_policy(options["--policy"]), {}, {}, {}, {}, {}, {}, options["--fail-at"], {}, {}};
+    if (options.count("--force")) {  // One <tensor>.i32 file per forced tensor; single step only.
+        for (const auto &entry : fs::directory_iterator(options["--force"]))
+            if (entry.path().extension() == ".i32")
+                session.forced[entry.path().stem().string()] = read_file<int32_t>(entry.path());
+        if (session.forced.empty() || options["--steps"] != "1") throw std::runtime_error("bad forcing request");
+    }
     for (const auto &name : dumps) session.dumps[name];
     const size_t first = std::stoul(options["--first"]), steps = std::stoul(options["--steps"]);
     if (options.count("--kv-in")) {
@@ -63,6 +69,12 @@ void run(int argc, char **argv) {
         if (!prefix) {
             save(staged / "hidden_out.u16", session.output_codes);
             save(staged / "hidden_out.f32", session.output);
+        }
+        if (!session.forced.empty()) {
+            std::ofstream table(staged / "compare.tsv");
+            table.exceptions(std::ios::badbit | std::ios::failbit);
+            table << "tensor\tmismatched\tcount\tmax_code_diff\tfirst_index\tmine\tforced\n";
+            for (const auto &row : session.comparisons) table << row << '\n';
         }
         for (const auto &dump : session.dumps) save(staged / (dump.first + ".dump.u16"), dump.second);
         std::ofstream trace(staged / "trace.tsv");

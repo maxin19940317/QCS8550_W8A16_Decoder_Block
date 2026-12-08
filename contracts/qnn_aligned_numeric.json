@@ -1699,6 +1699,23 @@
       ]
     }
   },
+  "boundary_evidence": {
+    "archive": "qnn-evidence/qnn-0.3c-boundaries.tar.gz",
+    "positions": {
+      "long": [
+        3996
+      ],
+      "short": [
+        0,
+        1,
+        2,
+        83,
+        498
+      ]
+    },
+    "producer": "x86_htp_emulator",
+    "sha256": "ad3a06fbc595ff6cbb2dde577df694702569423cb9727cb61b1e05b64f6ffd49"
+  },
   "constant_summaries": {
     "k_bias": "0.0001204",
     "q_bias": "0.0004492",
@@ -2715,135 +2732,16 @@
   },
   "missing_evidence": [
     {
-      "id": "boundaries.short_l0.q_matmul_split",
+      "id": "boundaries.device",
       "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw boundary tensor is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "boundaries.short_l0.q",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw boundary tensor is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "boundaries.short_l0.k_matmul_split",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw boundary tensor is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "boundaries.short_l0.k",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw boundary tensor is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "boundaries.short_l0.v_matmul_split",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw boundary tensor is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "boundaries.short_l0.v",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw boundary tensor is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "boundaries.short_stateful.q_matmul_split",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw boundary tensor is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "boundaries.short_stateful.q",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw boundary tensor is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "boundaries.short_stateful.k_matmul_split",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw boundary tensor is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "boundaries.short_stateful.k",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw boundary tensor is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "boundaries.short_stateful.v_matmul_split",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw boundary tensor is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "boundaries.short_stateful.v",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw boundary tensor is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "boundaries.long_stateful.q_matmul_split",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw boundary tensor is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "boundaries.long_stateful.q",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw boundary tensor is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "boundaries.long_stateful.k_matmul_split",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw boundary tensor is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "boundaries.long_stateful.k",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw boundary tensor is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "boundaries.long_stateful.v_matmul_split",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw boundary tensor is unavailable",
-      "required_for": "first_divergence",
-      "status": "EVIDENCE_MISSING"
-    },
-    {
-      "id": "boundaries.long_stateful.v",
-      "kind": "QNN_RAW_EVIDENCE",
-      "reason": "raw boundary tensor is unavailable",
-      "required_for": "first_divergence",
+      "reason": "boundary tensors come from the x86 emulator; no device boundary tensor is archived",
+      "required_for": "activation_rounding_qualification",
       "status": "EVIDENCE_MISSING"
     },
     {
       "id": "rounding.activation",
       "kind": "QNN_RAW_EVIDENCE",
-      "reason": "node-level evidence for rounding and precision is unavailable",
+      "reason": "no named policy reproduces every node of the archived boundaries",
       "required_for": "activation_rounding_qualification",
       "status": "EVIDENCE_MISSING"
     },

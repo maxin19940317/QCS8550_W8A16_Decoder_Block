@@ -214,6 +214,23 @@ class BlockReferenceTest(unittest.TestCase):
         self.assertFalse(list(self.root.glob("bad*")))
         self.assertEqual({p.name: p.read_bytes() for p in (self.root / "a").iterdir()}, before)
 
+    def test_forced_codes_are_compared_and_then_consumed(self):
+        self.assertEqual(self.call("l0", 0, 1, "a", "--dump", "rms1", "--dump", "hidden_out").returncode, 0)
+        rms1 = self.codes("a", "rms1.dump.u16")
+        force = self.root / "force"
+        force.mkdir()
+        (force / "rms1.i32").write_bytes(array.array("i", rms1).tobytes())
+        run = self.call("l0", 0, 1, "b", "--force", str(force))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual((self.root / "b/compare.tsv").read_text().splitlines()[1], "rms1\t0\t8\t0\t-\t-\t-")
+        self.assertEqual(self.codes("b", "hidden_out.u16"), self.codes("a", "hidden_out.u16"))
+        changed = [c + (900 if i == 2 else 0) for i, c in enumerate(rms1)]
+        (force / "rms1.i32").write_bytes(array.array("i", changed).tobytes())
+        self.assertEqual(self.call("l0", 0, 1, "c", "--force", str(force)).returncode, 0)
+        self.assertEqual((self.root / "c/compare.tsv").read_text().splitlines()[1],
+                         "rms1\t1\t8\t900\t2\t{}\t{}".format(rms1[2], rms1[2] + 900))
+        self.assertNotEqual(self.codes("c", "hidden_out.u16"), self.codes("a", "hidden_out.u16"))
+
     def test_policy_must_be_named(self):
         run = self.call("l0", 0, 1, "a", policy="default")
         self.assertIn(b"unknown rounding policy", run.stderr)

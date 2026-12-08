@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -125,6 +126,10 @@ struct Session {
     std::vector<uint16_t> output_codes;
     std::vector<float> output;
     std::string fail_at;
+    // Node forcing: a produced tensor listed here is compared with these codes and then replaced by them,
+    // so every later node consumes the forced codes.
+    std::map<std::string, std::vector<int32_t>> forced;
+    std::vector<std::string> comparisons;  // tensor, mismatched, count, max difference, first index, mine, forced.
 
     size_t width() const { return spec.kv_heads * spec.head_dim; }
     size_t length() const { return keys.size() / width(); }
@@ -144,6 +149,27 @@ struct Session {
             stat.minimum = *range.first;
             stat.maximum = *range.second;
             stats.push_back(stat);
+            const auto given = forced.find(name);
+            if (given != forced.end()) {
+                if (given->second.size() != result.size()) throw std::runtime_error("forced shape differs: " + name);
+                size_t mismatched = 0, first = 0;
+                int64_t largest = 0;
+                for (size_t i = result.size(); i-- > 0;) {
+                    const int64_t difference = std::llabs(static_cast<int64_t>(result[i]) - given->second[i]);
+                    if (!difference) continue;
+                    ++mismatched;
+                    first = i;
+                    largest = std::max(largest, difference);
+                }
+                std::ostringstream row;
+                row << name << '\t' << mismatched << '\t' << result.size() << '\t' << largest << '\t';
+                if (mismatched)
+                    row << first << '\t' << result[first] << '\t' << given->second[first];
+                else
+                    row << "-\t-\t-";
+                comparisons.push_back(row.str());
+                result = given->second;
+            }
             codes[name] = std::move(result);
             if (name == fail_at) throw std::runtime_error("injected failure at " + name);
         };

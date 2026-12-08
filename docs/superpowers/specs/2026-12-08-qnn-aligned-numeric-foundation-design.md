@@ -41,6 +41,13 @@
 - `docs/validation/2026-12-04-qnn-phase0-3-diagnosis/position0-constants.tsv`
 - `tests/qnn_phase0/stateful_qref.py`
 - 上述 formal 报告
+- 图拓扑来源（2026-12-08 增补）：固定提交 `52aae82b78f806693c5601d2700bf591087a5c32` 中的下列脚本。导入器只读取并按 SHA-256 校验其内容，用于核对手写节点表，不执行它们：
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `tests/qnn_phase0/export_stateful.py` | `09b77e6da9af2adbf7ca36c22e2c6325bf60f3b5100f2c947a212231352a8e88` |
+| `tests/qnn_phase0/rewrite_onnx.py` | `589fb33311b07e425c956da1aefc7f3f7e18d03972c4f0813b01099b32235c0c` |
+| `tests/qnn_phase0/rope_rewrite.py` | `91cacc6369e6b86490d121d92053e4d50960e9d64c72782ece0d82dbc1bab05e` |
 
 不得把兄弟仓库的 `build/` 内容、未跟踪文件或工作区当前状态当作冻结依据。导入器是维护工具；`run_all.sh` 只读取本仓库内已提交的规范化 JSON 和测试夹具，不依赖兄弟仓库存在。
 

@@ -12,7 +12,6 @@ sys.path.insert(0, str(ROOT / "tools"))
 import import_qnn_numeric_contract as module
 
 HEADER = "tensor\tclass\troot\tcalib_min\tcalib_max\tmin\tmax\tscale\toffset\n"
-TENSORS = ("hidden_in", "hidden_out", "q_matmul_split", "q", "k_matmul_split", "k", "v_matmul_split", "v")
 
 
 def row(tensor, kind="own", root=None, scale="0.1", offset="-1"):
@@ -25,16 +24,16 @@ def table(*rows):
 
 def fixture_files():
     files = {path: "fixture {}\n".format(path) for path in module.ALLOWLIST}
-    activation = HEADER + "".join(row(name) for name in TENSORS)
     classes = "graph\ttensor\tclass\troot\tscale\toffset\n" + "".join(
-        "{}\t{}\town\t{}\t0.1\t-1\n".format(graph, name, name)
-        for graph in ("stateful", "L0") for name in TENSORS)
+        "{}\t{}\town\t{}\t0.1\t-1\n".format(label, name, name)
+        for label, kind in (("stateful", "stateful"), ("L0", "l0")) for name in module.graph_tensors(kind))
     converted = "graph\ttensor\tdtype\tscale\toffset\n" + "".join(
         "{}\t{}_expand_converted_UFIXED_POINT_8\t0x408\t0.5\t-3\n".format(graph, side)
         for graph in ("stateful", "L0", "control") for side in ("k", "v"))
     for scene in ("c512", "c4096"):
         for graph in ("l0", "stateful"):
-            files[module.activation_path(scene, graph)] = activation
+            files[module.activation_path(scene, graph)] = HEADER + "".join(
+                row(name) for name in module.graph_tensors(graph))
         files[module.STEP_A + scene + "_classes.tsv"] = classes
         files[module.STEP_A + scene + "_converted8.tsv"] = converted
     files[module.CONSTANTS_TSV] = "constant\tdtype\tscale\n" + "".join(
@@ -110,6 +109,27 @@ class ImporterTest(unittest.TestCase):
                 module.write_contract(path, {"bad": object()})
             self.assertEqual(path.read_text(), "old")
             self.assertEqual([p.name for p in Path(tmp).iterdir()], ["contract.json"])
+
+
+class GraphTest(unittest.TestCase):
+    def test_missing_or_extra_tensor_is_rejected(self):
+        names = module.graph_tensors("l0")
+        module.check_graph("l0", names)
+        for changed in (names[:-1], names + ["extra"]):
+            with self.assertRaisesRegex(module.ContractError, "differ"):
+                module.check_graph("l0", changed)
+
+    def test_layout_reorders_keep_their_encoding(self):
+        contract = json.loads((ROOT / "contracts/qnn_aligned_numeric.json").read_text())
+        for scenario in ("short_stateful", "long_stateful"):
+            tensors = contract["activation_encodings"][scenario]["tensors"]
+            for reordered, source in (("scaled_qk_nfc", "scaled_qk"), ("masked_qk_ncf", "masked_qk")):
+                self.assertEqual((tensors[reordered]["scale"], tensors[reordered]["offset"]),
+                                 (tensors[source]["scale"], tensors[source]["offset"]))
+        self.assertEqual(contract["graphs"], module.GRAPHS)
+        self.assertEqual({k: len(module.graph_tensors(k)) for k in module.GRAPHS}, {"stateful": 58, "l0": 50})
+        self.assertEqual(contract["constant_summaries"]["rms1_gamma"], "0.02682")
+        self.assertEqual(len(contract["constant_summaries"]), 5)
 
 
 class CheckedInContractTest(unittest.TestCase):

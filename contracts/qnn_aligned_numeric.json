@@ -1699,6 +1699,13 @@
       ]
     }
   },
+  "constant_summaries": {
+    "k_bias": "0.0001204",
+    "q_bias": "0.0004492",
+    "rms1_gamma": "0.02682",
+    "rms2_gamma": "0.01765",
+    "v_bias": "8.196e-06"
+  },
   "constants": {
     "attention_scale": {
       "code_status": "EVIDENCE_MISSING",
@@ -1915,6 +1922,785 @@
         "offset": -122,
         "scale": 0.034799523651599884
       }
+    }
+  },
+  "graphs": {
+    "l0": {
+      "inputs": [
+        "hidden_in",
+        "cos",
+        "sin"
+      ],
+      "nodes": [
+        {
+          "inputs": [
+            "hidden_in",
+            "rms1_gamma"
+          ],
+          "op": "RmsNorm",
+          "output": "rms1"
+        },
+        {
+          "inputs": [
+            "rms1",
+            "q_weight"
+          ],
+          "op": "WeightMatMul",
+          "output": "q_matmul_split"
+        },
+        {
+          "inputs": [
+            "q_matmul_split",
+            "q_bias"
+          ],
+          "op": "BiasAdd",
+          "output": "q"
+        },
+        {
+          "inputs": [
+            "rms1",
+            "k_weight"
+          ],
+          "op": "WeightMatMul",
+          "output": "k_matmul_split"
+        },
+        {
+          "inputs": [
+            "k_matmul_split",
+            "k_bias"
+          ],
+          "op": "BiasAdd",
+          "output": "k"
+        },
+        {
+          "inputs": [
+            "rms1",
+            "v_weight"
+          ],
+          "op": "WeightMatMul",
+          "output": "v_matmul_split"
+        },
+        {
+          "inputs": [
+            "v_matmul_split",
+            "v_bias"
+          ],
+          "op": "BiasAdd",
+          "output": "v"
+        },
+        {
+          "inputs": [
+            "q"
+          ],
+          "op": "Reorder",
+          "output": "q_heads_reshape"
+        },
+        {
+          "inputs": [
+            "q_heads_reshape"
+          ],
+          "op": "Reorder",
+          "output": "q_heads"
+        },
+        {
+          "inputs": [
+            "k"
+          ],
+          "op": "Reorder",
+          "output": "k_heads_reshape"
+        },
+        {
+          "inputs": [
+            "k_heads_reshape"
+          ],
+          "op": "Reorder",
+          "output": "k_heads"
+        },
+        {
+          "inputs": [
+            "v"
+          ],
+          "op": "Reorder",
+          "output": "v_heads_reshape"
+        },
+        {
+          "inputs": [
+            "q_heads"
+          ],
+          "op": "SliceHigh",
+          "output": "q_rope_hi"
+        },
+        {
+          "inputs": [
+            "q_heads"
+          ],
+          "op": "SliceLow",
+          "output": "q_rope_lo"
+        },
+        {
+          "inputs": [
+            "q_rope_hi",
+            "q_rope_lo"
+          ],
+          "op": "ConcatHalves",
+          "output": "q_rope_swap"
+        },
+        {
+          "inputs": [
+            "q_rope_swap",
+            "rope_sign"
+          ],
+          "op": "Sign",
+          "output": "q_rope_signed"
+        },
+        {
+          "inputs": [
+            "q_heads",
+            "cos"
+          ],
+          "op": "Mul",
+          "output": "q_rope_cos"
+        },
+        {
+          "inputs": [
+            "q_rope_signed",
+            "sin"
+          ],
+          "op": "Mul",
+          "output": "q_rope_sin"
+        },
+        {
+          "inputs": [
+            "q_rope_cos",
+            "q_rope_sin"
+          ],
+          "op": "Add",
+          "output": "q_rope"
+        },
+        {
+          "inputs": [
+            "k_heads"
+          ],
+          "op": "SliceHigh",
+          "output": "k_rope_hi"
+        },
+        {
+          "inputs": [
+            "k_heads"
+          ],
+          "op": "SliceLow",
+          "output": "k_rope_lo"
+        },
+        {
+          "inputs": [
+            "k_rope_hi",
+            "k_rope_lo"
+          ],
+          "op": "ConcatHalves",
+          "output": "k_rope_swap"
+        },
+        {
+          "inputs": [
+            "k_rope_swap",
+            "rope_sign"
+          ],
+          "op": "Sign",
+          "output": "k_rope_signed"
+        },
+        {
+          "inputs": [
+            "k_heads",
+            "cos"
+          ],
+          "op": "Mul",
+          "output": "k_rope_cos"
+        },
+        {
+          "inputs": [
+            "k_rope_signed",
+            "sin"
+          ],
+          "op": "Mul",
+          "output": "k_rope_sin"
+        },
+        {
+          "inputs": [
+            "k_rope_cos",
+            "k_rope_sin"
+          ],
+          "op": "Add",
+          "output": "k_out"
+        },
+        {
+          "inputs": [
+            "v_heads_reshape"
+          ],
+          "op": "Reorder",
+          "output": "v_out"
+        },
+        {
+          "inputs": [
+            "k_out"
+          ],
+          "op": "Reorder",
+          "output": "k_new_t"
+        },
+        {
+          "inputs": [
+            "k_new_t"
+          ],
+          "op": "GatherHeads",
+          "output": "k_expand"
+        },
+        {
+          "inputs": [
+            "v_out"
+          ],
+          "op": "GatherHeads",
+          "output": "v_expand"
+        },
+        {
+          "inputs": [
+            "q_rope",
+            "k_expand"
+          ],
+          "op": "ScoreMatMul",
+          "output": "qk"
+        },
+        {
+          "inputs": [
+            "qk",
+            "attention_scale"
+          ],
+          "op": "Scale",
+          "output": "scaled_qk"
+        },
+        {
+          "inputs": [
+            "scaled_qk"
+          ],
+          "op": "Softmax",
+          "output": "attention_probs"
+        },
+        {
+          "inputs": [
+            "attention_probs",
+            "v_expand"
+          ],
+          "op": "ValueMatMul",
+          "output": "av"
+        },
+        {
+          "inputs": [
+            "av"
+          ],
+          "op": "Reorder",
+          "output": "av_t"
+        },
+        {
+          "inputs": [
+            "av_t"
+          ],
+          "op": "Reorder",
+          "output": "attn_out"
+        },
+        {
+          "inputs": [
+            "attn_out",
+            "o_in_zero"
+          ],
+          "op": "AddZero",
+          "output": "o_in_2d"
+        },
+        {
+          "inputs": [
+            "o_in_2d",
+            "o_weight"
+          ],
+          "op": "WeightMatMul",
+          "output": "o"
+        },
+        {
+          "inputs": [
+            "o",
+            "hidden_in"
+          ],
+          "op": "Add",
+          "output": "residual1"
+        },
+        {
+          "inputs": [
+            "residual1",
+            "rms2_gamma"
+          ],
+          "op": "RmsNorm",
+          "output": "rms2"
+        },
+        {
+          "inputs": [
+            "rms2",
+            "gate_weight"
+          ],
+          "op": "WeightMatMul",
+          "output": "gate"
+        },
+        {
+          "inputs": [
+            "rms2",
+            "up_weight"
+          ],
+          "op": "WeightMatMul",
+          "output": "up"
+        },
+        {
+          "inputs": [
+            "gate"
+          ],
+          "op": "Sigmoid",
+          "output": "gate_sigmoid"
+        },
+        {
+          "inputs": [
+            "gate",
+            "gate_sigmoid"
+          ],
+          "op": "Mul",
+          "output": "silu"
+        },
+        {
+          "inputs": [
+            "silu",
+            "up"
+          ],
+          "op": "Mul",
+          "output": "silu_product"
+        },
+        {
+          "inputs": [
+            "silu_product",
+            "down_weight"
+          ],
+          "op": "WeightMatMul",
+          "output": "down"
+        },
+        {
+          "inputs": [
+            "down",
+            "residual1"
+          ],
+          "op": "Add",
+          "output": "hidden_out"
+        }
+      ]
+    },
+    "stateful": {
+      "inputs": [
+        "hidden_in",
+        "past_k",
+        "past_v",
+        "mask",
+        "cos",
+        "sin"
+      ],
+      "nodes": [
+        {
+          "inputs": [
+            "hidden_in",
+            "rms1_gamma"
+          ],
+          "op": "RmsNorm",
+          "output": "rms1"
+        },
+        {
+          "inputs": [
+            "rms1",
+            "q_weight"
+          ],
+          "op": "WeightMatMul",
+          "output": "q_matmul_split"
+        },
+        {
+          "inputs": [
+            "q_matmul_split",
+            "q_bias"
+          ],
+          "op": "BiasAdd",
+          "output": "q"
+        },
+        {
+          "inputs": [
+            "rms1",
+            "k_weight"
+          ],
+          "op": "WeightMatMul",
+          "output": "k_matmul_split"
+        },
+        {
+          "inputs": [
+            "k_matmul_split",
+            "k_bias"
+          ],
+          "op": "BiasAdd",
+          "output": "k"
+        },
+        {
+          "inputs": [
+            "rms1",
+            "v_weight"
+          ],
+          "op": "WeightMatMul",
+          "output": "v_matmul_split"
+        },
+        {
+          "inputs": [
+            "v_matmul_split",
+            "v_bias"
+          ],
+          "op": "BiasAdd",
+          "output": "v"
+        },
+        {
+          "inputs": [
+            "q"
+          ],
+          "op": "Reorder",
+          "output": "q_heads_reshape"
+        },
+        {
+          "inputs": [
+            "q_heads_reshape"
+          ],
+          "op": "Reorder",
+          "output": "q_heads"
+        },
+        {
+          "inputs": [
+            "k"
+          ],
+          "op": "Reorder",
+          "output": "k_heads_reshape"
+        },
+        {
+          "inputs": [
+            "k_heads_reshape"
+          ],
+          "op": "Reorder",
+          "output": "k_heads"
+        },
+        {
+          "inputs": [
+            "v"
+          ],
+          "op": "Reorder",
+          "output": "v_heads_reshape"
+        },
+        {
+          "inputs": [
+            "q_heads"
+          ],
+          "op": "SliceHigh",
+          "output": "q_rope_hi"
+        },
+        {
+          "inputs": [
+            "q_heads"
+          ],
+          "op": "SliceLow",
+          "output": "q_rope_lo"
+        },
+        {
+          "inputs": [
+            "q_rope_hi",
+            "q_rope_lo"
+          ],
+          "op": "ConcatHalves",
+          "output": "q_rope_swap"
+        },
+        {
+          "inputs": [
+            "q_rope_swap",
+            "rope_sign"
+          ],
+          "op": "Sign",
+          "output": "q_rope_signed"
+        },
+        {
+          "inputs": [
+            "q_heads",
+            "cos"
+          ],
+          "op": "Mul",
+          "output": "q_rope_cos"
+        },
+        {
+          "inputs": [
+            "q_rope_signed",
+            "sin"
+          ],
+          "op": "Mul",
+          "output": "q_rope_sin"
+        },
+        {
+          "inputs": [
+            "q_rope_cos",
+            "q_rope_sin"
+          ],
+          "op": "Add",
+          "output": "q_rope"
+        },
+        {
+          "inputs": [
+            "k_heads"
+          ],
+          "op": "SliceHigh",
+          "output": "k_rope_hi"
+        },
+        {
+          "inputs": [
+            "k_heads"
+          ],
+          "op": "SliceLow",
+          "output": "k_rope_lo"
+        },
+        {
+          "inputs": [
+            "k_rope_hi",
+            "k_rope_lo"
+          ],
+          "op": "ConcatHalves",
+          "output": "k_rope_swap"
+        },
+        {
+          "inputs": [
+            "k_rope_swap",
+            "rope_sign"
+          ],
+          "op": "Sign",
+          "output": "k_rope_signed"
+        },
+        {
+          "inputs": [
+            "k_heads",
+            "cos"
+          ],
+          "op": "Mul",
+          "output": "k_rope_cos"
+        },
+        {
+          "inputs": [
+            "k_rope_signed",
+            "sin"
+          ],
+          "op": "Mul",
+          "output": "k_rope_sin"
+        },
+        {
+          "inputs": [
+            "k_rope_cos",
+            "k_rope_sin"
+          ],
+          "op": "Add",
+          "output": "k_out"
+        },
+        {
+          "inputs": [
+            "v_heads_reshape"
+          ],
+          "op": "Reorder",
+          "output": "v_out"
+        },
+        {
+          "inputs": [
+            "k_out"
+          ],
+          "op": "Reorder",
+          "output": "k_new_t"
+        },
+        {
+          "inputs": [
+            "past_k",
+            "k_new_t"
+          ],
+          "op": "ConcatPast",
+          "output": "k_cat"
+        },
+        {
+          "inputs": [
+            "past_v",
+            "v_out"
+          ],
+          "op": "ConcatPast",
+          "output": "v_cat"
+        },
+        {
+          "inputs": [
+            "k_cat"
+          ],
+          "op": "GatherHeads",
+          "output": "k_expand"
+        },
+        {
+          "inputs": [
+            "v_cat"
+          ],
+          "op": "GatherHeads",
+          "output": "v_expand"
+        },
+        {
+          "inputs": [
+            "q_rope",
+            "k_expand"
+          ],
+          "op": "ScoreMatMul",
+          "output": "qk"
+        },
+        {
+          "inputs": [
+            "qk",
+            "attention_scale"
+          ],
+          "op": "Scale",
+          "output": "scaled_qk"
+        },
+        {
+          "inputs": [
+            "scaled_qk"
+          ],
+          "op": "Reorder",
+          "output": "scaled_qk_nfc"
+        },
+        {
+          "inputs": [
+            "scaled_qk_nfc",
+            "mask"
+          ],
+          "op": "Add",
+          "output": "masked_qk"
+        },
+        {
+          "inputs": [
+            "masked_qk"
+          ],
+          "op": "Reorder",
+          "output": "masked_qk_ncf"
+        },
+        {
+          "inputs": [
+            "masked_qk_ncf"
+          ],
+          "op": "Softmax",
+          "output": "attention_probs"
+        },
+        {
+          "inputs": [
+            "attention_probs",
+            "v_expand"
+          ],
+          "op": "ValueMatMul",
+          "output": "av"
+        },
+        {
+          "inputs": [
+            "av"
+          ],
+          "op": "Reorder",
+          "output": "av_t"
+        },
+        {
+          "inputs": [
+            "av_t"
+          ],
+          "op": "Reorder",
+          "output": "attn_out"
+        },
+        {
+          "inputs": [
+            "attn_out",
+            "o_in_zero"
+          ],
+          "op": "AddZero",
+          "output": "o_in_2d"
+        },
+        {
+          "inputs": [
+            "o_in_2d",
+            "o_weight"
+          ],
+          "op": "WeightMatMul",
+          "output": "o"
+        },
+        {
+          "inputs": [
+            "o",
+            "hidden_in"
+          ],
+          "op": "Add",
+          "output": "residual1"
+        },
+        {
+          "inputs": [
+            "residual1",
+            "rms2_gamma"
+          ],
+          "op": "RmsNorm",
+          "output": "rms2"
+        },
+        {
+          "inputs": [
+            "rms2",
+            "gate_weight"
+          ],
+          "op": "WeightMatMul",
+          "output": "gate"
+        },
+        {
+          "inputs": [
+            "rms2",
+            "up_weight"
+          ],
+          "op": "WeightMatMul",
+          "output": "up"
+        },
+        {
+          "inputs": [
+            "gate"
+          ],
+          "op": "Sigmoid",
+          "output": "gate_sigmoid"
+        },
+        {
+          "inputs": [
+            "gate",
+            "gate_sigmoid"
+          ],
+          "op": "Mul",
+          "output": "silu"
+        },
+        {
+          "inputs": [
+            "silu",
+            "up"
+          ],
+          "op": "Mul",
+          "output": "silu_product"
+        },
+        {
+          "inputs": [
+            "silu_product",
+            "down_weight"
+          ],
+          "op": "WeightMatMul",
+          "output": "down"
+        },
+        {
+          "inputs": [
+            "down",
+            "residual1"
+          ],
+          "op": "Add",
+          "output": "hidden_out"
+        }
+      ]
     }
   },
   "legacy_performance": {
@@ -2430,6 +3216,9 @@
       "docs/validation/2026-12-04-qnn-phase0-3c-step-a/c512_encodings_l0.tsv": "da24a3e488653ce187de2eaa326fc8e59a20ac7307d9dd3dcd3b2239672f8c92",
       "docs/validation/2026-12-04-qnn-phase0-3c-step-a/c512_encodings_stateful.tsv": "593b34d3ccb865bd87fbcec0ce04bae97b74e4ae94e81845d6b35bd4bf33d537",
       "docs/validation/2026-12-07-qnn-phase0-3c-step-d-formal-d2/report.md": "8ae7c1b7153cf88ad06585a405044e40d498d95ed609fe171f48afbd1c10c492",
+      "tests/qnn_phase0/export_stateful.py": "09b77e6da9af2adbf7ca36c22e2c6325bf60f3b5100f2c947a212231352a8e88",
+      "tests/qnn_phase0/rewrite_onnx.py": "589fb33311b07e425c956da1aefc7f3f7e18d03972c4f0813b01099b32235c0c",
+      "tests/qnn_phase0/rope_rewrite.py": "91cacc6369e6b86490d121d92053e4d50960e9d64c72782ece0d82dbc1bab05e",
       "tests/qnn_phase0/stateful_qref.py": "baf29780192a4cb5aed63418006720654ed4f3a7eb1f344bd5d889f57b0a37f7"
     }
   },

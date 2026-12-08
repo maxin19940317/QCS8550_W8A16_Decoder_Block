@@ -20,6 +20,10 @@ DIAGNOSIS = "docs/validation/2026-12-04-qnn-phase0-3-diagnosis/"
 CONSTANTS_TSV = DIAGNOSIS + "position0-constants.tsv"
 QREF = "tests/qnn_phase0/stateful_qref.py"
 REPORT = "docs/validation/2026-12-07-qnn-phase0-3c-step-d-formal-d2/report.md"
+# Graph topology sources: read and hash-checked, never executed. GRAPHS below is reviewed against them.
+EXPORT = "tests/qnn_phase0/export_stateful.py"
+REWRITE = "tests/qnn_phase0/rewrite_onnx.py"
+ROPE_REWRITE = "tests/qnn_phase0/rope_rewrite.py"
 PINNED = {
     "docs/plan/2026-12-04-qnn-aligned-replan.md":
         "0f1855ac796e2d40da4eb0f1074ce368228e84af1e1f968f387f1bf663cebc60",
@@ -28,6 +32,9 @@ PINNED = {
     "docs/plan/decisions/2026-12-04-qnn-baseline-weight-encoding.md":
         "43b0db92cd20f2e8db38d13b977af58c9d4b5cdda65d6ba249eda9caccba7c03",
     REPORT: "8ae7c1b7153cf88ad06585a405044e40d498d95ed609fe171f48afbd1c10c492",
+    EXPORT: "09b77e6da9af2adbf7ca36c22e2c6325bf60f3b5100f2c947a212231352a8e88",
+    REWRITE: "589fb33311b07e425c956da1aefc7f3f7e18d03972c4f0813b01099b32235c0c",
+    ROPE_REWRITE: "91cacc6369e6b86490d121d92053e4d50960e9d64c72782ece0d82dbc1bab05e",
 }
 # Contract scenario -> (QNN capacity, graph, status).
 SCENARIOS = {
@@ -70,6 +77,81 @@ CONSTANTS = {
     "o_in_zero": ("UFIXED_POINT_16", [1, 896], "Eltwise_Binary"),
     "gqa_repeat": ("INDEX", [14], "Gather"),
 }
+
+
+def graph(kind: str) -> dict:
+    """Node table of one decode step, in topological order. Constants are the names in CONSTANTS and
+    the seven weights; every other input or output is an encoded activation."""
+    nodes = []
+
+    def node(output, op, *inputs):
+        nodes.append({"output": output, "op": op, "inputs": list(inputs)})
+
+    stateful = kind == "stateful"
+    node("rms1", "RmsNorm", "hidden_in", "rms1_gamma")
+    for p in ("q", "k", "v"):
+        node(p + "_matmul_split", "WeightMatMul", "rms1", p + "_weight")
+        node(p, "BiasAdd", p + "_matmul_split", p + "_bias")
+    for p in ("q", "k"):
+        node(p + "_heads_reshape", "Reorder", p)
+        node(p + "_heads", "Reorder", p + "_heads_reshape")
+    node("v_heads_reshape", "Reorder", "v")
+    for p, result in (("q", "q_rope"), ("k", "k_out")):
+        node(p + "_rope_hi", "SliceHigh", p + "_heads")
+        node(p + "_rope_lo", "SliceLow", p + "_heads")
+        node(p + "_rope_swap", "ConcatHalves", p + "_rope_hi", p + "_rope_lo")
+        node(p + "_rope_signed", "Sign", p + "_rope_swap", "rope_sign")
+        node(p + "_rope_cos", "Mul", p + "_heads", "cos")
+        node(p + "_rope_sin", "Mul", p + "_rope_signed", "sin")
+        node(result, "Add", p + "_rope_cos", p + "_rope_sin")
+    node("v_out", "Reorder", "v_heads_reshape")
+    node("k_new_t", "Reorder", "k_out")
+    if stateful:
+        node("k_cat", "ConcatPast", "past_k", "k_new_t")
+        node("v_cat", "ConcatPast", "past_v", "v_out")
+    node("k_expand", "GatherHeads", "k_cat" if stateful else "k_new_t")
+    node("v_expand", "GatherHeads", "v_cat" if stateful else "v_out")
+    node("qk", "ScoreMatMul", "q_rope", "k_expand")
+    node("scaled_qk", "Scale", "qk", "attention_scale")
+    if stateful:
+        node("scaled_qk_nfc", "Reorder", "scaled_qk")
+        node("masked_qk", "Add", "scaled_qk_nfc", "mask")
+        node("masked_qk_ncf", "Reorder", "masked_qk")
+    node("attention_probs", "Softmax", "masked_qk_ncf" if stateful else "scaled_qk")
+    node("av", "ValueMatMul", "attention_probs", "v_expand")
+    node("av_t", "Reorder", "av")
+    node("attn_out", "Reorder", "av_t")
+    node("o_in_2d", "AddZero", "attn_out", "o_in_zero")
+    node("o", "WeightMatMul", "o_in_2d", "o_weight")
+    node("residual1", "Add", "o", "hidden_in")
+    node("rms2", "RmsNorm", "residual1", "rms2_gamma")
+    node("gate", "WeightMatMul", "rms2", "gate_weight")
+    node("up", "WeightMatMul", "rms2", "up_weight")
+    node("gate_sigmoid", "Sigmoid", "gate")
+    node("silu", "Mul", "gate", "gate_sigmoid")
+    node("silu_product", "Mul", "silu", "up")
+    node("down", "WeightMatMul", "silu_product", "down_weight")
+    node("hidden_out", "Add", "down", "residual1")
+    inputs = ["hidden_in"] + (["past_k", "past_v", "mask"] if stateful else []) + ["cos", "sin"]
+    return {"inputs": inputs, "nodes": nodes}
+
+
+GRAPHS = {"stateful": graph("stateful"), "l0": graph("l0")}
+
+
+def graph_tensors(name: str) -> List[str]:
+    return GRAPHS[name]["inputs"] + [n["output"] for n in GRAPHS[name]["nodes"]]
+
+
+def check_graph(name: str, encoded) -> None:
+    """Every encoded tensor is produced exactly once and every node input exists before its use."""
+    known = set(GRAPHS[name]["inputs"])
+    for node in GRAPHS[name]["nodes"]:
+        for source in node["inputs"]:
+            require(source in known or source in CONSTANTS, "{}: {} used before produced".format(name, source))
+        require(node["output"] not in known, "{}: {} produced twice".format(name, node["output"]))
+        known.add(node["output"])
+    require(known == set(encoded), "{} graph and encodings differ: {}".format(name, sorted(known ^ set(encoded))))
 
 
 class ContractError(ValueError):
@@ -215,7 +297,12 @@ def build_contract(repo: Path, commit: str, pinned: Optional[Dict[str, str]] = N
         check_classes(files[STEP_A + capacity + "_classes.tsv"], capacity, parsed)
         kv[capacity] = converted_kv(files[STEP_A + capacity + "_converted8.tsv"])
 
-    for entry in table(files[CONSTANTS_TSV], ("constant", "dtype")):
+    for (capacity, name), rows in (((c, g), parsed[c + "_" + g]) for c, g, _ in SCENARIOS.values()):
+        check_graph(name, [r["tensor"] for r in rows])
+    summaries = {}
+    for entry in table(files[CONSTANTS_TSV], ("constant", "dtype", "scale")):
+        if entry["constant"].endswith(("_gamma", "_bias")):
+            summaries[entry["constant"]] = entry["scale"]
         name = entry["constant"]
         require(name in CONSTANTS and DTYPE_CODES[CONSTANTS[name][0]] == entry["dtype"],
                 "constant dtype differs: {}".format(name))
@@ -257,7 +344,9 @@ def build_contract(repo: Path, commit: str, pinned: Optional[Dict[str, str]] = N
         "activation_encodings": activations,
         "converted_kv": kv,
         "boundaries": boundaries,
+        "graphs": GRAPHS,
         "constants": constants,
+        "constant_summaries": summaries,
         "rounding": {"activation": "ROUNDING_UNRESOLVED", "weight": "DOCUMENTED_CANDIDATE"},
         "missing_evidence": missing_evidence(boundaries),
         "legacy_performance": {"profile": "legacy_burst_no_polling", "short_ms": 679.945,

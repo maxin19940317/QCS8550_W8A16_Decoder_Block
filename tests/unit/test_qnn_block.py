@@ -106,6 +106,13 @@ class Model:
         rounded = math.floor(math.floor(value * 256 + 0.5) / 256 + 0.5)
         return out["scale"] * (min(65535, max(0, rounded - out["offset"])) + out["offset"])
 
+    def softmax(self, scores, in_name):
+        e, out = self.enc[in_name], self.enc["attention_probs"]
+        u = [code(v, e) for v in scores]
+        w = [math.floor(math.exp((c - max(u)) * e["scale"]) * 32768) for c in u]
+        total = sum(w)
+        return [out["scale"] * min(65535, math.floor(v / total / out["scale"])) for v in w]
+
     def add(self, x, in_a, y, in_b, out_name):
         a, b, out = self.enc[in_a], self.enc[in_b], self.enc[out_name]
         ma, mb = a["scale"] / out["scale"], b["scale"] / out["scale"]
@@ -168,9 +175,7 @@ class Model:
             scores = snap([s * 0.5 for s in scores], en["scaled_qk"])
             if stateful:
                 scores = snap(snap(snap(scores, en["scaled_qk_nfc"]), en["masked_qk"]), en["masked_qk_ncf"])
-            top = max(scores)
-            weight = [math.exp(s - top) for s in scores]
-            probabilities = snap([w / sum(weight) for w in weight], en["attention_probs"])
+            probabilities = self.softmax(scores, "masked_qk_ncf" if stateful else "scaled_qk")
             attention += [self.dot(probabilities, "attention_probs", narrow_v[i:length * D:D], "v", "av")
                           for i in range(D)]
         attention = snap(snap(snap(attention, en["av_t"]), en["attn_out"]), en["o_in_2d"])

@@ -46,6 +46,12 @@ int main() {
     const Encoding narrow{256, 0, 0, 255};
     CHECK(q(htp_narrow({382}, {1, -255, 0, 65535}, narrow), narrow, counts)[0] == 1);
     CHECK(q(htp_narrow({383}, {1, -256, 0, 65535}, narrow), narrow, counts)[0] == 0);
+    // Softmax: exp(-11) is below 2^-15 and drops out, so the first row takes everything.
+    const Encoding probability{1.0 / 65536, 0, 0, 65535};
+    const int32_t scores[] = {11, 0};
+    double weights[2];
+    htp_softmax(scores, 2, {1, 0, 0, 65535}, probability, weights);
+    CHECK(weights[0] == 1.0 && weights[1] == 0.0);
     // A refused rename is retried; other errors and persistent refusals are not swallowed.
     int calls = 0;
     const auto refuse = [&](std::errc code, int times) {

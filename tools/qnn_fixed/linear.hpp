@@ -1,4 +1,4 @@
-// Matrix products, K/V conversion, BiasAdd and Add of the QNN graph. MatMul and BiasAdd are two separate quantization steps.
+// Matrix products, K/V conversion, Softmax, BiasAdd and Add of the QNN graph. MatMul and BiasAdd are two separate quantization steps.
 #pragma once
 #include "codec.hpp"
 
@@ -78,6 +78,18 @@ inline std::vector<double> htp_narrow(const std::vector<int32_t> &x, const Encod
             real[i] = in.scale * (static_cast<int64_t>(x[i]) + in.offset);
     }
     return real;
+}
+
+// Softmax of one row as the archived QNN codes mostly show it: each exp is truncated to 15 fraction bits, so
+// the tail below 2^-15 drops out of the sum, and each probability is truncated. A few codes still differ.
+inline void htp_softmax(const int32_t *x, size_t n, const Encoding &in, const Encoding &out, double *real) {
+    validate(in);
+    validate(out);
+    if (!n) throw std::runtime_error("empty Softmax row");
+    const int32_t top = *std::max_element(x, x + n);
+    double sum = 0;
+    for (size_t j = 0; j < n; ++j) sum += real[j] = std::floor(std::exp((x[j] - top) * in.scale) * 32768);
+    for (size_t j = 0; j < n; ++j) real[j] = out.scale * std::floor(real[j] / sum / out.scale);
 }
 
 // BiasAdd and Add as the archived QNN codes show them: both multipliers scale / out_scale are rounded to

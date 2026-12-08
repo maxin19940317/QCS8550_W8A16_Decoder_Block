@@ -285,15 +285,12 @@ struct Session {
                 const Encoding &e = spec.kv8.at(out.substr(0, 1));
                 record(out + "_converted", htp_narrow(codes.at(out), spec.encoding(out), e), e, policy);
             } else if (op == "Softmax") {
-                auto x = real_of(a);
-                for (size_t h = 0; h < spec.heads; ++h) {
-                    double *row = x.data() + h * len;
-                    const double top = *std::max_element(row, row + len);
-                    double sum = 0;
-                    for (size_t j = 0; j < len; ++j) sum += row[j] = std::exp(row[j] - top);
-                    for (size_t j = 0; j < len; ++j) row[j] /= sum;
-                }
-                emit(out, x);
+                const auto &x = codes.at(a);
+                if (x.size() != spec.heads * len) throw std::runtime_error("bad Softmax shape: " + out);
+                std::vector<double> y(x.size());
+                for (size_t h = 0; h < spec.heads; ++h)
+                    htp_softmax(x.data() + h * len, len, spec.encoding(a), spec.encoding(out), y.data() + h * len);
+                emit(out, y);
             } else if (op == "ScoreMatMul" || op == "ValueMatMul") {
                 // Same HTP form as the projections: the converted K or V plays the signed weight.
                 const bool score = op == "ScoreMatMul";

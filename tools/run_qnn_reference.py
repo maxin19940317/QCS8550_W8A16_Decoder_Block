@@ -104,7 +104,7 @@ def summarize_traces(traces, output):
     (output / "summary.tsv").write_text("\n".join(rows) + "\n")
 
 
-def run(inputs, candidates, output, policy, scene):
+def run(inputs, candidates, output, policy, scene, prefix_row0="stateful"):
     if policy not in POLICIES:
         raise ValueError("unknown rounding policy")
     output = output.resolve()
@@ -157,9 +157,16 @@ def run(inputs, candidates, output, policy, scene):
         parts = [head, main]
     else:
         # The prefix rows are produced by this reference, not captured from QNN.
-        prefix = call("long_stateful", "stateful", 0, 3968, output / "long_prefix", prefix=True)
+        if prefix_row0 == "l0":  # Diagnostic only: the C4096 L0 table is not mapped to a formal scene.
+            row0 = call("long_l0_control", "l0", 0, 1, output / "long_row0", prefix=True)
+            prefix = call("long_stateful", "stateful", 1, 3967, output / "long_prefix", kv=row0, prefix=True)
+        else:
+            prefix = call("long_stateful", "stateful", 0, 3968, output / "long_prefix", prefix=True)
         main = call("long_stateful", "stateful", 3968, 128, output / "long_stateful", kv=prefix)
         traces = [("long_prefix", prefix / "trace.tsv"), ("long_stateful", main / "trace.tsv")]
+        if prefix_row0 == "l0":
+            traces.insert(0, ("long_row0", row0 / "trace.tsv"))
+        identity.append(("prefix_row0_graph", prefix_row0))
         parts = [main]
         identity.append(("prefix_origin", "generated_by_this_reference"))
         identity.append(("prefix_rows", "3968"))
@@ -185,11 +192,13 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--policy", required=True, choices=POLICIES)
     parser.add_argument("--scene", required=True, choices=("short", "long", "prefill"))
+    parser.add_argument("--prefix-row0", default="stateful", choices=("stateful", "l0"),
+                        help="long only; l0 is a diagnostic that builds prefix row 0 with the L0 graph")
     args = parser.parse_args()
     if args.scene == "prefill":
         parser.exit(UNRESOLVED_EXIT, "ENCODING_UNRESOLVED: no T512 encoding table is committed\n")
     try:
-        run(args.inputs, args.candidates, args.output, args.policy, args.scene)
+        run(args.inputs, args.candidates, args.output, args.policy, args.scene, args.prefix_row0)
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         parser.exit(1, "{}\n".format(error))
 

@@ -15,6 +15,7 @@ python3 tools/analyze_qnn_reference.py build/qnn-runs build/reference build/qnn-
 场景目录名为 `short`、`long`、`long-statefulrow0`；后者用 `--scene long
 --prefix-row0 stateful`。四个策略各跑一次。具名假设见 `contracts/qnn_aligned_numeric.md`。
 “对动态参考”指逐位置与现有 CPU 参考（动态 W8A16、FP32 KV）输出的相对 L2。
+“中位”为普通中位数（偶数个样本取中间两个的平均，与 `tools/summarize.py` 一致）。
 
 ## long 前缀第 0 行
 
@@ -25,7 +26,7 @@ long 的 3968 行前缀第 0 行用 C4096 L0 图和编码（2026-12-08 裁定，
 裁剪严重：`hidden_in` 低端 12、高端 21 个元素饱和。第 0 行 K、V 对动态参考的相对 L2
 为 2.74、3.95（L0 编码下为 1.57e-2、1.26e-2），其余行中位 2.5e-3、4.7e-3（最大
 9.0e-3、7.6e-2）。位置 0 是后续位置的主要注意力目标，因此该变体 128 个位置全部偏离，
-输出中位 0.443，而默认做法为 1.04e-2。
+输出中位 0.442，而默认做法为 1.04e-2。
 
 QNN 侧前缀第 0 行的来源未取证（缺失项 `prefix.long.row0`），阶段 2 须核对。
 
@@ -33,18 +34,18 @@ QNN 侧前缀第 0 行的来源未取证（缺失项 `prefix.long.row0`），阶
 
 | 场景 | 策略 | 中位 | 最大 | 最大位置 | 超过 0.05 的位置数 |
 | --- | --- | ---: | ---: | ---: | ---: |
-| short | fp64_combined_half_away | 8.1814e-03 | 1.9641e-01 | 207 | 9 |
-| short | fp64_combined_half_even | 8.1864e-03 | 1.9620e-01 | 207 | 9 |
-| short | fp64_split_half_away | 8.2386e-03 | 1.9636e-01 | 207 | 9 |
-| short | fp32_combined_half_away | 8.1795e-03 | 1.9640e-01 | 207 | 9 |
-| long | fp64_combined_half_away | 1.0365e-02 | 2.5349e-02 | 3973 | 0 |
-| long | fp64_combined_half_even | 1.0332e-02 | 2.5301e-02 | 3973 | 0 |
-| long | fp64_split_half_away | 1.0248e-02 | 2.5217e-02 | 3973 | 0 |
-| long | fp32_combined_half_away | 1.0337e-02 | 2.5344e-02 | 3973 | 0 |
-| long-statefulrow0 | fp64_combined_half_away | 4.4329e-01 | 6.3255e-01 | 3969 | 128 |
-| long-statefulrow0 | fp64_combined_half_even | 4.4360e-01 | 6.3301e-01 | 3969 | 128 |
-| long-statefulrow0 | fp64_split_half_away | 4.4362e-01 | 6.3309e-01 | 3969 | 128 |
-| long-statefulrow0 | fp32_combined_half_away | 4.4328e-01 | 6.3259e-01 | 3969 | 128 |
+| short | fp64_combined_half_away | 8.1795e-03 | 1.9641e-01 | 207 | 9 |
+| short | fp64_combined_half_even | 8.1795e-03 | 1.9620e-01 | 207 | 9 |
+| short | fp64_split_half_away | 8.2322e-03 | 1.9636e-01 | 207 | 9 |
+| short | fp32_combined_half_away | 8.1756e-03 | 1.9640e-01 | 207 | 9 |
+| long | fp64_combined_half_away | 1.0361e-02 | 2.5349e-02 | 3973 | 0 |
+| long | fp64_combined_half_even | 1.0328e-02 | 2.5301e-02 | 3973 | 0 |
+| long | fp64_split_half_away | 1.0241e-02 | 2.5217e-02 | 3973 | 0 |
+| long | fp32_combined_half_away | 1.0331e-02 | 2.5344e-02 | 3973 | 0 |
+| long-statefulrow0 | fp64_combined_half_away | 4.4210e-01 | 6.3255e-01 | 3969 | 128 |
+| long-statefulrow0 | fp64_combined_half_even | 4.4224e-01 | 6.3301e-01 | 3969 | 128 |
+| long-statefulrow0 | fp64_split_half_away | 4.4227e-01 | 6.3309e-01 | 3969 | 128 |
+| long-statefulrow0 | fp32_combined_half_away | 4.4215e-01 | 6.3259e-01 | 3969 | 128 |
 
 0.05 只用来列出位置，不是门值。
 
@@ -62,15 +63,15 @@ short 超过 0.05 的 9 个位置在四个策略下都是 83、92、109、206、
 
 | 场景 | 策略 | 不同码值 / 总数 | 最大码差 | 相对 L2 中位 | 相对 L2 最大 |
 | --- | --- | ---: | ---: | ---: | ---: |
-| short | fp64_combined_half_even | 301242 / 458752 | 106 | 8.1640e-04 | 6.6601e-03 |
-| short | fp64_split_half_away | 266810 / 458752 | 38 | 6.5800e-04 | 5.6656e-03 |
-| short | fp32_combined_half_away | 162522 / 458752 | 22 | 3.7922e-04 | 2.4323e-03 |
-| long | fp64_combined_half_even | 79293 / 114688 | 39 | 9.9641e-04 | 3.7769e-03 |
-| long | fp64_split_half_away | 79177 / 114688 | 103 | 9.3039e-04 | 1.2051e-02 |
-| long | fp32_combined_half_away | 52860 / 114688 | 27 | 4.2178e-04 | 2.5847e-03 |
-| long-statefulrow0 | fp64_combined_half_even | 100446 / 114688 | 60 | 2.4824e-03 | 3.4638e-03 |
-| long-statefulrow0 | fp64_split_half_away | 100502 / 114688 | 84 | 2.4935e-03 | 8.9881e-03 |
-| long-statefulrow0 | fp32_combined_half_away | 39115 / 114688 | 9 | 3.4530e-04 | 1.0277e-03 |
+| short | fp64_combined_half_even | 301242 / 458752 | 106 | 8.1571e-04 | 6.6601e-03 |
+| short | fp64_split_half_away | 266810 / 458752 | 38 | 6.5661e-04 | 5.6656e-03 |
+| short | fp32_combined_half_away | 162522 / 458752 | 22 | 3.7918e-04 | 2.4323e-03 |
+| long | fp64_combined_half_even | 79293 / 114688 | 39 | 9.9446e-04 | 3.7769e-03 |
+| long | fp64_split_half_away | 79177 / 114688 | 103 | 9.2179e-04 | 1.2051e-02 |
+| long | fp32_combined_half_away | 52860 / 114688 | 27 | 4.1897e-04 | 2.5847e-03 |
+| long-statefulrow0 | fp64_combined_half_even | 100446 / 114688 | 60 | 2.4765e-03 | 3.4638e-03 |
+| long-statefulrow0 | fp64_split_half_away | 100502 / 114688 | 84 | 2.4858e-03 | 8.9881e-03 |
+| long-statefulrow0 | fp32_combined_half_away | 39115 / 114688 | 9 | 3.4387e-04 | 1.0277e-03 |
 
 策略选择会改变大量输出码值，阶段 2 需要用实采张量裁定。
 
@@ -106,7 +107,7 @@ short 超过 0.05 的 9 个位置在四个策略下都是 83、92、109、206、
 
 ## 回归
 
-`tests/run_all.sh` 通过（75 个 Python 测试及 C/C++、仿真测试）；
+`tests/run_all.sh` 通过（76 个 Python 测试及 C/C++、仿真测试）；
 `ee5770b-formal.tar.gz` 复验仍为 `device evidence: PASS`。
 
 ## 仍然阻塞

@@ -5,6 +5,7 @@ import array
 import json
 import math
 from pathlib import Path
+from statistics import median
 
 from run_device import digest
 from run_qnn_reference import CONTRACT, POLICIES
@@ -34,9 +35,8 @@ def relative_l2(measured, expected):
 
 
 def stats(values, first):
-    ordered = sorted(values)
     worst = max(range(len(values)), key=values.__getitem__)
-    return "{:.4e}\t{:.4e}\t{}".format(ordered[len(ordered) // 2], values[worst], first + worst)
+    return "{:.4e}\t{:.4e}\t{}".format(median(values), values[worst], first + worst)
 
 
 def prefix_rows(run, reference, scene, policy, rows):
@@ -52,9 +52,9 @@ def prefix_rows(run, reference, scene, policy, rows):
             part = range(row * KV, (row + 1) * KV)
             error = math.sqrt(sum((e["scale"] * (codes[i] + e["offset"]) - expected[i]) ** 2 for i in part))
             values.append(error / math.sqrt(sum(expected[i] ** 2 for i in part)))
-        others = sorted(values[1:])
+        others = values[1:]
         result.append("{}\t{}\t{}\t{:.4e}\t{:.4e}\t{:.4e}".format(
-            scene, policy, side, values[0], others[len(others) // 2], others[-1]))
+            scene, policy, side, values[0], median(others), max(others)))
     return result
 
 

@@ -1,0 +1,2437 @@
+{
+  "activation_encodings": {
+    "long_l0_control": {
+      "tensor_count": 50,
+      "tensors": {
+        "attention_probs": {
+          "class": "fixed",
+          "dtype": "UFIXED_POINT_16",
+          "offset": 0,
+          "root": "attention_probs",
+          "scale": 1.52587890625e-05
+        },
+        "attn_out": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -26519,
+          "root": "attn_out",
+          "scale": 2.8032620321027935e-05
+        },
+        "av": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -26519,
+          "root": "av",
+          "scale": 2.8032620321027935e-05
+        },
+        "av_t": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -26519,
+          "root": "av",
+          "scale": 2.8032620321027935e-05
+        },
+        "cos": {
+          "class": "fixed",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -32768,
+          "root": "cos",
+          "scale": 3.051804378628731e-05
+        },
+        "down": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -22729,
+          "root": "down",
+          "scale": 2.8417594876373187e-05
+        },
+        "gate": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -32625,
+          "root": "gate",
+          "scale": 0.00010955595644190907
+        },
+        "gate_sigmoid": {
+          "class": "fixed",
+          "dtype": "UFIXED_POINT_16",
+          "offset": 0,
+          "root": "gate_sigmoid",
+          "scale": 1.52587890625e-05
+        },
+        "hidden_in": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -3906,
+          "root": "hidden_in",
+          "scale": 0.0366651713848114
+        },
+        "hidden_out": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -3902,
+          "root": "hidden_out",
+          "scale": 0.0366823635995388
+        },
+        "k": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -7098,
+          "root": "k",
+          "scale": 0.0001225894084200263
+        },
+        "k_expand": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30388,
+          "root": "k_out",
+          "scale": 0.0004804637865163386
+        },
+        "k_heads": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -7098,
+          "root": "k_heads_reshape",
+          "scale": 0.0001225894084200263
+        },
+        "k_heads_reshape": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -7098,
+          "root": "k_heads_reshape",
+          "scale": 0.0001225894084200263
+        },
+        "k_matmul_split": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30496,
+          "root": "k_matmul_split",
+          "scale": 0.00018898476264439523
+        },
+        "k_new_t": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30388,
+          "root": "k_out",
+          "scale": 0.0004804637865163386
+        },
+        "k_out": {
+          "class": "kv",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30388,
+          "root": "k_out",
+          "scale": 0.0004804637865163386
+        },
+        "k_rope_cos": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -7098,
+          "root": "k_rope_cos",
+          "scale": 0.0001225894084200263
+        },
+        "k_rope_hi": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -7098,
+          "root": "k_rope_hi",
+          "scale": 0.0001225894084200263
+        },
+        "k_rope_lo": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -7098,
+          "root": "k_rope_lo",
+          "scale": 0.0001225894084200263
+        },
+        "k_rope_signed": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -59516,
+          "root": "k_rope_signed",
+          "scale": 0.00012036522093694657
+        },
+        "k_rope_sin": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": 0,
+          "root": "k_rope_sin",
+          "scale": 1.907377589205339e-09
+        },
+        "k_rope_swap": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -7098,
+          "root": "k_rope_swap",
+          "scale": 0.0001225894084200263
+        },
+        "o": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -51157,
+          "root": "o",
+          "scale": 2.7047499315813184e-05
+        },
+        "o_in_2d": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -26519,
+          "root": "o_in_2d",
+          "scale": 2.8032620321027935e-05
+        },
+        "q": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -23271,
+          "root": "q",
+          "scale": 0.0007521354709751904
+        },
+        "q_heads": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -23271,
+          "root": "q_heads_reshape",
+          "scale": 0.0007521354709751904
+        },
+        "q_heads_reshape": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -23271,
+          "root": "q_heads_reshape",
+          "scale": 0.0007521354709751904
+        },
+        "q_matmul_split": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -32389,
+          "root": "q_matmul_split",
+          "scale": 0.0001906511461129412
+        },
+        "q_rope": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -23271,
+          "root": "q_rope",
+          "scale": 0.0007521354709751904
+        },
+        "q_rope_cos": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -23271,
+          "root": "q_rope_cos",
+          "scale": 0.0007521354709751904
+        },
+        "q_rope_hi": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -23271,
+          "root": "q_rope_hi",
+          "scale": 0.0007521354709751904
+        },
+        "q_rope_lo": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -23271,
+          "root": "q_rope_lo",
+          "scale": 0.0007521354709751904
+        },
+        "q_rope_signed": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -43555,
+          "root": "q_rope_signed",
+          "scale": 0.000729826744645834
+        },
+        "q_rope_sin": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": 0,
+          "root": "q_rope_sin",
+          "scale": 1.907377589205339e-09
+        },
+        "q_rope_swap": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -23271,
+          "root": "q_rope_swap",
+          "scale": 0.0007521354709751904
+        },
+        "qk": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": 0,
+          "root": "qk",
+          "scale": 0.002065936103463173
+        },
+        "residual1": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -3912,
+          "root": "residual1",
+          "scale": 0.03666875511407852
+        },
+        "rms1": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -4303,
+          "root": "rms1",
+          "scale": 0.0008084535948000848
+        },
+        "rms2": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -6248,
+          "root": "rms2",
+          "scale": 0.0005713512073270977
+        },
+        "scaled_qk": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": 0,
+          "root": "scaled_qk",
+          "scale": 0.0002582420129328966
+        },
+        "silu": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -6063,
+          "root": "silu",
+          "scale": 5.7414617913309485e-05
+        },
+        "silu_product": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -25807,
+          "root": "silu_product",
+          "scale": 2.3664813852519728e-05
+        },
+        "sin": {
+          "class": "fixed",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -32768,
+          "root": "sin",
+          "scale": 3.051804378628731e-05
+        },
+        "up": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -37419,
+          "root": "up",
+          "scale": 0.00011578713747439906
+        },
+        "v": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -26519,
+          "root": "v",
+          "scale": 2.8032620321027935e-05
+        },
+        "v_expand": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -34393,
+          "root": "v_out",
+          "scale": 0.00017038088117260486
+        },
+        "v_heads_reshape": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -26519,
+          "root": "v_heads_reshape",
+          "scale": 2.8032620321027935e-05
+        },
+        "v_matmul_split": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -22410,
+          "root": "v_matmul_split",
+          "scale": 3.1050756660988554e-05
+        },
+        "v_out": {
+          "class": "kv",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -34393,
+          "root": "v_out",
+          "scale": 0.00017038088117260486
+        }
+      }
+    },
+    "long_stateful": {
+      "tensor_count": 58,
+      "tensors": {
+        "attention_probs": {
+          "class": "fixed",
+          "dtype": "UFIXED_POINT_16",
+          "offset": 0,
+          "root": "attention_probs",
+          "scale": 1.52587890625e-05
+        },
+        "attn_out": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -33896,
+          "root": "attn_out",
+          "scale": 0.0001032328509609215
+        },
+        "av": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -33896,
+          "root": "av",
+          "scale": 0.0001032328509609215
+        },
+        "av_t": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -33896,
+          "root": "av",
+          "scale": 0.0001032328509609215
+        },
+        "cos": {
+          "class": "fixed",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -32768,
+          "root": "cos",
+          "scale": 3.051804378628731e-05
+        },
+        "down": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -40677,
+          "root": "down",
+          "scale": 0.00013971033331472427
+        },
+        "gate": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -38918,
+          "root": "gate",
+          "scale": 0.0002160309668397531
+        },
+        "gate_sigmoid": {
+          "class": "fixed",
+          "dtype": "UFIXED_POINT_16",
+          "offset": 0,
+          "root": "gate_sigmoid",
+          "scale": 1.52587890625e-05
+        },
+        "hidden_in": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30059,
+          "root": "hidden_in",
+          "scale": 0.00029504127451218665
+        },
+        "hidden_out": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -29535,
+          "root": "hidden_out",
+          "scale": 0.00031767136533744633
+        },
+        "k": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30492,
+          "root": "k",
+          "scale": 0.00039652068517170846
+        },
+        "k_cat": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30388,
+          "root": "k_cat",
+          "scale": 0.0004804637865163386
+        },
+        "k_expand": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30388,
+          "root": "k_cat",
+          "scale": 0.0004804637865163386
+        },
+        "k_heads": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30492,
+          "root": "k_heads_reshape",
+          "scale": 0.00039652068517170846
+        },
+        "k_heads_reshape": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30492,
+          "root": "k_heads_reshape",
+          "scale": 0.00039652068517170846
+        },
+        "k_matmul_split": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -31274,
+          "root": "k_matmul_split",
+          "scale": 0.00025788936181925237
+        },
+        "k_new_t": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30388,
+          "root": "k_out",
+          "scale": 0.0004804637865163386
+        },
+        "k_out": {
+          "class": "kv",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30388,
+          "root": "k_out",
+          "scale": 0.0004804637865163386
+        },
+        "k_rope_cos": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30456,
+          "root": "k_rope_cos",
+          "scale": 0.0003954840067308396
+        },
+        "k_rope_hi": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30492,
+          "root": "k_rope_hi",
+          "scale": 0.00039652068517170846
+        },
+        "k_rope_lo": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30492,
+          "root": "k_rope_lo",
+          "scale": 0.00039652068517170846
+        },
+        "k_rope_signed": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -35043,
+          "root": "k_rope_signed",
+          "scale": 0.00039651463157497346
+        },
+        "k_rope_sin": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -31796,
+          "root": "k_rope_sin",
+          "scale": 0.00021123008627910167
+        },
+        "k_rope_swap": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30492,
+          "root": "k_rope_swap",
+          "scale": 0.00039652068517170846
+        },
+        "mask": {
+          "class": "fixed",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -65535,
+          "root": "mask",
+          "scale": 0.0015259021893143654
+        },
+        "masked_qk": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -55224,
+          "root": "masked_qk",
+          "scale": 0.002263507805764675
+        },
+        "masked_qk_ncf": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -55224,
+          "root": "masked_qk",
+          "scale": 0.002263507805764675
+        },
+        "o": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -18401,
+          "root": "o",
+          "scale": 9.12252435227856e-05
+        },
+        "o_in_2d": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -33896,
+          "root": "o_in_2d",
+          "scale": 0.0001032328509609215
+        },
+        "past_k": {
+          "class": "kv",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30388,
+          "root": "past_k",
+          "scale": 0.0004804637865163386
+        },
+        "past_v": {
+          "class": "kv",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -34393,
+          "root": "past_v",
+          "scale": 0.00017038088117260486
+        },
+        "q": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -23570,
+          "root": "q",
+          "scale": 0.0006593391881324351
+        },
+        "q_heads": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -23570,
+          "root": "q_heads_reshape",
+          "scale": 0.0006593391881324351
+        },
+        "q_heads_reshape": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -23570,
+          "root": "q_heads_reshape",
+          "scale": 0.0006593391881324351
+        },
+        "q_matmul_split": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -34808,
+          "root": "q_matmul_split",
+          "scale": 0.0002993965754285455
+        },
+        "q_rope": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -34079,
+          "root": "q_rope",
+          "scale": 0.00080898153828457
+        },
+        "q_rope_cos": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -32608,
+          "root": "q_rope_cos",
+          "scale": 0.0007770308875478804
+        },
+        "q_rope_hi": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -23570,
+          "root": "q_rope_hi",
+          "scale": 0.0006593391881324351
+        },
+        "q_rope_lo": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -23570,
+          "root": "q_rope_lo",
+          "scale": 0.0006593391881324351
+        },
+        "q_rope_signed": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -43969,
+          "root": "q_rope_signed",
+          "scale": 0.0006292789475992322
+        },
+        "q_rope_sin": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -33986,
+          "root": "q_rope_sin",
+          "scale": 0.0008051639888435602
+        },
+        "q_rope_swap": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -23570,
+          "root": "q_rope_swap",
+          "scale": 0.0006593391881324351
+        },
+        "qk": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -42653,
+          "root": "qk",
+          "scale": 0.0081598786637187
+        },
+        "residual1": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -26239,
+          "root": "residual1",
+          "scale": 0.0003406360629014671
+        },
+        "rms1": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -40828,
+          "root": "rms1",
+          "scale": 0.0008427695138379931
+        },
+        "rms2": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -37724,
+          "root": "rms2",
+          "scale": 0.0004794047272298485
+        },
+        "scaled_qk": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -42653,
+          "root": "scaled_qk",
+          "scale": 0.0010199848329648376
+        },
+        "scaled_qk_nfc": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -42653,
+          "root": "scaled_qk",
+          "scale": 0.0010199848329648376
+        },
+        "silu": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -3776,
+          "root": "silu",
+          "scale": 9.217777551384643e-05
+        },
+        "silu_product": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -23415,
+          "root": "silu_product",
+          "scale": 0.00014190864749252796
+        },
+        "sin": {
+          "class": "fixed",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -32768,
+          "root": "sin",
+          "scale": 3.051804378628731e-05
+        },
+        "up": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -28760,
+          "root": "up",
+          "scale": 0.00016169779701158404
+        },
+        "v": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -35742,
+          "root": "v",
+          "scale": 0.00013445298827718943
+        },
+        "v_cat": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -34393,
+          "root": "v_cat",
+          "scale": 0.00017038088117260486
+        },
+        "v_expand": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -34393,
+          "root": "v_cat",
+          "scale": 0.00017038088117260486
+        },
+        "v_heads_reshape": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -35742,
+          "root": "v_heads_reshape",
+          "scale": 0.00013445298827718943
+        },
+        "v_matmul_split": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -34141,
+          "root": "v_matmul_split",
+          "scale": 0.00013541145017370582
+        },
+        "v_out": {
+          "class": "kv",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -34393,
+          "root": "v_out",
+          "scale": 0.00017038088117260486
+        }
+      }
+    },
+    "short_l0": {
+      "tensor_count": 50,
+      "tensors": {
+        "attention_probs": {
+          "class": "fixed",
+          "dtype": "UFIXED_POINT_16",
+          "offset": 0,
+          "root": "attention_probs",
+          "scale": 1.52587890625e-05
+        },
+        "attn_out": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -26519,
+          "root": "attn_out",
+          "scale": 2.8032620321027935e-05
+        },
+        "av": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -26519,
+          "root": "av",
+          "scale": 2.8032620321027935e-05
+        },
+        "av_t": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -26519,
+          "root": "av",
+          "scale": 2.8032620321027935e-05
+        },
+        "cos": {
+          "class": "fixed",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -32768,
+          "root": "cos",
+          "scale": 3.051804378628731e-05
+        },
+        "down": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -22729,
+          "root": "down",
+          "scale": 2.8417594876373187e-05
+        },
+        "gate": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -32625,
+          "root": "gate",
+          "scale": 0.00010955595644190907
+        },
+        "gate_sigmoid": {
+          "class": "fixed",
+          "dtype": "UFIXED_POINT_16",
+          "offset": 0,
+          "root": "gate_sigmoid",
+          "scale": 1.52587890625e-05
+        },
+        "hidden_in": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -3906,
+          "root": "hidden_in",
+          "scale": 0.0366651713848114
+        },
+        "hidden_out": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -3902,
+          "root": "hidden_out",
+          "scale": 0.0366823635995388
+        },
+        "k": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -7098,
+          "root": "k",
+          "scale": 0.0001225894084200263
+        },
+        "k_expand": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -29707,
+          "root": "k_out",
+          "scale": 0.0004195351793896407
+        },
+        "k_heads": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -7098,
+          "root": "k_heads_reshape",
+          "scale": 0.0001225894084200263
+        },
+        "k_heads_reshape": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -7098,
+          "root": "k_heads_reshape",
+          "scale": 0.0001225894084200263
+        },
+        "k_matmul_split": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30496,
+          "root": "k_matmul_split",
+          "scale": 0.00018898476264439523
+        },
+        "k_new_t": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -29707,
+          "root": "k_out",
+          "scale": 0.0004195351793896407
+        },
+        "k_out": {
+          "class": "kv",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -29707,
+          "root": "k_out",
+          "scale": 0.0004195351793896407
+        },
+        "k_rope_cos": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -7098,
+          "root": "k_rope_cos",
+          "scale": 0.0001225894084200263
+        },
+        "k_rope_hi": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -7098,
+          "root": "k_rope_hi",
+          "scale": 0.0001225894084200263
+        },
+        "k_rope_lo": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -7098,
+          "root": "k_rope_lo",
+          "scale": 0.0001225894084200263
+        },
+        "k_rope_signed": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -59516,
+          "root": "k_rope_signed",
+          "scale": 0.00012036522093694657
+        },
+        "k_rope_sin": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": 0,
+          "root": "k_rope_sin",
+          "scale": 1.907377589205339e-09
+        },
+        "k_rope_swap": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -7098,
+          "root": "k_rope_swap",
+          "scale": 0.0001225894084200263
+        },
+        "o": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -51157,
+          "root": "o",
+          "scale": 2.7047499315813184e-05
+        },
+        "o_in_2d": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -26519,
+          "root": "o_in_2d",
+          "scale": 2.8032620321027935e-05
+        },
+        "q": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -23271,
+          "root": "q",
+          "scale": 0.0007521354709751904
+        },
+        "q_heads": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -23271,
+          "root": "q_heads_reshape",
+          "scale": 0.0007521354709751904
+        },
+        "q_heads_reshape": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -23271,
+          "root": "q_heads_reshape",
+          "scale": 0.0007521354709751904
+        },
+        "q_matmul_split": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -32389,
+          "root": "q_matmul_split",
+          "scale": 0.0001906511461129412
+        },
+        "q_rope": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -23271,
+          "root": "q_rope",
+          "scale": 0.0007521354709751904
+        },
+        "q_rope_cos": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -23271,
+          "root": "q_rope_cos",
+          "scale": 0.0007521354709751904
+        },
+        "q_rope_hi": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -23271,
+          "root": "q_rope_hi",
+          "scale": 0.0007521354709751904
+        },
+        "q_rope_lo": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -23271,
+          "root": "q_rope_lo",
+          "scale": 0.0007521354709751904
+        },
+        "q_rope_signed": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -43555,
+          "root": "q_rope_signed",
+          "scale": 0.000729826744645834
+        },
+        "q_rope_sin": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": 0,
+          "root": "q_rope_sin",
+          "scale": 1.907377589205339e-09
+        },
+        "q_rope_swap": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -23271,
+          "root": "q_rope_swap",
+          "scale": 0.0007521354709751904
+        },
+        "qk": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": 0,
+          "root": "qk",
+          "scale": 0.002065936103463173
+        },
+        "residual1": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -3912,
+          "root": "residual1",
+          "scale": 0.03666875511407852
+        },
+        "rms1": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -4303,
+          "root": "rms1",
+          "scale": 0.0008084535948000848
+        },
+        "rms2": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -6248,
+          "root": "rms2",
+          "scale": 0.0005713512073270977
+        },
+        "scaled_qk": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": 0,
+          "root": "scaled_qk",
+          "scale": 0.0002582420129328966
+        },
+        "silu": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -6063,
+          "root": "silu",
+          "scale": 5.7414617913309485e-05
+        },
+        "silu_product": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -25807,
+          "root": "silu_product",
+          "scale": 2.3664813852519728e-05
+        },
+        "sin": {
+          "class": "fixed",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -32768,
+          "root": "sin",
+          "scale": 3.051804378628731e-05
+        },
+        "up": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -37419,
+          "root": "up",
+          "scale": 0.00011578713747439906
+        },
+        "v": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -26519,
+          "root": "v",
+          "scale": 2.8032620321027935e-05
+        },
+        "v_expand": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -31332,
+          "root": "v_out",
+          "scale": 0.00013593563926406205
+        },
+        "v_heads_reshape": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -26519,
+          "root": "v_heads_reshape",
+          "scale": 2.8032620321027935e-05
+        },
+        "v_matmul_split": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -22410,
+          "root": "v_matmul_split",
+          "scale": 3.1050756660988554e-05
+        },
+        "v_out": {
+          "class": "kv",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -31332,
+          "root": "v_out",
+          "scale": 0.00013593563926406205
+        }
+      }
+    },
+    "short_stateful": {
+      "tensor_count": 58,
+      "tensors": {
+        "attention_probs": {
+          "class": "fixed",
+          "dtype": "UFIXED_POINT_16",
+          "offset": 0,
+          "root": "attention_probs",
+          "scale": 1.52587890625e-05
+        },
+        "attn_out": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -33341,
+          "root": "attn_out",
+          "scale": 0.00011428508150856942
+        },
+        "av": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -33341,
+          "root": "av",
+          "scale": 0.00011428508150856942
+        },
+        "av_t": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -33341,
+          "root": "av",
+          "scale": 0.00011428508150856942
+        },
+        "cos": {
+          "class": "fixed",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -32768,
+          "root": "cos",
+          "scale": 3.051804378628731e-05
+        },
+        "down": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -37624,
+          "root": "down",
+          "scale": 0.0001244321174453944
+        },
+        "gate": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -42488,
+          "root": "gate",
+          "scale": 0.00019885557412635535
+        },
+        "gate_sigmoid": {
+          "class": "fixed",
+          "dtype": "UFIXED_POINT_16",
+          "offset": 0,
+          "root": "gate_sigmoid",
+          "scale": 1.52587890625e-05
+        },
+        "hidden_in": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -28956,
+          "root": "hidden_in",
+          "scale": 0.0003062864998355508
+        },
+        "hidden_out": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -28368,
+          "root": "hidden_out",
+          "scale": 0.0003307433216832578
+        },
+        "k": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30748,
+          "root": "k",
+          "scale": 0.0004062686348333955
+        },
+        "k_cat": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -29707,
+          "root": "k_cat",
+          "scale": 0.0004195351793896407
+        },
+        "k_expand": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -29707,
+          "root": "k_cat",
+          "scale": 0.0004195351793896407
+        },
+        "k_heads": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30748,
+          "root": "k_heads_reshape",
+          "scale": 0.0004062686348333955
+        },
+        "k_heads_reshape": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30748,
+          "root": "k_heads_reshape",
+          "scale": 0.0004062686348333955
+        },
+        "k_matmul_split": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -31586,
+          "root": "k_matmul_split",
+          "scale": 0.0002600655425339937
+        },
+        "k_new_t": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -29707,
+          "root": "k_out",
+          "scale": 0.0004195351793896407
+        },
+        "k_out": {
+          "class": "kv",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -29707,
+          "root": "k_out",
+          "scale": 0.0004195351793896407
+        },
+        "k_rope_cos": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30747,
+          "root": "k_rope_cos",
+          "scale": 0.00040624491521157324
+        },
+        "k_rope_hi": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30748,
+          "root": "k_rope_hi",
+          "scale": 0.0004062686348333955
+        },
+        "k_rope_lo": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30748,
+          "root": "k_rope_lo",
+          "scale": 0.0004062686348333955
+        },
+        "k_rope_signed": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -34787,
+          "root": "k_rope_signed",
+          "scale": 0.0004062624357175082
+        },
+        "k_rope_sin": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30158,
+          "root": "k_rope_sin",
+          "scale": 0.00017884271801449358
+        },
+        "k_rope_swap": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30748,
+          "root": "k_rope_swap",
+          "scale": 0.0004062686348333955
+        },
+        "mask": {
+          "class": "fixed",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -65535,
+          "root": "mask",
+          "scale": 0.0015259021893143654
+        },
+        "masked_qk": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -54660,
+          "root": "masked_qk",
+          "scale": 0.00228684488683939
+        },
+        "masked_qk_ncf": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -54660,
+          "root": "masked_qk",
+          "scale": 0.00228684488683939
+        },
+        "o": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -19197,
+          "root": "o",
+          "scale": 8.744323713472113e-05
+        },
+        "o_in_2d": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -33341,
+          "root": "o_in_2d",
+          "scale": 0.00011428508150856942
+        },
+        "past_k": {
+          "class": "kv",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -29707,
+          "root": "past_k",
+          "scale": 0.0004195351793896407
+        },
+        "past_v": {
+          "class": "kv",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -31332,
+          "root": "past_v",
+          "scale": 0.00013593563926406205
+        },
+        "q": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -24207,
+          "root": "q",
+          "scale": 0.000686239218339324
+        },
+        "q_heads": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -24207,
+          "root": "q_heads_reshape",
+          "scale": 0.000686239218339324
+        },
+        "q_heads_reshape": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -24207,
+          "root": "q_heads_reshape",
+          "scale": 0.000686239218339324
+        },
+        "q_matmul_split": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -32819,
+          "root": "q_matmul_split",
+          "scale": 0.0002872214245144278
+        },
+        "q_rope": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -32272,
+          "root": "q_rope",
+          "scale": 0.0008542754221707582
+        },
+        "q_rope_cos": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -30761,
+          "root": "q_rope_cos",
+          "scale": 0.0008150656940415502
+        },
+        "q_rope_hi": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -24207,
+          "root": "q_rope_hi",
+          "scale": 0.000686239218339324
+        },
+        "q_rope_lo": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -24207,
+          "root": "q_rope_lo",
+          "scale": 0.000686239218339324
+        },
+        "q_rope_signed": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -45374,
+          "root": "q_rope_signed",
+          "scale": 0.0006250447477214038
+        },
+        "q_rope_sin": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -33189,
+          "root": "q_rope_sin",
+          "scale": 0.000824517454020679
+        },
+        "q_rope_swap": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -24207,
+          "root": "q_rope_swap",
+          "scale": 0.000686239218339324
+        },
+        "qk": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -36413,
+          "root": "qk",
+          "scale": 0.006831408478319645
+        },
+        "residual1": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -26925,
+          "root": "residual1",
+          "scale": 0.0003395223757252097
+        },
+        "rms1": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -37488,
+          "root": "rms1",
+          "scale": 0.0006991735426709056
+        },
+        "rms2": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -39063,
+          "root": "rms2",
+          "scale": 0.00047372066183015704
+        },
+        "scaled_qk": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -36413,
+          "root": "scaled_qk",
+          "scale": 0.0008539260597899556
+        },
+        "scaled_qk_nfc": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -36413,
+          "root": "scaled_qk",
+          "scale": 0.0008539260597899556
+        },
+        "silu": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -4736,
+          "root": "silu",
+          "scale": 7.349914085352793e-05
+        },
+        "silu_product": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -31833,
+          "root": "silu_product",
+          "scale": 9.415782551513985e-05
+        },
+        "sin": {
+          "class": "fixed",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -32768,
+          "root": "sin",
+          "scale": 3.051804378628731e-05
+        },
+        "up": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -28356,
+          "root": "up",
+          "scale": 0.00015994002751540393
+        },
+        "v": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -33294,
+          "root": "v",
+          "scale": 0.00012792361667379737
+        },
+        "v_cat": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -31332,
+          "root": "v_cat",
+          "scale": 0.00013593563926406205
+        },
+        "v_expand": {
+          "class": "inherited",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -31332,
+          "root": "v_cat",
+          "scale": 0.00013593563926406205
+        },
+        "v_heads_reshape": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -33294,
+          "root": "v_heads_reshape",
+          "scale": 0.00012792361667379737
+        },
+        "v_matmul_split": {
+          "class": "own",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -33245,
+          "root": "v_matmul_split",
+          "scale": 0.00012629378761630505
+        },
+        "v_out": {
+          "class": "kv",
+          "dtype": "UFIXED_POINT_16",
+          "offset": -31332,
+          "root": "v_out",
+          "scale": 0.00013593563926406205
+        }
+      }
+    }
+  },
+  "boundaries": {
+    "long_l0_control": {
+      "k": [
+        {
+          "encoding_ref": "long_l0_control.k_matmul_split",
+          "name": "k_matmul_split",
+          "operation": "MatMul"
+        },
+        {
+          "bias": "k_bias",
+          "encoding_ref": "long_l0_control.k",
+          "name": "k",
+          "operation": "BiasAdd"
+        }
+      ],
+      "q": [
+        {
+          "encoding_ref": "long_l0_control.q_matmul_split",
+          "name": "q_matmul_split",
+          "operation": "MatMul"
+        },
+        {
+          "bias": "q_bias",
+          "encoding_ref": "long_l0_control.q",
+          "name": "q",
+          "operation": "BiasAdd"
+        }
+      ],
+      "v": [
+        {
+          "encoding_ref": "long_l0_control.v_matmul_split",
+          "name": "v_matmul_split",
+          "operation": "MatMul"
+        },
+        {
+          "bias": "v_bias",
+          "encoding_ref": "long_l0_control.v",
+          "name": "v",
+          "operation": "BiasAdd"
+        }
+      ]
+    },
+    "long_stateful": {
+      "k": [
+        {
+          "encoding_ref": "long_stateful.k_matmul_split",
+          "name": "k_matmul_split",
+          "operation": "MatMul"
+        },
+        {
+          "bias": "k_bias",
+          "encoding_ref": "long_stateful.k",
+          "name": "k",
+          "operation": "BiasAdd"
+        }
+      ],
+      "q": [
+        {
+          "encoding_ref": "long_stateful.q_matmul_split",
+          "name": "q_matmul_split",
+          "operation": "MatMul"
+        },
+        {
+          "bias": "q_bias",
+          "encoding_ref": "long_stateful.q",
+          "name": "q",
+          "operation": "BiasAdd"
+        }
+      ],
+      "v": [
+        {
+          "encoding_ref": "long_stateful.v_matmul_split",
+          "name": "v_matmul_split",
+          "operation": "MatMul"
+        },
+        {
+          "bias": "v_bias",
+          "encoding_ref": "long_stateful.v",
+          "name": "v",
+          "operation": "BiasAdd"
+        }
+      ]
+    },
+    "short_l0": {
+      "k": [
+        {
+          "encoding_ref": "short_l0.k_matmul_split",
+          "name": "k_matmul_split",
+          "operation": "MatMul"
+        },
+        {
+          "bias": "k_bias",
+          "encoding_ref": "short_l0.k",
+          "name": "k",
+          "operation": "BiasAdd"
+        }
+      ],
+      "q": [
+        {
+          "encoding_ref": "short_l0.q_matmul_split",
+          "name": "q_matmul_split",
+          "operation": "MatMul"
+        },
+        {
+          "bias": "q_bias",
+          "encoding_ref": "short_l0.q",
+          "name": "q",
+          "operation": "BiasAdd"
+        }
+      ],
+      "v": [
+        {
+          "encoding_ref": "short_l0.v_matmul_split",
+          "name": "v_matmul_split",
+          "operation": "MatMul"
+        },
+        {
+          "bias": "v_bias",
+          "encoding_ref": "short_l0.v",
+          "name": "v",
+          "operation": "BiasAdd"
+        }
+      ]
+    },
+    "short_stateful": {
+      "k": [
+        {
+          "encoding_ref": "short_stateful.k_matmul_split",
+          "name": "k_matmul_split",
+          "operation": "MatMul"
+        },
+        {
+          "bias": "k_bias",
+          "encoding_ref": "short_stateful.k",
+          "name": "k",
+          "operation": "BiasAdd"
+        }
+      ],
+      "q": [
+        {
+          "encoding_ref": "short_stateful.q_matmul_split",
+          "name": "q_matmul_split",
+          "operation": "MatMul"
+        },
+        {
+          "bias": "q_bias",
+          "encoding_ref": "short_stateful.q",
+          "name": "q",
+          "operation": "BiasAdd"
+        }
+      ],
+      "v": [
+        {
+          "encoding_ref": "short_stateful.v_matmul_split",
+          "name": "v_matmul_split",
+          "operation": "MatMul"
+        },
+        {
+          "bias": "v_bias",
+          "encoding_ref": "short_stateful.v",
+          "name": "v",
+          "operation": "BiasAdd"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "attention_scale": {
+      "code_status": "EVIDENCE_MISSING",
+      "consumer": "Eltwise_Binary",
+      "dtype": "UFIXED_POINT_16",
+      "dtype_status": "SOURCE_COMMITTED",
+      "encoding_status": "EVIDENCE_MISSING",
+      "shape": [
+        1,
+        1,
+        1
+      ]
+    },
+    "down_weight": {
+      "code_status": "EVIDENCE_MISSING",
+      "consumer": "FullyConnected",
+      "dtype": "SFIXED_POINT_8",
+      "dtype_status": "SOURCE_COMMITTED",
+      "encoding_status": "EVIDENCE_MISSING",
+      "shape": [
+        896,
+        4864
+      ]
+    },
+    "gate_weight": {
+      "code_status": "EVIDENCE_MISSING",
+      "consumer": "FullyConnected",
+      "dtype": "SFIXED_POINT_8",
+      "dtype_status": "SOURCE_COMMITTED",
+      "encoding_status": "EVIDENCE_MISSING",
+      "shape": [
+        4864,
+        896
+      ]
+    },
+    "gqa_repeat": {
+      "code_status": "EVIDENCE_MISSING",
+      "consumer": "Gather",
+      "dtype": "INDEX",
+      "dtype_status": "SOURCE_COMMITTED",
+      "encoding_status": "NOT_APPLICABLE",
+      "shape": [
+        14
+      ]
+    },
+    "k_bias": {
+      "code_status": "EVIDENCE_MISSING",
+      "consumer": "Eltwise_Binary",
+      "dtype": "UFIXED_POINT_16",
+      "dtype_status": "SOURCE_COMMITTED",
+      "encoding_status": "EVIDENCE_MISSING",
+      "shape": [
+        128
+      ]
+    },
+    "k_weight": {
+      "code_status": "EVIDENCE_MISSING",
+      "consumer": "FullyConnected",
+      "dtype": "SFIXED_POINT_8",
+      "dtype_status": "SOURCE_COMMITTED",
+      "encoding_status": "EVIDENCE_MISSING",
+      "shape": [
+        128,
+        896
+      ]
+    },
+    "o_in_zero": {
+      "code_status": "EVIDENCE_MISSING",
+      "consumer": "Eltwise_Binary",
+      "dtype": "UFIXED_POINT_16",
+      "dtype_status": "SOURCE_COMMITTED",
+      "encoding_status": "EVIDENCE_MISSING",
+      "shape": [
+        1,
+        896
+      ]
+    },
+    "o_weight": {
+      "code_status": "EVIDENCE_MISSING",
+      "consumer": "FullyConnected",
+      "dtype": "SFIXED_POINT_8",
+      "dtype_status": "SOURCE_COMMITTED",
+      "encoding_status": "EVIDENCE_MISSING",
+      "shape": [
+        896,
+        896
+      ]
+    },
+    "q_bias": {
+      "code_status": "EVIDENCE_MISSING",
+      "consumer": "Eltwise_Binary",
+      "dtype": "UFIXED_POINT_16",
+      "dtype_status": "SOURCE_COMMITTED",
+      "encoding_status": "EVIDENCE_MISSING",
+      "shape": [
+        896
+      ]
+    },
+    "q_weight": {
+      "code_status": "EVIDENCE_MISSING",
+      "consumer": "FullyConnected",
+      "dtype": "SFIXED_POINT_8",
+      "dtype_status": "SOURCE_COMMITTED",
+      "encoding_status": "EVIDENCE_MISSING",
+      "shape": [
+        896,
+        896
+      ]
+    },
+    "rms1_bias_reshape": {
+      "code_status": "EVIDENCE_MISSING",
+      "consumer": "RmsNorm",
+      "dtype": "SFIXED_POINT_32",
+      "dtype_status": "SOURCE_COMMITTED",
+      "encoding_status": "EVIDENCE_MISSING",
+      "shape": [
+        896
+      ]
+    },
+    "rms1_gamma": {
+      "code_status": "EVIDENCE_MISSING",
+      "consumer": "RmsNorm",
+      "dtype": "UFIXED_POINT_8",
+      "dtype_status": "SOURCE_COMMITTED",
+      "encoding_status": "EVIDENCE_MISSING",
+      "shape": [
+        896
+      ]
+    },
+    "rms2_bias_reshape": {
+      "code_status": "EVIDENCE_MISSING",
+      "consumer": "RmsNorm",
+      "dtype": "SFIXED_POINT_32",
+      "dtype_status": "SOURCE_COMMITTED",
+      "encoding_status": "EVIDENCE_MISSING",
+      "shape": [
+        896
+      ]
+    },
+    "rms2_gamma": {
+      "code_status": "EVIDENCE_MISSING",
+      "consumer": "RmsNorm",
+      "dtype": "UFIXED_POINT_8",
+      "dtype_status": "SOURCE_COMMITTED",
+      "encoding_status": "EVIDENCE_MISSING",
+      "shape": [
+        896
+      ]
+    },
+    "rope_sign": {
+      "code_status": "EVIDENCE_MISSING",
+      "consumer": "Eltwise_Binary",
+      "dtype": "UFIXED_POINT_16",
+      "dtype_status": "SOURCE_COMMITTED",
+      "encoding_status": "EVIDENCE_MISSING",
+      "shape": [
+        64
+      ]
+    },
+    "up_weight": {
+      "code_status": "EVIDENCE_MISSING",
+      "consumer": "FullyConnected",
+      "dtype": "SFIXED_POINT_8",
+      "dtype_status": "SOURCE_COMMITTED",
+      "encoding_status": "EVIDENCE_MISSING",
+      "shape": [
+        4864,
+        896
+      ]
+    },
+    "v_bias": {
+      "code_status": "EVIDENCE_MISSING",
+      "consumer": "Eltwise_Binary",
+      "dtype": "UFIXED_POINT_16",
+      "dtype_status": "SOURCE_COMMITTED",
+      "encoding_status": "EVIDENCE_MISSING",
+      "shape": [
+        128
+      ]
+    },
+    "v_weight": {
+      "code_status": "EVIDENCE_MISSING",
+      "consumer": "FullyConnected",
+      "dtype": "SFIXED_POINT_8",
+      "dtype_status": "SOURCE_COMMITTED",
+      "encoding_status": "EVIDENCE_MISSING",
+      "shape": [
+        128,
+        896
+      ]
+    }
+  },
+  "converted_kv": {
+    "c4096": {
+      "k": {
+        "dtype": "UFIXED_POINT_8",
+        "offset": -119,
+        "scale": 0.12299872934818268
+      },
+      "v": {
+        "dtype": "UFIXED_POINT_8",
+        "offset": -134,
+        "scale": 0.043617505580186844
+      }
+    },
+    "c512": {
+      "k": {
+        "dtype": "UFIXED_POINT_8",
+        "offset": -116,
+        "scale": 0.10740100592374802
+      },
+      "v": {
+        "dtype": "UFIXED_POINT_8",
+        "offset": -122,
+        "scale": 0.034799523651599884
+      }
+    }
+  },
+  "legacy_performance": {
+    "long_ms": 923.138,
+    "profile": "legacy_burst_no_polling",
+    "short_ms": 679.945,
+    "short_status": "NUMERIC_REJECTED"
+  },
+  "missing_evidence": [
+    {
+      "id": "weights.q.codes",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw QNN weight bytes are not committed",
+      "required_for": "weight_rounding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "weights.q.per_row_scales",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "per-row scales are not committed",
+      "required_for": "weight_rounding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "weights.k.codes",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw QNN weight bytes are not committed",
+      "required_for": "weight_rounding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "weights.k.per_row_scales",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "per-row scales are not committed",
+      "required_for": "weight_rounding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "weights.v.codes",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw QNN weight bytes are not committed",
+      "required_for": "weight_rounding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "weights.v.per_row_scales",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "per-row scales are not committed",
+      "required_for": "weight_rounding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "weights.o.codes",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw QNN weight bytes are not committed",
+      "required_for": "weight_rounding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "weights.o.per_row_scales",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "per-row scales are not committed",
+      "required_for": "weight_rounding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "weights.gate.codes",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw QNN weight bytes are not committed",
+      "required_for": "weight_rounding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "weights.gate.per_row_scales",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "per-row scales are not committed",
+      "required_for": "weight_rounding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "weights.up.codes",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw QNN weight bytes are not committed",
+      "required_for": "weight_rounding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "weights.up.per_row_scales",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "per-row scales are not committed",
+      "required_for": "weight_rounding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "weights.down.codes",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw QNN weight bytes are not committed",
+      "required_for": "weight_rounding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "weights.down.per_row_scales",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "per-row scales are not committed",
+      "required_for": "weight_rounding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "constants.q_bias.encoding",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "full scale and offset are unavailable",
+      "required_for": "constant_encoding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "constants.q_bias.codes",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw constant codes are not committed",
+      "required_for": "constant_encoding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "constants.k_bias.encoding",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "full scale and offset are unavailable",
+      "required_for": "constant_encoding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "constants.k_bias.codes",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw constant codes are not committed",
+      "required_for": "constant_encoding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "constants.v_bias.encoding",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "full scale and offset are unavailable",
+      "required_for": "constant_encoding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "constants.v_bias.codes",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw constant codes are not committed",
+      "required_for": "constant_encoding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "constants.rms1_gamma.encoding",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "full scale and offset are unavailable",
+      "required_for": "constant_encoding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "constants.rms1_gamma.codes",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw constant codes are not committed",
+      "required_for": "constant_encoding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "constants.rms2_gamma.encoding",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "full scale and offset are unavailable",
+      "required_for": "constant_encoding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "constants.rms2_gamma.codes",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw constant codes are not committed",
+      "required_for": "constant_encoding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "constants.rms1_bias_reshape.encoding",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "full scale and offset are unavailable",
+      "required_for": "constant_encoding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "constants.rms1_bias_reshape.codes",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw constant codes are not committed",
+      "required_for": "constant_encoding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "constants.rms2_bias_reshape.encoding",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "full scale and offset are unavailable",
+      "required_for": "constant_encoding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "constants.rms2_bias_reshape.codes",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw constant codes are not committed",
+      "required_for": "constant_encoding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "constants.rope_sign.encoding",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "full scale and offset are unavailable",
+      "required_for": "constant_encoding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "constants.rope_sign.codes",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw constant codes are not committed",
+      "required_for": "constant_encoding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "constants.attention_scale.encoding",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "full scale and offset are unavailable",
+      "required_for": "constant_encoding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "constants.attention_scale.codes",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw constant codes are not committed",
+      "required_for": "constant_encoding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "constants.o_in_zero.encoding",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "full scale and offset are unavailable",
+      "required_for": "constant_encoding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "constants.o_in_zero.codes",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw constant codes are not committed",
+      "required_for": "constant_encoding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "constants.gqa_repeat.codes",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw constant codes are not committed",
+      "required_for": "constant_encoding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "boundaries.short_l0.q_matmul_split",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw boundary tensor is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "boundaries.short_l0.q",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw boundary tensor is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "boundaries.short_l0.k_matmul_split",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw boundary tensor is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "boundaries.short_l0.k",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw boundary tensor is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "boundaries.short_l0.v_matmul_split",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw boundary tensor is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "boundaries.short_l0.v",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw boundary tensor is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "final.short_l0.hidden_out",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw final output is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "final.short_l0.k_out",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw final output is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "final.short_l0.v_out",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw final output is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "boundaries.short_stateful.q_matmul_split",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw boundary tensor is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "boundaries.short_stateful.q",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw boundary tensor is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "boundaries.short_stateful.k_matmul_split",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw boundary tensor is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "boundaries.short_stateful.k",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw boundary tensor is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "boundaries.short_stateful.v_matmul_split",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw boundary tensor is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "boundaries.short_stateful.v",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw boundary tensor is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "final.short_stateful.hidden_out",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw final output is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "final.short_stateful.k_out",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw final output is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "final.short_stateful.v_out",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw final output is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "boundaries.long_stateful.q_matmul_split",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw boundary tensor is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "boundaries.long_stateful.q",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw boundary tensor is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "boundaries.long_stateful.k_matmul_split",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw boundary tensor is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "boundaries.long_stateful.k",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw boundary tensor is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "boundaries.long_stateful.v_matmul_split",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw boundary tensor is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "boundaries.long_stateful.v",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw boundary tensor is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "final.long_stateful.hidden_out",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw final output is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "final.long_stateful.k_out",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw final output is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "final.long_stateful.v_out",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "raw final output is unavailable",
+      "required_for": "first_divergence",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "rounding.activation",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "rounding mode, precision and evaluation order are not evidenced",
+      "required_for": "activation_rounding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "rounding.weight",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "the documented formula cannot be rechecked without raw weight bytes",
+      "required_for": "weight_rounding_qualification",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "t512.encodings",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "no T512 encoding table is committed",
+      "required_for": "prefill_support",
+      "status": "EVIDENCE_MISSING"
+    },
+    {
+      "id": "t512.tensors",
+      "kind": "QNN_RAW_EVIDENCE",
+      "reason": "no T512 raw tensors are committed",
+      "required_for": "prefill_support",
+      "status": "EVIDENCE_MISSING"
+    }
+  ],
+  "rounding": {
+    "activation": "ROUNDING_UNRESOLVED",
+    "weight": "DOCUMENTED_CANDIDATE"
+  },
+  "route": "qnn_aligned_fixed_a16_v1",
+  "scenarios": {
+    "long_l0_control": {
+      "encoding_source": "c4096_l0",
+      "status": "CONTROL_ONLY"
+    },
+    "long_stateful": {
+      "encoding_source": "c4096_stateful",
+      "status": "PARSED"
+    },
+    "prefill": {
+      "status": "ENCODING_UNRESOLVED"
+    },
+    "short_l0": {
+      "encoding_source": "c512_l0",
+      "status": "PARSED"
+    },
+    "short_stateful": {
+      "encoding_source": "c512_stateful",
+      "status": "PARSED"
+    }
+  },
+  "source": {
+    "commit": "52aae82b78f806693c5601d2700bf591087a5c32",
+    "files": {
+      "docs/plan/2026-12-04-qnn-aligned-replan.md": "0f1855ac796e2d40da4eb0f1074ce368228e84af1e1f968f387f1bf663cebc60",
+      "docs/plan/decisions/2026-12-04-qnn-aligned-replan-direction.md": "3444791799e0b6de9fe209cfdabc8713a55ea18689baa811f36dc4db227d7d28",
+      "docs/plan/decisions/2026-12-04-qnn-baseline-weight-encoding.md": "43b0db92cd20f2e8db38d13b977af58c9d4b5cdda65d6ba249eda9caccba7c03",
+      "docs/validation/2026-12-04-qnn-phase0-3-diagnosis/position0-constants.tsv": "13d249c68167f45b2b618e827e8db8a34e823d14e806cbfd5375e9906620a591",
+      "docs/validation/2026-12-04-qnn-phase0-3-diagnosis/position0.md": "594ab0a8f5b6d666defeb433d4c2d850d17d4419badc4f09991ff8385c41ae28",
+      "docs/validation/2026-12-04-qnn-phase0-3c-step-a/c4096_classes.tsv": "748704b6cd7146635d45e2bb6bec2a1ff9888cb2ed27b334f767adf94bf85e69",
+      "docs/validation/2026-12-04-qnn-phase0-3c-step-a/c4096_converted8.tsv": "b5f8dc91b411c60df6c61f2bc9cfa212f692b6a2e514c6303bc9f51d9d52dbf8",
+      "docs/validation/2026-12-04-qnn-phase0-3c-step-a/c4096_encodings_l0.tsv": "0c3371ccfae55afd567fc581696bc91f2b65b0a3e7f73496d7d80028fb0379e1",
+      "docs/validation/2026-12-04-qnn-phase0-3c-step-a/c4096_encodings_stateful.tsv": "b3dba26a2c1068e5ea1f97249074c02e168824f6638cd24441bf8caf3b00db04",
+      "docs/validation/2026-12-04-qnn-phase0-3c-step-a/c512_classes.tsv": "6049b27bd399a96a28e036c0b5647945e9082dcc277145a1879526bd407e97e7",
+      "docs/validation/2026-12-04-qnn-phase0-3c-step-a/c512_converted8.tsv": "13532d68f90423716fc90a717572392db2a9c8d81847e375ab022f9fa7bcdcb8",
+      "docs/validation/2026-12-04-qnn-phase0-3c-step-a/c512_encodings_l0.tsv": "da24a3e488653ce187de2eaa326fc8e59a20ac7307d9dd3dcd3b2239672f8c92",
+      "docs/validation/2026-12-04-qnn-phase0-3c-step-a/c512_encodings_stateful.tsv": "593b34d3ccb865bd87fbcec0ce04bae97b74e4ae94e81845d6b35bd4bf33d537",
+      "docs/validation/2026-12-07-qnn-phase0-3c-step-d-formal-d2/report.md": "8ae7c1b7153cf88ad06585a405044e40d498d95ed609fe171f48afbd1c10c492",
+      "tests/qnn_phase0/stateful_qref.py": "baf29780192a4cb5aed63418006720654ed4f3a7eb1f344bd5d889f57b0a37f7"
+    }
+  },
+  "version": 1
+}

@@ -70,7 +70,7 @@ def test_manifest_namespaces_are_disjoint(self):
 
 - [ ] **Step 2: Run the focused test and confirm failure**
 
-Run: `python3 -m unittest tests.unit.test_evidence -v`
+Run: `wsl -d ubuntu-20.04 --cd /home/maxin/Code/QNN/QCS8550_W8A16_Decoder_Block -- env PYTHONPATH=tools:tests python3 -m unittest unit.test_evidence -v`
 
 Expected: FAIL because `manifest_group` does not exist and `source/` is rejected.
 
@@ -114,7 +114,7 @@ Update `contracts/acceptance.md` so only bare entries are pushed to the device, 
 
 - [ ] **Step 5: Run tests and commit**
 
-Run: `python3 -m unittest tests.unit.test_evidence tests.unit.test_summarize -v`
+Run: `wsl -d ubuntu-20.04 --cd /home/maxin/Code/QNN/QCS8550_W8A16_Decoder_Block -- env PYTHONPATH=tools:tests python3 -m unittest unit.test_evidence unit.test_summarize -v`
 
 Expected: PASS.
 
@@ -152,7 +152,7 @@ def test_inherited_tensor_requires_one_resolved_root(self):
 
 - [ ] **Step 2: Run the importer tests and confirm failure**
 
-Run: `python3 -m unittest tests.test_import_qnn_numeric_contract -v`
+Run: `wsl -d ubuntu-20.04 --cd /home/maxin/Code/QNN/QCS8550_W8A16_Decoder_Block -- env PYTHONPATH=tools:tests python3 -m unittest test_import_qnn_numeric_contract -v`
 
 Expected: FAIL because the module does not exist.
 
@@ -162,7 +162,7 @@ Set `SOURCE_COMMIT` to the frozen 40-character SHA. The allowlist must include t
 
 Write JSON to a sibling temporary file opened with exclusive creation, flush and close it, then use `Path.replace()` to publish the completed contract. On any exception remove the temporary file and leave an existing destination unchanged.
 
-The generated JSON must contain the following exact identity and status fields in sorted, indented output. `source.files` additionally contains every allowlisted path mapped to its calculated SHA-256.
+The generated JSON must contain the following exact identity and status fields in sorted, indented output. `source.files` additionally contains every allowlisted path mapped to its calculated SHA-256. `activation_encodings` contains every row of all four activation TSVs: C512/C4096 stateful each contain 58 tensors, and C512/C4096 L0 each contain 50 tensors. Every row records `dtype: UFIXED_POINT_16`, numeric `scale`, integer `offset`, `class`, and `root`; inherited entries retain their own row and resolve to one root.
 
 ```json
 {
@@ -176,17 +176,41 @@ The generated JSON must contain the following exact identity and status fields i
     "long_l0_control": {"encoding_source": "c4096_l0", "status": "CONTROL_ONLY"},
     "prefill": {"status": "ENCODING_UNRESOLVED"}
   },
+  "activation_encodings": {
+    "short_stateful": {
+      "tensor_count": 58,
+      "tensors": {
+        "hidden_in": {"dtype": "UFIXED_POINT_16", "class": "own", "root": "hidden_in", "scale": 0.0003062864998355508, "offset": -28956},
+        "av_t": {"dtype": "UFIXED_POINT_16", "class": "inherited", "root": "av", "scale": 0.00011428508150856942, "offset": -33341}
+      }
+    }
+  },
   "converted_kv": {
     "c512": {"k": {"dtype": "UFIXED_POINT_8", "scale": 0.10740100592374802, "offset": -116}, "v": {"dtype": "UFIXED_POINT_8", "scale": 0.034799523651599884, "offset": -122}},
     "c4096": {"k": {"dtype": "UFIXED_POINT_8", "scale": 0.12299872934818268, "offset": -119}, "v": {"dtype": "UFIXED_POINT_8", "scale": 0.043617505580186844, "offset": -134}}
   },
+  "boundaries": {
+    "short_stateful": {
+      "q": [{"name": "q_matmul_split", "operation": "MatMul", "encoding_ref": "short_stateful.q_matmul_split"}, {"name": "q", "operation": "BiasAdd", "bias": "q_bias", "encoding_ref": "short_stateful.q"}],
+      "k": [{"name": "k_matmul_split", "operation": "MatMul", "encoding_ref": "short_stateful.k_matmul_split"}, {"name": "k", "operation": "BiasAdd", "bias": "k_bias", "encoding_ref": "short_stateful.k"}],
+      "v": [{"name": "v_matmul_split", "operation": "MatMul", "encoding_ref": "short_stateful.v_matmul_split"}, {"name": "v", "operation": "BiasAdd", "bias": "v_bias", "encoding_ref": "short_stateful.v"}]
+    }
+  },
   "rounding": {"activation": "ROUNDING_UNRESOLVED", "weight": "DOCUMENTED_CANDIDATE"},
-  "evidence": {"qnn_raw": "EVIDENCE_MISSING"},
+  "missing_evidence": [
+    {"id": "weights.q.codes", "kind": "QNN_RAW_EVIDENCE", "status": "EVIDENCE_MISSING", "required_for": "weight_rounding_qualification", "reason": "raw QNN weight bytes are not committed"},
+    {"id": "constants.rms1_gamma.encoding", "kind": "QNN_RAW_EVIDENCE", "status": "EVIDENCE_MISSING", "required_for": "constant_encoding_qualification", "reason": "full scale and offset are unavailable"},
+    {"id": "boundaries.short_stateful.q_matmul_split", "kind": "QNN_RAW_EVIDENCE", "status": "EVIDENCE_MISSING", "required_for": "first_divergence", "reason": "raw boundary tensor is unavailable"}
+  ],
   "legacy_performance": {"profile": "legacy_burst_no_polling", "short_ms": 679.945, "short_status": "NUMERIC_REJECTED", "long_ms": 923.138}
 }
 ```
 
+The `short_stateful` excerpt above is not a reduced contract: the generated file must contain all four scenario maps and all rows, with `tensor_count` checked against the map length. Boundaries must be emitted for every resolved scenario and each `encoding_ref` must resolve to an entry in that scenario's activation map.
+
 Constants must enumerate q/k/v bias, both RMS gamma, both RMS bias reshape, `rope_sign`, `attention_scale`, `o_in_zero`, `gqa_repeat`, and seven projection weights. Record separate `dtype_status`, `encoding_status`, and `code_status`; do not synthesize missing offset or per-row scales.
+
+Generate `missing_evidence` deterministically from the full inventory, not from the three illustrative rows above. It must include `codes` and `per_row_scales` for all seven weights; `encoding` and `codes` for every quantized constant whose complete values are unavailable; raw final/boundary tensors for short and long; activation and weight rounding evidence; and T512 encodings/tensors. Each row has `id`, `kind`, `status`, `required_for`, and `reason`.
 
 - [ ] **Step 4: Generate and check in the normalized contract**
 
@@ -203,11 +227,11 @@ Run the same command to a temporary file and compare it byte-for-byte with the c
 
 - [ ] **Step 5: Keep routine tests independent of the sibling repository**
 
-Add a unit test that loads `contracts/qnn_aligned_numeric.json`, verifies the frozen commit, scenario statuses, constant names, 679.945/923.138 values and `NUMERIC_REJECTED`, without invoking Git on the sibling repository. `tests/run_all.sh` continues to use standard unittest discovery; add no sibling path environment variable.
+Add a unit test that loads `contracts/qnn_aligned_numeric.json`, verifies the frozen commit, exact activation tensor counts 58/58/50/50, representative own/inherited rows, q/k/v MatMul-plus-BiasAdd boundaries, the complete constant-name set, nonempty required `missing_evidence` IDs, 679.945/923.138 values and `NUMERIC_REJECTED`, without invoking Git on the sibling repository. `tests/run_all.sh` continues to use standard unittest discovery; add no sibling path environment variable.
 
 - [ ] **Step 6: Run tests and commit**
 
-Run: `python3 -m unittest tests.test_import_qnn_numeric_contract -v`
+Run: `wsl -d ubuntu-20.04 --cd /home/maxin/Code/QNN/QCS8550_W8A16_Decoder_Block -- env PYTHONPATH=tools:tests python3 -m unittest test_import_qnn_numeric_contract -v`
 
 Expected: PASS.
 
@@ -230,27 +254,44 @@ git commit -m "feat: import frozen QNN numeric contract"
 
 - [ ] **Step 1: Write failing archive verification tests**
 
-Create small tar.gz fixtures containing `metadata.json`, `files.sha256`, and payload files. Require manifest registration under `qnn-evidence/<archive.name>`. Reject symlinks, directories as declared payloads, absolute/parent traversal paths, duplicate hash entries, missing payloads, payload hash mismatch, archive hash mismatch, wrong manifest prefix, and missing metadata fields.
+Create small tar.gz fixtures containing `metadata.json`, `files.sha256`, and payload files. Require manifest registration under `qnn-evidence/<archive.name>`. Reject symlinks, directories as declared payloads, absolute/parent traversal paths, duplicate hash entries, missing payloads, payload hash mismatch, archive hash mismatch, wrong manifest prefix, missing input hashes, duplicate `(scenario, name)` tensors, non-positive shape dimensions, unsupported dtype, absent encoding fields, and tensor files not listed in `files.sha256`.
 
 ```json
 {
   "version": 1,
   "source_commit": "52aae82b78f806693c5601d2700bf591087a5c32",
   "graph_id": "decoder_layer_12",
+  "graph_version": "qnn-context-binary-v1",
+  "graph_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "device": {"product": "kalama", "fingerprint": "qti/kalama/kalama:13/TKQ1.231222.001/328:userdebug/test-keys"},
-  "contents": ["weights", "constants", "boundaries"]
+  "inputs": {
+    "model.safetensors": "fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe",
+    "hidden_short.f32": "500863dcc054381cf6a59ba56b7adc6210fb38b223b79ccdea5d6488f763724c"
+  },
+  "tensors": [
+    {
+      "scenario": "short_stateful",
+      "name": "q_matmul_split",
+      "file": "tensors/short_stateful/q_matmul_split.u16",
+      "shape": [1, 896],
+      "dtype": "UFIXED_POINT_16",
+      "encoding": {"scale": 0.0001, "offset": -32768}
+    }
+  ]
 }
 ```
 
+The all-`a` graph hash is a synthetic valid hash used only by the unit-test fixture. Real archives must record the calculated hash of their graph/context artifact and the verifier must compare it with the matching payload entry in `files.sha256`.
+
 - [ ] **Step 2: Run the focused test and confirm failure**
 
-Run: `python3 -m unittest tests.unit.test_qnn_evidence -v`
+Run: `wsl -d ubuntu-20.04 --cd /home/maxin/Code/QNN/QCS8550_W8A16_Decoder_Block -- env PYTHONPATH=tools:tests python3 -m unittest unit.test_qnn_evidence -v`
 
 Expected: FAIL because `tools/qnn_evidence.py` does not exist.
 
 - [ ] **Step 3: Implement safe extraction and hash-only verification**
 
-Reuse `parse_hashes`, `manifest_group`, and `digest`; do not import `summarize` and do not require an acceptance PASS. `verify()` returns parsed metadata only after archive identity, safe members, `files.sha256`, and every payload hash pass.
+Reuse `parse_hashes`, `manifest_group`, and `digest`; do not import `summarize` and do not require an acceptance PASS. `verify()` returns parsed metadata only after archive identity, safe members, `files.sha256`, every payload hash, lowercase 64-hex input hashes, and every tensor record pass. Require `scenario`, `name`, `file`, positive integer `shape`, supported `dtype`, and dtype-appropriate encoding: affine integer tensors require finite positive `scale` plus integer `offset`; per-row weights require a scale-file reference; INDEX tensors explicitly use `encoding: null`.
 
 - [ ] **Step 4: Document the separation from device PASS evidence**
 
@@ -258,7 +299,7 @@ In `contracts/acceptance.md`, state that `tools/qnn_evidence.py` proves archive 
 
 - [ ] **Step 5: Run tests and commit**
 
-Run: `python3 -m unittest tests.unit.test_qnn_evidence tests.unit.test_evidence -v`
+Run: `wsl -d ubuntu-20.04 --cd /home/maxin/Code/QNN/QCS8550_W8A16_Decoder_Block -- env PYTHONPATH=tools:tests python3 -m unittest unit.test_qnn_evidence unit.test_evidence -v`
 
 Expected: PASS.
 
@@ -278,7 +319,8 @@ git commit -m "feat: verify QNN raw evidence archives"
 
 **Interfaces:**
 - `build-identity.txt` adds `route dynamic_a16_v1` and `performance_profile regression_default`.
-- Produces: `read_build_identity(raw: Path) -> Dict[str, str]`
+- Produces: `read_build_identity(raw: Path) -> Tuple[Dict[str, str], bool]`, where the bool marks a legacy identity with inferred route
+- Preserves: `check_build(raw: Path, identity: Dict[str, str]) -> str` returning only the 40-character source commit for the existing `build` verdict row
 - Produces: `select_acceptance(route: str) -> Path`
 
 - [ ] **Step 1: Add failing build identity tests**
@@ -287,11 +329,11 @@ Require the default build script to emit exact route/profile lines. Keep `-DDECO
 
 - [ ] **Step 2: Add failing summarize dispatch tests**
 
-Update the fake bundle identity to include route/profile. Test: missing route fails `build`; unknown route fails `build`; dynamic route with any `-DDECODER_BLOCK_` flag still fails; fixed route selects `contracts/qnn_aligned_acceptance.json` and reports `contract.not_ready` rather than passing; route/flag mismatch fails.
+Update the new fake bundle identity to include route/profile, and add a separate legacy fixture without either field. Test: legacy identity with no `-DDECODER_BLOCK_` flag is inferred as `dynamic_a16_v1`/`regression_default` and its `build` verdict row is byte-identical to the pre-change row; missing route with a variant flag fails; unknown explicit route fails; dynamic route with any `-DDECODER_BLOCK_` flag fails; fixed route selects `contracts/qnn_aligned_acceptance.json` and reports `contract.not_ready` rather than passing; route/flag mismatch fails.
 
 - [ ] **Step 3: Run focused tests and confirm failure**
 
-Run: `python3 -m unittest tests.test_build_contract tests.unit.test_summarize -v`
+Run: `wsl -d ubuntu-20.04 --cd /home/maxin/Code/QNN/QCS8550_W8A16_Decoder_Block -- env PYTHONPATH=tools:tests python3 -m unittest test_build_contract unit.test_summarize -v`
 
 Expected: FAIL because route fields and dispatch do not exist.
 
@@ -304,7 +346,9 @@ route dynamic_a16_v1
 performance_profile regression_default
 ```
 
-Refactor `check_build()` to return the parsed identity dictionary after source and executable checks. Do not weaken existing default-build flag rejection.
+Add `read_build_identity()` before contract selection. If both route and performance profile are absent and neither flag field contains `-DDECODER_BLOCK_`, infer `dynamic_a16_v1` and `regression_default`; this is the only legacy inference. If either identity field is present alone, or legacy flags contain a route variant, fail closed.
+
+Keep `check_build()` responsible for source, flag and executable validation, and keep its return value exactly the 40-character source commit. Pass the separately parsed identity into it instead of returning the identity dictionary. This preserves the existing `build` row's `observed` column and allows archived `verdict.tsv` files to remain byte-identical.
 
 - [ ] **Step 5: Add the fixed-route not-ready contract and dispatch**
 
@@ -323,7 +367,7 @@ When this route is encountered in a synthetic test bundle, `summarize.py` must s
 
 - [ ] **Step 6: Run tests and commit**
 
-Run: `python3 -m unittest tests.test_build_contract tests.unit.test_summarize tests.unit.test_evidence -v`
+Run: `wsl -d ubuntu-20.04 --cd /home/maxin/Code/QNN/QCS8550_W8A16_Decoder_Block -- env PYTHONPATH=tools:tests python3 -m unittest test_build_contract unit.test_summarize unit.test_evidence -v`
 
 Expected: PASS.
 
@@ -342,12 +386,12 @@ git commit -m "feat: bind result bundles to implementation routes"
 - Modify: `docs/qnn-target-collection.md`
 
 **Interfaces:**
-- Produces: `judge_qnn_targets(route: str, performance_profile: str, scene_p50: Dict[str, float], contract: dict) -> List[tuple]`
+- Produces: `judge_qnn_targets(route: str, performance_profile: str, scene_p50: Dict[str, float], contract: dict, registered_qnn_evidence: Dict[str, str]) -> List[tuple]`
 - Status order: route mismatch -> `TARGET_NOT_APPLICABLE`; incomplete qualification/profile/baseline/gap -> `TARGET_PENDING`; otherwise `TARGET_MET` or `TARGET_MISSED`.
 
 - [ ] **Step 1: Add failing target-order tests**
 
-Cover dynamic route returning `TARGET_NOT_APPLICABLE` for every scene, fixed route with null gap returning `TARGET_PENDING`, fixed route with unqualified scene returning `TARGET_PENDING`, profile mismatch returning `TARGET_PENDING`, and qualified values using `limit = baseline_ms * (1 + allowed_gap)`.
+Cover dynamic route returning `TARGET_NOT_APPLICABLE` for every scene, fixed route with null gap returning `TARGET_PENDING`, fixed route with unqualified scene returning `TARGET_PENDING`, profile mismatch returning `TARGET_PENDING`, missing/unregistered evidence returning `TARGET_PENDING`, and fully qualified registered values using `limit = baseline_ms * (1 + allowed_gap)`.
 
 ```python
 self.assertEqual(status("dynamic_a16_v1", "regression_default"), "TARGET_NOT_APPLICABLE")
@@ -358,13 +402,52 @@ self.assertEqual(status("qnn_aligned_fixed_a16_v1", "balanced", gap=0.05,
 
 - [ ] **Step 2: Run the focused tests and confirm failure**
 
-Run: `python3 -m unittest tests.unit.test_summarize -v`
+Run: `wsl -d ubuntu-20.04 --cd /home/maxin/Code/QNN/QCS8550_W8A16_Decoder_Block -- env PYTHONPATH=tools:tests python3 -m unittest unit.test_summarize -v`
 
 Expected: FAIL because the current contract has a global 0.10 gap and no route/profile fields.
 
 - [ ] **Step 3: Replace `qnn_target.json` with the v2 shape**
 
-Use `subject_route: qnn_aligned_fixed_a16_v1`. Add `profiles.balanced.allowed_gap` and `profiles.latency.allowed_gap`, both `null`. Keep the two historical measurements under `legacy_candidates.legacy_burst_no_polling`, with short status `NUMERIC_REJECTED`, long status `QUALIFICATION_PENDING`, prefill baseline null, and the committed formal report path/SHA-256. Do not retain a global `allowed_gap`.
+Replace the contract with this complete v2 shape. Formal targets live at `profiles.<profile>.scenes.<scene>`; historical measurements never populate those baseline fields automatically.
+
+```json
+{
+  "version": 2,
+  "policy": "informational_until_qualified",
+  "subject_route": "qnn_aligned_fixed_a16_v1",
+  "profiles": {
+    "balanced": {
+      "allowed_gap": null,
+      "scenes": {
+        "short": {"baseline_ms": null, "qualified": false, "qualification": {"identity": "PENDING", "numeric": "PENDING", "collection": "PENDING"}, "evidence": null},
+        "long": {"baseline_ms": null, "qualified": false, "qualification": {"identity": "PENDING", "numeric": "PENDING", "collection": "PENDING"}, "evidence": null},
+        "prefill": {"baseline_ms": null, "qualified": false, "qualification": {"identity": "PENDING", "numeric": "PENDING", "collection": "PENDING"}, "evidence": null}
+      }
+    },
+    "latency": {
+      "allowed_gap": null,
+      "scenes": {
+        "short": {"baseline_ms": null, "qualified": false, "qualification": {"identity": "PENDING", "numeric": "PENDING", "collection": "PENDING"}, "evidence": null},
+        "long": {"baseline_ms": null, "qualified": false, "qualification": {"identity": "PENDING", "numeric": "PENDING", "collection": "PENDING"}, "evidence": null},
+        "prefill": {"baseline_ms": null, "qualified": false, "qualification": {"identity": "PENDING", "numeric": "PENDING", "collection": "PENDING"}, "evidence": null}
+      }
+    }
+  },
+  "legacy_candidates": {
+    "legacy_burst_no_polling": {
+      "profile_qualified": false,
+      "source_report": {"path": "docs/validation/2026-12-07-qnn-phase0-3c-step-d-formal-d2/report.md", "sha256": "8ae7c1b7153cf88ad06585a405044e40d498d95ed609fe171f48afbd1c10c492"},
+      "scenes": {
+        "short": {"baseline_ms": 679.945, "status": "NUMERIC_REJECTED"},
+        "long": {"baseline_ms": 923.138, "status": "QUALIFICATION_PENDING"},
+        "prefill": {"baseline_ms": null, "status": "NOT_MEASURED"}
+      }
+    }
+  }
+}
+```
+
+Do not retain a global `allowed_gap`. A formal scene can be used only when `baseline_ms` is finite and positive, `qualified` is true, all three qualification fields are `PASS`, `evidence` names a registered `qnn-evidence/` archive, and the selected profile's `allowed_gap` is non-null.
 
 - [ ] **Step 4: Implement ordered target judgement**
 
@@ -376,7 +459,7 @@ Update `contracts/acceptance.md` and `docs/qnn-target-collection.md` to describe
 
 - [ ] **Step 6: Run tests and commit**
 
-Run: `python3 -m unittest tests.unit.test_summarize -v`
+Run: `wsl -d ubuntu-20.04 --cd /home/maxin/Code/QNN/QCS8550_W8A16_Decoder_Block -- env PYTHONPATH=tools:tests python3 -m unittest unit.test_summarize -v`
 
 Expected: PASS.
 
@@ -410,20 +493,32 @@ Temporarily pass a nonexistent source path only to the importer CLI and confirm 
 
 Run:
 
-```bash
-python3 tools/import_qnn_numeric_contract.py --source-repo /nonexistent --commit 52aae82b78f806693c5601d2700bf591087a5c32 --output build/should-not-exist.json
-python3 -m unittest discover -s tests -p 'test_*.py' -v
+```powershell
+wsl -d ubuntu-20.04 --cd /home/maxin/Code/QNN/QCS8550_W8A16_Decoder_Block -- env PYTHONPATH=tools:tests python3 tools/import_qnn_numeric_contract.py --source-repo /nonexistent --commit 52aae82b78f806693c5601d2700bf591087a5c32 --output build/should-not-exist.json
+wsl -d ubuntu-20.04 --cd /home/maxin/Code/QNN/QCS8550_W8A16_Decoder_Block -- env PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
 Expected: the importer command exits nonzero and creates no output; unittest passes.
 
-- [ ] **Step 3: Run the full repository suite**
+- [ ] **Step 3: Reverify the current formal evidence archive**
 
-Run: `bash tests/run_all.sh`
+Require `build/reference/reference.sha256` to exist and match the current manifest/reference source. If it is absent, regenerate it first with `tools/run_reference.py build/device-inputs build/reference`; `build/device-inputs` must contain the five manifest-bound device inputs.
+
+Run:
+
+```powershell
+wsl -d ubuntu-20.04 --cd /home/maxin/Code/QNN/QCS8550_W8A16_Decoder_Block -- env PYTHONPATH=tools:tests python3 tools/evidence.py verify /home/maxin/Code/QNN/QCS8550_evidence/ee5770b-formal.tar.gz build/reference
+```
+
+Expected: `device evidence: PASS`; the regenerated `errors.tsv`, `timing.tsv`, and `verdict.tsv` are byte-identical to the archive.
+
+- [ ] **Step 4: Run the full repository suite**
+
+Run: `wsl -d ubuntu-20.04 --cd /home/maxin/Code/QNN/QCS8550_W8A16_Decoder_Block -- env PYTHONPATH=tools:tests bash tests/run_all.sh`
 
 Expected: all Python, call-guard, and attention tests pass.
 
-- [ ] **Step 4: Verify changed-file scope and commit any verification-only fix**
+- [ ] **Step 5: Verify changed-file scope and commit any verification-only fix**
 
 Run: `git status --short` and confirm unrelated pre-existing worktree changes remain outside all Stage 0 commits. If Tasks 1-5 already left no Stage 0 changes, do not create an empty commit.
 

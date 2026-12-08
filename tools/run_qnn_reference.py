@@ -118,7 +118,39 @@ def prefix_plan(prefix_row0):
             ("long_prefix", "long_stateful", "stateful", 1, PREFIX_ROWS - 1)]
 
 
-def run(inputs, candidates, output, policy, scene, prefix_row0="l0"):
+def evidence_model(evidence, directory):
+    """Weights and constants from the archive, in the form the candidate path produces."""
+    weights = {}
+    for name in ("q", "k", "v", "o", "gate", "up", "down"):
+        image, (rows, width) = evidence.weight_image(name)
+        (directory / (name + ".w8pc")).write_bytes(image)
+        weights[name + "_weight"] = (name + ".w8pc", rows, width)
+    constants = {name: evidence.values("constants", name) for name in
+                 ("rms1_gamma", "rms2_gamma", "q_bias", "k_bias", "v_bias", "rope_sign", "attention_scale",
+                  "o_in_zero", "rms1_bias_reshape", "rms2_bias_reshape")}
+    return weights, constants
+
+
+def evidence_rope(evidence, scene, table):
+    """Replace the table rows of the scene with the cos/sin inputs the device was fed."""
+    first, rows = (0, 512) if scene == "short" else (PREFIX_ROWS, 128)
+    half = DIMENSIONS["head_dim"] // 2
+    values = array.array("f", table)
+    tensors = {name: evidence.entry(scene, name)["encoding"] for name in ("cos", "sin")}
+    codes = {name: evidence.codes(scene, name) for name in tensors}
+    for row in range(rows):
+        for column, name in enumerate(("cos", "sin")):
+            start = row * 2 * half
+            low, high = codes[name][start:start + half], codes[name][start + half:start + 2 * half]
+            if low != high:
+                raise ValueError("{} halves differ at row {}".format(name, row))
+            e = tensors[name]
+            offset = (first + row) * 2 * half + column * half
+            values[offset:offset + half] = array.array("f", [e["scale"] * (c + e["offset"]) for c in low])
+    return values.tobytes()
+
+
+def run(inputs, candidates, output, policy, scene, prefix_row0="l0", evidence=None, qnn_prefix=False):
     if policy not in POLICIES:
         raise ValueError("unknown rounding policy")
     output = output.resolve()
@@ -132,10 +164,20 @@ def run(inputs, candidates, output, policy, scene, prefix_row0="l0"):
     output.mkdir()
     work = output / "work"
     work.mkdir()
-    weights = split_weights((candidates / "weights_candidate.bin").read_bytes(), work)
-    constants = candidate_constants(candidates)
+    if qnn_prefix and (evidence is None or scene != "long"):
+        raise ValueError("the QNN prefix needs the evidence archive and the long scene")
+    if evidence is None:
+        weights = split_weights((candidates / "weights_candidate.bin").read_bytes(), work)
+        constants = candidate_constants(candidates)
+    else:
+        weights, constants = evidence_model(evidence, work)
     constants_image = (inputs / "constants.bin").read_bytes()
-    (work / "rope.f32").write_bytes(constants_image[-ROPE_BYTES:])
+    rope = constants_image[-ROPE_BYTES:]
+    epsilon = 1e-6
+    if evidence is not None:
+        rope = evidence_rope(evidence, scene, rope)
+        epsilon = evidence.epsilon()
+    (work / "rope.f32").write_bytes(rope)
     binary = work / "qnn_fixed_ref"
     compile_reference(binary)
 
@@ -144,7 +186,8 @@ def run(inputs, candidates, output, policy, scene, prefix_row0="l0"):
 
     def spec(scenario, graph):
         return write_spec(work, scenario, DIMENSIONS, contract["graphs"][graph],
-                          contract["activation_encodings"][scenario]["tensors"], kv8, weights, constants)
+                          contract["activation_encodings"][scenario]["tensors"], kv8, weights, constants,
+                          epsilon)
 
     def call(scenario, graph, first, steps, out, kv=None, prefix=False):
         command = [str(binary), "--policy", policy, "--spec", str(spec(scenario, graph)),
@@ -156,11 +199,15 @@ def run(inputs, candidates, output, policy, scene, prefix_row0="l0"):
         return out
 
     identity = [("scene", scene), ("policy", policy), ("block_status", "NOT_READY")]
-    identity += [("assumption", name) for name in ASSUMPTIONS]
+    replaced = ("derived_candidate_constants", "documented_candidate_weights") if evidence else ()
+    identity += [("assumption", name) for name in ASSUMPTIONS if name not in replaced]
+    identity += [("model_source", "qnn_evidence " + evidence.sha256 if evidence else "candidates")]
     identity += [("contract_sha256", digest(CONTRACT))]
     identity += [("source_sha256 " + name, digest(ROOT / name)) for name in SOURCES + (
         "tools/run_qnn_reference.py", "tools/qnn_candidates.py")]
-    identity += [("candidate_sha256 " + p.name, digest(p)) for p in sorted(candidates.iterdir()) if p.is_file()]
+    if evidence is None:
+        identity += [("candidate_sha256 " + p.name, digest(p))
+                     for p in sorted(candidates.iterdir()) if p.is_file()]
     identity += [("input_sha256 " + name, manifest[name]) for name in INPUTS]
 
     traces = []
@@ -172,14 +219,21 @@ def run(inputs, candidates, output, policy, scene, prefix_row0="l0"):
     else:
         # The prefix rows are produced by this reference, not captured from QNN.
         prefix = None
-        for name, scenario, graph, first, steps in prefix_plan(prefix_row0):
-            prefix = call(scenario, graph, first, steps, output / name, kv=prefix, prefix=True)
-            traces.append((name, prefix / "trace.tsv"))
+        if qnn_prefix:
+            prefix = output / "long_prefix"
+            prefix.mkdir()
+            for side in ("k", "v"):
+                (prefix / (side + ".u16")).write_bytes(evidence.prefix_rows(side, PREFIX_ROWS).tobytes())
+        else:
+            for name, scenario, graph, first, steps in prefix_plan(prefix_row0):
+                prefix = call(scenario, graph, first, steps, output / name, kv=prefix, prefix=True)
+                traces.append((name, prefix / "trace.tsv"))
         main = call("long_stateful", "stateful", PREFIX_ROWS, 128, output / "long_stateful", kv=prefix)
         traces.append(("long_stateful", main / "trace.tsv"))
-        identity.append(("prefix_row0_graph", prefix_row0))
+        if not qnn_prefix:
+            identity.append(("prefix_row0_graph", prefix_row0))
         parts = [main]
-        identity.append(("prefix_origin", "generated_by_this_reference"))
+        identity.append(("prefix_origin", "qnn_evidence" if qnn_prefix else "generated_by_this_reference"))
         identity.append(("prefix_rows", str(PREFIX_ROWS)))
         tensors = contract["activation_encodings"]["long_stateful"]["tensors"]
         for side in ("k", "v"):
@@ -205,11 +259,20 @@ def main():
     parser.add_argument("--scene", required=True, choices=("short", "long", "prefill"))
     parser.add_argument("--prefix-row0", default="l0", choices=("l0", "stateful"),
                         help="long only; stateful is a diagnostic that reproduces the clipped row 0")
+    parser.add_argument("--evidence", type=Path, help="take weights and constants from this registered archive")
+    parser.add_argument("--qnn-prefix", action="store_true", help="long only: use the archived initial KV")
     args = parser.parse_args()
     if args.scene == "prefill":
         parser.exit(UNRESOLVED_EXIT, "ENCODING_UNRESOLVED: no T512 encoding table is committed\n")
     try:
-        run(args.inputs, args.candidates, args.output, args.policy, args.scene, args.prefix_row0)
+        if args.evidence:
+            import qnn_evidence_data
+            with qnn_evidence_data.opened(args.evidence) as evidence:
+                run(args.inputs, args.candidates, args.output, args.policy, args.scene, args.prefix_row0,
+                    evidence, args.qnn_prefix)
+        else:
+            run(args.inputs, args.candidates, args.output, args.policy, args.scene, args.prefix_row0,
+                None, args.qnn_prefix)
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         parser.exit(1, "{}\n".format(error))
 

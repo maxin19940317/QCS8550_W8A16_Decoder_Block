@@ -38,7 +38,7 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(runner.prefix_plan("l0"),
                          [("long_row0", "long_l0_control", "l0", 0, 1),
                           ("long_prefix", "long_stateful", "stateful", 1, 3967)])
-        self.assertEqual(runner.run.__defaults__, ("l0",))
+        self.assertEqual(runner.run.__defaults__, ("l0", None, False))
         with self.assertRaises(ValueError):
             runner.prefix_plan("other")
 

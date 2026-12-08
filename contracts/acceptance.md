@@ -43,6 +43,10 @@
 `tools/evidence.py` 只处理 `evidence/`，不接受 `source/` 与 `qnn-evidence/`。归档文件
 保存在仓库外。
 
+`tools/qnn_evidence.py verify 归档文件` 只证明 `qnn-evidence/` 归档的身份和内部完整性
+（登记哈希、成员安全、逐文件哈希、图和张量元数据），不判定任何数值。数值资格由后续
+使用方显式裁定。
+
 - `tools/evidence.py pack 结果包 判定目录 归档文件`：只接受总结论 `PASS` 的结果，
   生成可复现的归档并打印清单行，该行由人工加入清单；
 - `tools/evidence.py verify 归档文件 参考目录`：要求归档哈希与清单一致，重新判定

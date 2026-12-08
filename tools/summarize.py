@@ -11,7 +11,7 @@ from pathlib import Path
 from statistics import mean, median
 
 from run_device import digest
-from verify_bundle import manifest_inputs, parse_hashes, verify
+from verify_bundle import manifest_group, manifest_inputs, parse_hashes, verify
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = ROOT / "contracts" / "acceptance.json"
@@ -153,6 +153,50 @@ def check_environment(raw, contract):
     return "recorded, not judged"
 
 
+def judge_qnn_targets(route, performance_profile, scene_p50, contract, registered_qnn_evidence):
+    """Return one informational row per scene: route first, then qualification, then the number."""
+    rows = []
+    for scene in SCENES:
+        item, p50 = f"target.{scene}", scene_p50.get(scene)
+        observed = "p50_ms=none" if p50 is None else f"p50_ms={p50:.3f}"
+        if route != contract["subject_route"]:
+            rows.append((item, "TARGET_NOT_APPLICABLE", f"{observed} route={route or 'unknown'}",
+                         f"route={contract['subject_route']}"))
+            continue
+        profile = contract["profiles"].get(performance_profile) or {}
+        target = profile.get("scenes", {}).get(scene) or {}
+        gap, baseline = profile.get("allowed_gap"), target.get("baseline_ms")
+        evidence = target.get("evidence") or ""
+        ready = (p50 is not None and
+                 isinstance(gap, (int, float)) and math.isfinite(gap) and gap >= 0 and
+                 isinstance(baseline, (int, float)) and math.isfinite(baseline) and baseline > 0 and
+                 target.get("qualified") is True and
+                 all(target.get("qualification", {}).get(name) == "PASS"
+                     for name in ("identity", "numeric", "collection")) and
+                 evidence.startswith("qnn-evidence/") and
+                 evidence[len("qnn-evidence/"):] in registered_qnn_evidence)
+        if not ready:
+            rows.append((item, "TARGET_PENDING", f"{observed} profile={performance_profile}",
+                         "qualified QNN p50 and frozen gap required"))
+            continue
+        limit = baseline * (1 + gap)
+        rows.append((item, "TARGET_MET" if p50 <= limit else "TARGET_MISSED", observed,
+                     f"p50_ms<={limit:.3f} qnn_p50_ms={baseline:.3f} gap<={gap:.0%}"))
+    return rows
+
+
+def write_targets(output, identity, scene_p50):
+    rows = judge_qnn_targets(identity.get("route"), identity.get("performance_profile"), scene_p50,
+                             json.loads(TARGET_CONTRACT.read_text()),
+                             manifest_group(ROOT / "artifacts" / "manifest.sha256", "qnn-evidence"))
+    with (output / "targets.tsv").open("w", newline="") as outfile:
+        writer = csv.writer(outfile, delimiter="\t", lineterminator="\n")
+        writer.writerow(["item", "status", "observed", "limit", "contract_sha256"])
+        target_digest = digest(TARGET_CONTRACT)
+        writer.writerows((*row, target_digest) for row in rows)
+    return rows
+
+
 def reject_unready(args, identity):
     """A route whose acceptance contract is not frozen is never compared and never passes."""
     path = select_acceptance(identity["route"])
@@ -168,10 +212,7 @@ def reject_unready(args, identity):
         writer = csv.writer(outfile, delimiter="\t", lineterminator="\n")
         writer.writerow(["item", "status", "observed", "limit"])
         writer.writerows(verdict)
-    with (args.output / "targets.tsv").open("w", newline="") as outfile:
-        csv.writer(outfile, delimiter="\t", lineterminator="\n").writerow(
-            ["item", "status", "observed", "limit", "contract_sha256"])
-    for item, status, observed, limit in verdict:
+    for item, status, observed, limit in verdict + write_targets(args.output, identity, {}):
         print("  ".join(x for x in (status, item, observed, limit and f"(limit {limit})") if x))
     return False
 
@@ -293,28 +334,7 @@ def summarize(args):
         for scene, metric, n, *values in summaries:
             writer.writerow([scene, metric, n, *(f"{x:.6f}" for x in values)])
 
-    target_contract = json.loads(TARGET_CONTRACT.read_text())
-    target_rows = []
-    gap = target_contract["allowed_gap"]
-    for scene in SCENES:
-        target = target_contract["scenes"][scene]
-        baseline = target["baseline_ms"]
-        observed = f"p50_ms={scene_p50[scene]:.3f}"
-        if not target["qualified"] or baseline is None:
-            candidate = "none" if baseline is None else f"{baseline:.3f}"
-            target_rows.append((f"target.{scene}", "TARGET_PENDING",
-                                f"{observed} candidate_qnn_p50_ms={candidate} reason={target['reason']}",
-                                "qualified QNN p50 required"))
-        else:
-            limit = baseline * (1 + gap)
-            status = "TARGET_MET" if scene_p50[scene] <= limit else "TARGET_MISSED"
-            target_rows.append((f"target.{scene}", status, observed,
-                                f"p50_ms<={limit:.3f} qnn_p50_ms={baseline:.3f} gap<={gap:.0%}"))
-    with (args.output / "targets.tsv").open("w", newline="") as outfile:
-        writer = csv.writer(outfile, delimiter="\t", lineterminator="\n")
-        writer.writerow(["item", "status", "observed", "limit", "contract_sha256"])
-        target_digest = digest(TARGET_CONTRACT)
-        writer.writerows((*row, target_digest) for row in target_rows)
+    target_rows = write_targets(args.output, identity or {}, scene_p50)
 
     accepted = all(row[1] == "PASS" for row in verdict)
     verdict += [(name, "NOT_MEASURED", "", "") for name in contract["not_measured"]]

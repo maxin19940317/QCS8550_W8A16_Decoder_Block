@@ -134,28 +134,9 @@ class AcceptanceTest(unittest.TestCase):
         self.assertTrue(accepted, verdict)
         self.assertEqual(verdict["acceptance"], "PASS")
         self.assertEqual(verdict["power"], "NOT_MEASURED")
-        self.assertEqual(verdict["target.short"], "TARGET_PENDING")
-        self.assertEqual(verdict["target.long"], "TARGET_PENDING")
-        self.assertEqual(verdict["target.prefill"], "TARGET_PENDING")
-
-    def test_qualified_qnn_targets_report_met_or_missed_without_blocking_acceptance(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            fake_run(root)
-            target_contract = {
-                "allowed_gap": 0.10,
-                "scenes": {
-                    "short": {"baseline_ms": 0.001, "qualified": True, "reason": "test"},
-                    "long": {"baseline_ms": 1.0, "qualified": True, "reason": "test"},
-                    "prefill": {"baseline_ms": None, "qualified": False, "reason": "not_measured"},
-                },
-            }
-            accepted, verdict = judge(root, target_contract=target_contract)
-            self.assertTrue(accepted, verdict)
-            self.assertEqual(verdict["acceptance"], "PASS")
-            self.assertEqual(verdict["target.short"], "TARGET_MISSED")
-            self.assertEqual(verdict["target.long"], "TARGET_MET")
-            self.assertEqual(verdict["target.prefill"], "TARGET_PENDING")
+        self.assertEqual(verdict["target.short"], "TARGET_NOT_APPLICABLE")
+        self.assertEqual(verdict["target.long"], "TARGET_NOT_APPLICABLE")
+        self.assertEqual(verdict["target.prefill"], "TARGET_NOT_APPLICABLE")
 
     def test_target_rows_are_bound_to_the_target_contract(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -274,6 +255,49 @@ class AcceptanceTest(unittest.TestCase):
             run = subprocess.run([sys.executable, str(ROOT / "tools/summarize.py"), str(root / "run"),
                                   str(root / "ref"), str(root / "out")], capture_output=True, text=True)
             self.assertEqual(run.returncode, 1, run.stderr)
+
+
+class QnnTargetTest(unittest.TestCase):
+    FIXED = "qnn_aligned_fixed_a16_v1"
+
+    def status(self, route=FIXED, profile="balanced", gap=0.05, observed=105.0, registered=("q.tar.gz",),
+               **changes):
+        contract = json.loads(summarize.TARGET_CONTRACT.read_text())
+        entry = {"baseline_ms": 100.0, "qualified": True, "evidence": "qnn-evidence/q.tar.gz",
+                 "qualification": {"identity": "PASS", "numeric": "PASS", "collection": "PASS"}}
+        entry.update(changes)
+        contract["profiles"]["balanced"] = {"allowed_gap": gap, "scenes": {s: entry for s in summarize.SCENES}}
+        rows = summarize.judge_qnn_targets(route, profile, {s: observed for s in summarize.SCENES},
+                                           contract, {name: "0" * 64 for name in registered})
+        self.assertEqual([row[0] for row in rows], ["target." + s for s in summarize.SCENES])
+        self.assertEqual(len({row[1] for row in rows}), 1)
+        return rows[0][1]
+
+    def test_route_is_checked_first(self):
+        self.assertEqual(self.status("dynamic_a16_v1", "regression_default"), "TARGET_NOT_APPLICABLE")
+        self.assertEqual(self.status(None, None), "TARGET_NOT_APPLICABLE")
+
+    def test_anything_unfrozen_is_pending(self):
+        for changes in ({"gap": None}, {"profile": "other"}, {"profile": "latency"}, {"qualified": False},
+                        {"baseline_ms": None}, {"baseline_ms": 0}, {"evidence": None},
+                        {"evidence": "evidence/q.tar.gz"}, {"registered": ()},
+                        {"qualification": {"identity": "PASS", "numeric": "PENDING", "collection": "PASS"}}):
+            with self.subTest(changes=changes):
+                self.assertEqual(self.status(**changes), "TARGET_PENDING")
+
+    def test_qualified_values_use_the_profile_gap(self):
+        self.assertEqual(self.status(observed=105.0), "TARGET_MET")
+        self.assertEqual(self.status(observed=105.001), "TARGET_MISSED")
+
+    def test_checked_in_contract_has_no_frozen_target(self):
+        contract = json.loads(summarize.TARGET_CONTRACT.read_text())
+        self.assertNotIn("allowed_gap", contract)
+        for profile in ("balanced", "latency"):
+            self.assertIsNone(contract["profiles"][profile]["allowed_gap"])
+            for entry in contract["profiles"][profile]["scenes"].values():
+                self.assertEqual((entry["baseline_ms"], entry["qualified"]), (None, False))
+        legacy = contract["legacy_candidates"]["legacy_burst_no_polling"]["scenes"]
+        self.assertEqual(legacy["short"], {"baseline_ms": 679.945, "status": "NUMERIC_REJECTED"})
 
 
 if __name__ == "__main__":

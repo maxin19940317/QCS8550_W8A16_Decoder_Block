@@ -21,14 +21,33 @@ def parse_hashes(path: Path) -> Dict[str, str]:
     return result
 
 
-def manifest_inputs(path: Path) -> Dict[str, str]:
-    """Return the input entries of the manifest.
+MANIFEST_PREFIXES = ("evidence", "source", "qnn-evidence")
 
-    A bare name is an input file and evidence/NAME is an archived device result; nothing else is allowed."""
+
+def manifest_entries(path: Path) -> Dict[str, str]:
+    """Return every manifest entry after checking its namespace.
+
+    A bare name is a device input, evidence/NAME an accepted device result, source/NAME a host-only
+    source and qnn-evidence/NAME raw QNN evidence; nothing else is allowed."""
     entries = parse_hashes(path)
-    if any("/" in name and not re.fullmatch(r"evidence/[^/]+", name) for name in entries):
-        raise ValueError("unknown path in manifest: {}".format(path))
-    return {name: value for name, value in entries.items() if "/" not in name}
+    for name in entries:
+        prefix, slash, rest = name.partition("/")
+        if slash and (prefix not in MANIFEST_PREFIXES or not rest or "/" in rest):
+            raise ValueError("unknown path in manifest: {}".format(path))
+    return entries
+
+
+def manifest_inputs(path: Path) -> Dict[str, str]:
+    """Return the entries that are pushed to the device."""
+    return {name: value for name, value in manifest_entries(path).items() if "/" not in name}
+
+
+def manifest_group(path: Path, prefix: str) -> Dict[str, str]:
+    if prefix not in MANIFEST_PREFIXES:
+        raise ValueError("unknown manifest prefix: {}".format(prefix))
+    marker = prefix + "/"
+    return {name[len(marker):]: value for name, value in manifest_entries(path).items()
+            if name.startswith(marker)}
 
 
 def verify(root: Path) -> List[str]:

@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import evidence
 import summarize
-from verify_bundle import manifest_inputs
+from verify_bundle import manifest_group, manifest_inputs
 from unit import test_summarize as fixture
 
 
@@ -91,6 +91,25 @@ class EvidenceTest(unittest.TestCase):
         self.manifest.write_text("0" * 64 + "  other/run.tar.gz\n")
         with self.assertRaises(ValueError):
             manifest_inputs(self.manifest)
+
+    def test_manifest_namespaces_are_disjoint(self):
+        self.manifest.write_text(
+            "0" * 64 + "  weights.bin\n" +
+            "1" * 64 + "  evidence/formal.tar.gz\n" +
+            "2" * 64 + "  source/model.safetensors\n" +
+            "3" * 64 + "  qnn-evidence/boundaries.tar.gz\n")
+        self.assertEqual(manifest_inputs(self.manifest), {"weights.bin": "0" * 64})
+        self.assertEqual(manifest_group(self.manifest, "source"), {"model.safetensors": "2" * 64})
+        self.assertEqual(manifest_group(self.manifest, "qnn-evidence"), {"boundaries.tar.gz": "3" * 64})
+        with self.assertRaises(ValueError):
+            manifest_group(self.manifest, "other")
+        for bad in ("source/a/b", "qnn-evidence/", "sources/a"):
+            self.manifest.write_text("0" * 64 + "  " + bad + "\n")
+            with self.assertRaises(ValueError):
+                manifest_inputs(self.manifest)
+        self.manifest.write_text(("0" * 64 + "  source/a\n") * 2)
+        with self.assertRaises(ValueError):
+            manifest_group(self.manifest, "source")
 
 
 if __name__ == "__main__":

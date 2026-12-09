@@ -122,3 +122,10 @@ int qcs_decoder_block_read_kv(remote_handle64 handle, int length, unsigned char 
     decoder_block_export(s->block, (float *)key, (float *)value);
     return AEE_SUCCESS;
 }
+
+int qcs_decoder_block_write_kv(remote_handle64 handle, int length, const unsigned char *key, int kn,
+                    const unsigned char *value, int vn, int *status) {
+    (void)handle, (void)length, (void)key, (void)kn, (void)value, (void)vn;
+    *status = DECODER_BLOCK_ARGUMENT;
+    return AEE_SUCCESS;
+}

@@ -15,6 +15,8 @@ int fixed_block_write_kv(struct fixed_block *block, unsigned rows, const uint16_
 // `expected` must be the current length and lie inside the RoPE range of the profile. A failed call
 // changes neither the output, the KV nor the length.
 int fixed_block_run(struct fixed_block *block, unsigned expected, const float *hidden, uint16_t *output);
+// Only an already committed prefix can be retained.
+int fixed_block_truncate(struct fixed_block *block, unsigned length);
 unsigned fixed_block_length(const struct fixed_block *block);
 // Copies the first fixed_block_length() rows.
 void fixed_block_read_kv(const struct fixed_block *block, uint16_t *k, uint16_t *v);

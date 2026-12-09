@@ -9,7 +9,7 @@ usage() {
 }
 [[ $# -ge 1 ]] || usage
 # --profile pairs the segment-timing DSP build with the attribution host.
-host_src=benchmark.c; profile=()
+host_src=benchmark.c; profile=(); route=dynamic_a16_v1
 for arg in "${@:2}"; do
     case $arg in
         --profile) host_src=profile.c; profile+=(-DDECODER_BLOCK_PROFILE) ;;
@@ -19,9 +19,12 @@ for arg in "${@:2}"; do
         -DDECODER_BLOCK_MT_COMBO_GU=[24]|-DDECODER_BLOCK_MT_COMBO_DN=[24]) profile+=("$arg") ;;
         -DDECODER_BLOCK_FFN_WORKERS=1|-DDECODER_BLOCK_FFN_WORKERS=4|-DDECODER_BLOCK_FFN_DECODE|-DDECODER_BLOCK_FF_AB|-DDECODER_BLOCK_FF_AUDIT) profile+=("$arg") ;;
         -DDECODER_BLOCK_PF_AB|-DDECODER_BLOCK_PREFILL_BLOCK=1|-DDECODER_BLOCK_PREFILL_BLOCK=8|-DDECODER_BLOCK_PREFILL_BLOCK=32) profile+=("$arg") ;;
+        -DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16) route=qnn_aligned_fixed_a16_v1; profile+=("$arg") ;;
         *) usage ;;
     esac
 done
+# The fixed route is its own program: no other switch applies to it.
+[[ $route == dynamic_a16_v1 || ${#profile[@]} -eq 1 ]] || usage
 out=$(realpath -m "$1")
 [[ "$out" == "$root"/build/* ]] || { echo 'output must be under build/' >&2; exit 2; }
 mkdir -p "$(dirname "$out")"
@@ -40,8 +43,14 @@ includes=("-I$(win "$out")" "-I$(win "$dsp")" "-I$(win "$host")"
           "-I$(win "$sdk/incs")" "-I$(win "$sdk/incs/stddef")"
           "-I$(win "$sdk/rtos/qurt/computev73/include")" "-I$(win "$sdk/rtos/qurt/computev73/include/qurt")")
 "$rpc/qaic/Ubuntu/qaic" -I "$sdk/incs" -o "$out" "$rpc_src/qcs_decoder_block.idl"
-sources=("$dsp/decoder_block.c" "$rpc_src/service.c" "$dsp/linear_hvx.c"
-         "$dsp/quantize_amax.c" "$dsp/quantize_values.c" "$dsp/scale_output.c")
+if [[ $route == dynamic_a16_v1 ]]; then
+    sources=("$dsp/decoder_block.c" "$rpc_src/service.c" "$dsp/linear_hvx.c"
+             "$dsp/quantize_amax.c" "$dsp/quantize_values.c" "$dsp/scale_output.c")
+    headers=("$dsp/"{attention_hvx.h,attention_split.h,ffn_parallel.h,worker_pool.h,decoder_block.h,linear_hvx.h,kernels.h})
+else
+    sources=("$rpc_src/service_fixed.c" "$dsp/fixed/fixed_block.c" "$dsp/fixed/fixed_kernels.c")
+    headers=("$dsp/decoder_block.h" "$dsp/fixed/"{fixed_block.h,fixed_kernels.h})
+fi
 objects=()
 for file in "${sources[@]}"; do
     name=$(basename "$file" .c)
@@ -56,6 +65,9 @@ readelf --dyn-syms --wide "$out/libqcs_decoder_block_skel.so" > "$out/symbols.tx
 awk '$7 != "UND" { defined[$8] = 1 }
      END { exit !(defined["qcs_decoder_block_open"] && defined["qcs_decoder_block_close"] &&
                   defined["qcs_decoder_block_run"] && defined["qcs_decoder_block_skel_handle_invoke"]) }' "$out/symbols.txt"
+# The fixed route has no host program yet; its build stops at the skel.
+host_files=()
+if [[ $route == dynamic_a16_v1 ]]; then
 host_flags=(--target=aarch64-linux-android26 -O2 -std=c11 -Wall -Wextra -Werror -ffp-contract=off "${profile[@]}"
             "-I$(win "$out")" "-I$(win "$host")" "-I$(win "$dsp")"
             "-isystem$(win "$sdk/incs")" "-isystem$(win "$sdk/incs/stddef")")
@@ -63,6 +75,10 @@ host_flags=(--target=aarch64-linux-android26 -O2 -std=c11 -Wall -Wextra -Werror 
 "$ndk" "${host_flags[@]}" -w -c "$(win "$out/qcs_decoder_block_stub.c")" -o "$(win "$out/stub.o")"
 "$ndk" --target=aarch64-linux-android26 "$(win "$out/host.o")" "$(win "$out/stub.o")" \
     "$(win "$rpc/remote/ship/android_aarch64/libcdsprpc.so")" -ldl -lm -o "$(win "$out/decoder_block_host")"
+host_files=("$host/call_guard.h" "$host/$host_src")
+else
+host_flags=("${profile[@]}")
+fi
 "$tool/hexagon-llvm-objdump.exe" -d "$(win "$out/libqcs_decoder_block_skel.so")" > "$out/disassembly.txt"
 # Rejects a skel whose deepest call chain exceeds the stack budget.
 python3 "$root/tools/stack_audit.py" "$out/disassembly.txt" | tee "$out/stack-audit.txt"
@@ -71,11 +87,11 @@ if grep -q '<decoder_block_worker_main>:' "$out/disassembly.txt"; then
     python3 "$root/tools/stack_audit.py" "$out/disassembly.txt" decoder_block_worker_main 4096 | tee -a "$out/stack-audit.txt"
 fi
 {
-    printf 'source_commit %s\nroute dynamic_a16_v1\nperformance_profile regression_default\nsdk %s\ndsp_flags %s\nhost_flags %s\n' \
-        "$(git rev-parse HEAD)" "$sdk" "${flags[*]}" "${host_flags[*]}"
-    sha256sum "${sources[@]}" "$dsp/"{attention_hvx.h,attention_split.h,ffn_parallel.h,worker_pool.h,decoder_block.h,linear_hvx.h,kernels.h} \
-        "$host/call_guard.h" "$host/$host_src" "$rpc_src/qcs_decoder_block.idl" "$root/scripts/build.sh" \
+    printf 'source_commit %s\nroute %s\nperformance_profile regression_default\nsdk %s\ndsp_flags %s\nhost_flags %s\n' \
+        "$(git rev-parse HEAD)" "$route" "$sdk" "${flags[*]}" "${host_flags[*]}"
+    sha256sum "${sources[@]}" "${headers[@]}" "${host_files[@]}" "$rpc_src/qcs_decoder_block.idl" "$root/scripts/build.sh" \
         "$root/tools/stack_audit.py" "$root/tools/run_device.py" "$root/tools/run_profile.py"
     cd "$out"
-    sha256sum decoder_block_host libqcs_decoder_block_skel.so qcs_decoder_block_skel.c qcs_decoder_block_stub.c disassembly.txt symbols.txt
+    [[ $route != dynamic_a16_v1 ]] || sha256sum decoder_block_host
+    sha256sum libqcs_decoder_block_skel.so qcs_decoder_block_skel.c qcs_decoder_block_stub.c disassembly.txt symbols.txt
 } > "$out/build-identity.txt"

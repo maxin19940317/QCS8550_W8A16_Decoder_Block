@@ -110,9 +110,23 @@ FP64，上述两处 FP64 换算和每头每行的注意力打分换算在设备�
 
 **文件：** `src/dsp/`、`src/rpc/`、`scripts/build.sh`、`tests/integration/`。
 
-- [ ] 编码 KV、长度事务；故障注入下输出、KV、长度保持调用前内容。
-- [ ] `write_kv` 与固定路线 `run`；默认构建反汇编比对。
-- [ ] hexagon-sim 上单步结果与宿主 C 内核比对：整数节点一致，整块输出在门内。
+- [x] 编码 KV、长度事务；故障注入下输出、KV、长度保持调用前内容。
+- [x] `write_kv` 与固定路线 `run`；默认构建反汇编比对。
+- [x] hexagon-sim 上单步结果与宿主 C 内核比对：整数节点一致，整块输出在门内。
+
+结果：
+
+- 固定路线服务在 `src/rpc/service_fixed.c`，RPC 新增 `write_kv`（默认构建返回
+  `DECODER_BLOCK_ARGUMENT`）。固定构建只产出 skel，host 在 Task 4；栈审计 1040 字节。
+- 默认构建与改动前（提交 `3124a64`）比对：内核函数中 `decoder_block_create`、`block_project`、
+  `project` 只有 PC 相对地址偏移不同，其余差异在 PLT、初始化段和生成的 skel 分发函数；新增函数
+  只有 `qcs_decoder_block_write_kv`。
+- 服务参数校验（宿主）和块事务（hexagon-sim）由 `tests/integration/test_fixed_service.sh` 覆盖。
+- 真实输入下每场景前 8 步，模拟器与宿主 C 内核逐码值一致（含 FP32 节点），对 QNN 真机过门。
+  复算：在 Task 2 的命令后加 `--sim 8`。
+- 模拟器（未开 `--timing`，不代表真机）8 步合计含加载：short 1052549514、long 2103059976
+  Pcycles。标量实现很慢，formal 采集时长要在真机 smoke 后估计。
+- FastRPC 接口本身（stub、skel 联调）只能在设备上验证。
 
 ### Task 4：采集与判定
 

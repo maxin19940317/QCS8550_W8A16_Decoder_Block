@@ -1,0 +1,73 @@
+// The fixed-route RPC methods reject bad shapes without touching the session. Runs on the host.
+// usage: test_fixed_service WEIGHTS PROFILE_C512
+#include "decoder_block.h"
+#include "qcs_decoder_block.h"
+#include <AEEStdErr.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
+
+static unsigned char *load(const char *path, int *bytes) {
+    FILE *f = fopen(path, "rb");
+    CHECK(f && !fseek(f, 0, SEEK_END));
+    const long size = ftell(f);
+    unsigned char *data = malloc((size_t)size);
+    CHECK(data && !fseek(f, 0, SEEK_SET) && fread(data, 1, (size_t)size, f) == (size_t)size);
+    fclose(f);
+    *bytes = (int)size;
+    return data;
+}
+
+static float hidden[896];
+static uint16_t y[896], y_before[896], k[128], v[128], k_read[256], v_read[256];
+static struct decoder_block_response reply;
+
+#define RUN(expected, rows, y_bytes) \
+    CHECK(qcs_decoder_block_run(h, expected, rows, (const unsigned char *)hidden, sizeof hidden, (unsigned char *)y, \
+                                y_bytes, (unsigned char *)&reply, sizeof reply) == AEE_SUCCESS)
+
+int main(int argc, char **argv) {
+    CHECK(argc == 3);
+    int wn, cn, status;
+    unsigned char *weights = load(argv[1], &wn), *profile = load(argv[2], &cn);
+    remote_handle64 h;
+    CHECK(qcs_decoder_block_open("", &h) == AEE_SUCCESS);
+    RUN(0, 1, sizeof y);
+    CHECK(reply.status == DECODER_BLOCK_ARGUMENT);
+    CHECK(qcs_decoder_block_load(h, weights, wn - 4, profile, cn, &status) == AEE_SUCCESS && status);
+    CHECK(qcs_decoder_block_load(h, weights, wn, profile, cn, &status) == AEE_SUCCESS && !status);
+    CHECK(qcs_decoder_block_load(h, weights, wn, profile, cn, &status) == AEE_SUCCESS && status);
+
+    for (int i = 0; i < 896; ++i) hidden[i] = (float)(i % 13 - 6) / 7.0f;
+    RUN(0, 1, sizeof y);
+    CHECK(reply.status == DECODER_BLOCK_OK && reply.length == 1 && reply.backend == DECODER_BLOCK_FIXED_SCALAR &&
+          reply.workers == 1 && reply.magic == DECODER_BLOCK_MAGIC);
+    memcpy(y_before, y, sizeof y);
+    RUN(1, 2, sizeof y);  // One token per call.
+    CHECK(reply.status == DECODER_BLOCK_ARGUMENT && reply.length == 1);
+    RUN(1, 1, sizeof y - 2);
+    CHECK(reply.status == DECODER_BLOCK_ARGUMENT && reply.length == 1);
+    hidden[0] = INFINITY;
+    RUN(1, 1, sizeof y);
+    CHECK(reply.status == DECODER_BLOCK_NONFINITE && reply.length == 1 && !reply.backend);
+    CHECK(!memcmp(y, y_before, sizeof y));
+
+    CHECK(qcs_decoder_block_read_kv(h, 1, (unsigned char *)k, sizeof k, (unsigned char *)v, sizeof v) == AEE_SUCCESS);
+    CHECK(qcs_decoder_block_read_kv(h, 2, (unsigned char *)k_read, sizeof k_read, (unsigned char *)v_read,
+                                    sizeof v_read) == AEE_EBADPARM);
+    CHECK(qcs_decoder_block_write_kv(h, 2, (unsigned char *)k, sizeof k, (unsigned char *)v, sizeof v, &status) ==
+          AEE_SUCCESS && status == DECODER_BLOCK_ARGUMENT);
+    k[3] ^= 5;
+    CHECK(qcs_decoder_block_write_kv(h, 1, (unsigned char *)k, sizeof k, (unsigned char *)v, sizeof v, &status) ==
+          AEE_SUCCESS && !status);
+    CHECK(qcs_decoder_block_read_kv(h, 1, (unsigned char *)k_read, sizeof k, (unsigned char *)v_read, sizeof v) ==
+          AEE_SUCCESS && !memcmp(k_read, k, sizeof k));
+    CHECK(qcs_decoder_block_truncate(h, 2, &status) == AEE_SUCCESS && status == DECODER_BLOCK_ARGUMENT);
+    CHECK(qcs_decoder_block_truncate(h, 0, &status) == AEE_SUCCESS && !status);
+    CHECK(qcs_decoder_block_close(h) == AEE_SUCCESS);
+    puts("fixed service: PASS");
+    return 0;
+}

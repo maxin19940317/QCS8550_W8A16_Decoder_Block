@@ -343,6 +343,12 @@ int fixed_block_write_kv(struct fixed_block *b, unsigned rows, const uint16_t *k
     return DECODER_BLOCK_OK;
 }
 
+int fixed_block_truncate(struct fixed_block *b, unsigned length) {
+    if (!b || length > b->length) return DECODER_BLOCK_ARGUMENT;
+    b->length = length;
+    return DECODER_BLOCK_OK;
+}
+
 unsigned fixed_block_length(const struct fixed_block *b) {
     return b->length;
 }

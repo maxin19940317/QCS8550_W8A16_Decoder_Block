@@ -218,6 +218,11 @@ Task 6 第一步（投影点积）：`src/dsp/fixed/fixed_project.c` 按输出�
 每场景前 8 步的 hexagon-sim（走 HVX 点积，不含线程）与宿主逐码值一致；栈审计主链 1640 字节、
 worker 768 字节。线程版本和耗时尚未上真机。分段计时中投影合为一段 `PROJECT`（含换算）。
 
+随后的真机 smoke（2026-12-09，提交 `c9dff22`，`build/fixed-smoke-c9dff22`，未归档）：六个
+`numeric` 项通过，两场景三个输出与 formal 归档运行（`e6967bb`）逐字节一致；总结论只因非 formal
+采集而 FAIL。整场耗时单次 short 7273.271 ms、long 15276.046 ms（此前标量 formal p50 为
+65222.697 ms、27574.620 ms，约 9.0 倍、1.8 倍，ADVISORY）。本版本尚未做 formal 采集。
+
 ## 风险与停止条件
 
 - DSP 浮点近似使结果超限：先定位到节点，提高该节点精度；仍超限则停下，报告所需精度和代价，

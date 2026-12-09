@@ -21,6 +21,7 @@ struct job {
     uint16_t *y;
     int64_t *sum;
     const struct fixed_attention *attention;  // non-NULL selects the heads instead of a projection
+    const struct fixed_ffn *ffn;              // non-NULL selects SwiGLU instead of a projection
 };
 
 // Scratch of one part.
@@ -48,6 +49,12 @@ static void run_part(const struct job *j, int index, struct part *scratch) {
     if (j->attention) {
         for (size_t head = (size_t)index; head < DECODER_BLOCK_HIDDEN / DECODER_BLOCK_HEAD; head += PARTS)
             fixed_attend(j->attention, head, &scratch->attention);
+        return;
+    }
+    if (j->ffn) {
+        const struct fixed_ffn *f = j->ffn;
+        const size_t count = DECODER_BLOCK_FFN / PARTS, first = (size_t)index * count;
+        fixed_swiglu(f->gate + first, f->up + first, f->table, f->silu, f->up_in, f->out, count, f->y + first);
         return;
     }
     const struct fixed_projection *w = j->w;
@@ -162,11 +169,16 @@ static void dispatch(struct fixed_projector *p, const struct job *job) {
 void fixed_project(struct fixed_projector *p, const struct fixed_projection *w, const uint16_t *x,
                    struct fixed_encoding in, struct fixed_encoding out, uint16_t *y) {
     for (size_t k = 0; k < w->width; ++k) p->centered[k] = (int16_t)((int32_t)x[k] - 32768);
-    const struct job job = {w, x, p->centered, in, out, y, p->sum, NULL};
+    const struct job job = {w, x, p->centered, in, out, y, p->sum, NULL, NULL};
     dispatch(p, &job);
 }
 
 void fixed_pool_attend(struct fixed_projector *p, const struct fixed_attention *a) {
     const struct job job = {.attention = a};
+    dispatch(p, &job);
+}
+
+void fixed_pool_swiglu(struct fixed_projector *p, const struct fixed_ffn *f) {
+    const struct job job = {.ffn = f};
     dispatch(p, &job);
 }

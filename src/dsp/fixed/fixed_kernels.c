@@ -105,3 +105,20 @@ void fixed_sigmoid(const uint16_t *x, size_t n, struct fixed_encoding in, struct
     for (size_t i = 0; i < n; ++i)
         y[i] = (uint16_t)fixed_quantize(1.0f / (1.0f + expf(-fixed_real(x[i], in))), out, 65535);
 }
+
+void fixed_silu_table(struct fixed_encoding gate, struct fixed_encoding sigmoid, struct fixed_encoding silu,
+                      uint16_t *table) {
+    for (int32_t code = 0; code < 65536; ++code) {
+        const uint16_t x = (uint16_t)code;
+        uint16_t s;
+        fixed_sigmoid(&x, 1, gate, sigmoid, &s);
+        const float factor = fixed_real(s, sigmoid);
+        fixed_mul(&x, gate, &factor, 1, 1, silu, &table[code]);
+    }
+}
+
+void fixed_swiglu(const uint16_t *gate, const uint16_t *up, const uint16_t *table, struct fixed_encoding silu,
+                  struct fixed_encoding up_in, struct fixed_encoding out, size_t n, uint16_t *y) {
+    for (size_t i = 0; i < n; ++i)
+        y[i] = (uint16_t)fixed_quantize(fixed_real(table[gate[i]], silu) * fixed_real(up[i], up_in), out, 65535);
+}

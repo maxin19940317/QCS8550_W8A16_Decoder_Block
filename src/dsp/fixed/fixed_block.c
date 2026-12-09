@@ -52,9 +52,8 @@ struct constant {
 struct scratch {
     uint16_t hidden[HIDDEN], rms[HIDDEN], q_split[HIDDEN], q[HIDDEN], k_split[KV], k[KV], v_split[KV];
     uint16_t swap[HIDDEN], signed_[HIDDEN], by_cos[HIDDEN], by_sin[HIDDEN], q_rope[HIDDEN], k_out[KV], v_out[KV];
-    uint16_t av[HIDDEN], o[HIDDEN], residual[HIDDEN], gate[FFN], up[FFN], sigmoid[FFN], silu[FFN], product[FFN];
+    uint16_t av[HIDDEN], o[HIDDEN], residual[HIDDEN], gate[FFN], up[FFN], product[FFN];
     uint16_t out[HIDDEN];
-    float real[FFN];
 };
 
 struct fixed_block {
@@ -69,6 +68,7 @@ struct fixed_block {
     struct fixed_projection w[7];
     struct fixed_projector *projector;
     uint16_t *cos, *sin, *keys, *values;
+    uint16_t *silu[GRAPHS];      // Gate code to silu code.
     uint8_t *k8_rows, *v8_rows;  // Converted history, [kv_head][capacity][head_dim].
     int32_t *k_sums;             // [kv_head][capacity]
     struct scratch s;
@@ -307,6 +307,7 @@ static int load_weights(struct fixed_block *b, const uint8_t *image) {
 
 void fixed_block_destroy(struct fixed_block *b) {
     if (!b) return;
+    for (int g = GRAPHS - 1; g >= 0; --g) free(b->silu[g]);
     free(b->k_sums);
     free(b->v8_rows);
     free(b->k8_rows);
@@ -321,6 +322,17 @@ void fixed_block_destroy(struct fixed_block *b) {
     }
     fixed_projector_destroy(b->projector);
     free(b);
+}
+
+static int build_tables(struct fixed_block *b) {
+    for (int g = 0; g < GRAPHS; ++g) {
+        if (g == FIRST && !b->has_first) continue;
+        const struct fixed_encoding *t = b->graphs[g].t;
+        b->silu[g] = malloc(65536 * sizeof **b->silu);
+        if (!b->silu[g]) return DECODER_BLOCK_RESOURCE;
+        fixed_silu_table(t[T_gate], t[T_gate_sigmoid], t[T_silu], b->silu[g]);
+    }
+    return DECODER_BLOCK_OK;
 }
 
 int fixed_block_create(const void *weights, size_t weight_bytes, const void *profile, size_t profile_bytes,
@@ -342,6 +354,7 @@ int fixed_block_create(const void *weights, size_t weight_bytes, const void *pro
             status = DECODER_BLOCK_RESOURCE;
         } else {
             status = load_weights(b, weights);
+            if (!status) status = build_tables(b);
             if (!status) status = fixed_projector_create(&b->projector);
         }
     }
@@ -461,11 +474,9 @@ int fixed_block_run(struct fixed_block *b, unsigned expected, const float *hidde
     project(b, W_gate, s->rms, t[T_rms2], t[T_gate], s->gate);
     project(b, W_up, s->rms, t[T_rms2], t[T_up], s->up);
     FIXED_LAP(MIDDLE);
-    fixed_sigmoid(s->gate, FFN, t[T_gate], t[T_gate_sigmoid], s->sigmoid);
-    for (size_t i = 0; i < FFN; ++i) s->real[i] = fixed_real(s->sigmoid[i], t[T_gate_sigmoid]);
-    fixed_mul(s->gate, t[T_gate], s->real, FFN, FFN, t[T_silu], s->silu);
-    for (size_t i = 0; i < FFN; ++i) s->real[i] = fixed_real(s->up[i], t[T_up]);
-    fixed_mul(s->silu, t[T_silu], s->real, FFN, FFN, t[T_silu_product], s->product);
+    const struct fixed_ffn ffn = {s->gate, s->up, b->silu[first ? FIRST : STATEFUL], t[T_silu], t[T_up],
+                                  t[T_silu_product], s->product};
+    fixed_pool_swiglu(b->projector, &ffn);
     FIXED_LAP(SWIGLU);
     // `gate` is reused for the down output.
     project(b, W_down, s->product, t[T_silu_product], t[T_down], s->gate);

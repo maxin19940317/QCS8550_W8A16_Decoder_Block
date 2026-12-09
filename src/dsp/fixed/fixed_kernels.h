@@ -36,4 +36,10 @@ void fixed_mul(const uint16_t *a, struct fixed_encoding ea, const float *b, size
 void fixed_softmax(const uint16_t *x, size_t n, struct fixed_encoding in, struct fixed_encoding out, float *scratch,
                    uint16_t *y);
 void fixed_sigmoid(const uint16_t *x, size_t n, struct fixed_encoding in, struct fixed_encoding out, uint16_t *y);
+// silu depends on the gate code alone: one entry per U16 code, computed by the two nodes it replaces.
+void fixed_silu_table(struct fixed_encoding gate, struct fixed_encoding sigmoid, struct fixed_encoding silu,
+                      uint16_t *table);
+// silu_product from the table and the up codes.
+void fixed_swiglu(const uint16_t *gate, const uint16_t *up, const uint16_t *table, struct fixed_encoding silu,
+                  struct fixed_encoding up_in, struct fixed_encoding out, size_t n, uint16_t *y);
 #endif

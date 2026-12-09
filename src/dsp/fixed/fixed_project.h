@@ -22,6 +22,14 @@ void fixed_projector_destroy(struct fixed_projector *p);
 // `rows` must be a multiple of the part count and `width` of 128.
 void fixed_project(struct fixed_projector *p, const struct fixed_projection *w, const uint16_t *x,
                    struct fixed_encoding in, struct fixed_encoding out, uint16_t *y);
+struct fixed_ffn {
+    const uint16_t *gate, *up, *table;
+    struct fixed_encoding silu, up_in, out;
+    uint16_t *y;  // DECODER_BLOCK_FFN codes
+};
+
+// silu_product, split over the same workers.
+void fixed_pool_swiglu(struct fixed_projector *p, const struct fixed_ffn *f);
 // Runs every attention head on the same workers.
 void fixed_pool_attend(struct fixed_projector *p, const struct fixed_attention *a);
 #endif

@@ -38,3 +38,11 @@ decode 必须能消费该缓存并把长度推进到 513。
 
 设备结论必须绑定源码提交、构建工具链、输入与权重哈希、设备身份、实际后端
 和原始输出。未测项明确写为未测，主机模拟和源码可达性不能替代设备数据。
+
+## 当前验收状态
+
+动态路线 `dynamic_a16_v1` 已在提交 `6cc1386` 上完成 short、long 和 T512 prefill
+formal 验收，设备、构建、输入、参考、精度、KV 和性能项均通过。归档
+`evidence/6cc1386-dynamic-formal.tar.gz` 已登记到 `artifacts/manifest.sha256`，详细数字见
+`docs/common/evidence/migration-report.md`。该结论不覆盖完整模型质量、锁频、功耗、
+温度上限、持续运行和降频。

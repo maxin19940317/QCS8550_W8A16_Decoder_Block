@@ -14,9 +14,12 @@
 | --- | ---: | ---: | ---: |
 | 单线程 attention（`46c7905`） | 3917.527 ms | 2479.453 ms | 1847.570 ms |
 | attention 分给四个 worker（`ee5770b`） | 3646.808 ms | 1461.296 ms | 1596.163 ms |
+| 当前布局正式复验（`6cc1386`） | 3540.945 ms | 1029.766 ms | 1123.261 ms |
 
-每项为 1 次预热加 5 次采样的 wall p50。两组的输出和 K/V 逐字节一致。明细见
-`docs/common/evidence/migration-report.md`。
+每项为 1 次预热加 5 次采样的 wall p50。前两组的输出和 K/V 逐字节一致；当前布局
+复验的三场景精度通过，K/V 与当前 CPU 参考逐字节一致。明细见
+`docs/common/evidence/migration-report.md`。验收回退上限仍以 `ee5770b` 为基线，本次结果
+不用于放宽或重定基线。
 
 ## 默认路线的固定点归因
 

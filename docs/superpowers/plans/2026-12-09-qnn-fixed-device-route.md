@@ -262,7 +262,12 @@ wall 与段合计之差（short 962.4 ms、long 185.4 ms）在 DSP 块计算之�
 Task 6 第三步（SwiGLU）：silu 只取决于 gate 码值，加载时按每张图用原有两个节点算出 65536 项表
 （每表 128 KiB）；`silu_product` 仍为 FP32，分给四个线程。已验证：表路径与原节点逐码值一致
 （全部 65536 个 gate 码值）；宿主整场输出字节不变；每场景前 8 步 hexagon-sim 与宿主一致；
-栈审计主链 2464 字节、worker 1408 字节。尚未上真机。
+栈审计主链 2464 字节、worker 1408 字节。
+
+随后的真机 smoke（2026-12-09，提交 `a8fb1ed`，`build/fixed-smoke-a8fb1ed`，未归档）：六个
+`numeric` 项通过，两场景三个输出与 `0926535` 的 formal 归档运行逐字节一致。整场耗时单次
+short 3636.588 ms、long 2301.480 ms（上一版同为单次 smoke：4307.047、2565.061 ms，
+ADVISORY）。本版本尚未做 formal 采集。
 
 ## 风险与停止条件
 

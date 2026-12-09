@@ -23,6 +23,7 @@ NUMERIC_CONTRACT = ROOT / "contracts" / "qnn_aligned_numeric.json"
 FIXED_SCENES = {"short": (0, 512), "long": (3968, 4096)}
 FIXED_WIDTHS = {"hidden_out": 896, "k_out": 128, "v_out": 128}
 FIXED_BACKEND = 2
+FIXED_WORKERS = (1, 4)  # The scalar build that was first archived, and the current one.
 
 SCENES = {"short": (0, 512, 1), "long": (3968, 4096, 1), "prefill": (0, 512, 512)}
 
@@ -252,10 +253,11 @@ def read_fixed_trace(folder, scene, total):
     seen = [(r["phase"], int(r["rep"]), int(r["L"]), int(r["T"])) for r in observed]
     require(seen == expected, f"{scene}: unexpected trace coverage or order")
     times, previous = [0.0] * total, 0
+    require(len({row["workers"] for row in observed}) == 1, f"{scene}: worker count changes")
     for row, (_, rep, l, _) in zip(observed, expected):
         start, stop = int(row["start_ns"]), int(row["end_ns"])
         require(stop > start >= previous and int(row["ok"]) == 1 and not int(row["transport"]) and
-                not int(row["status"]) and int(row["backend"]) == FIXED_BACKEND and int(row["workers"]) == 1 and
+                not int(row["status"]) and int(row["backend"]) == FIXED_BACKEND and int(row["workers"]) in FIXED_WORKERS and
                 int(row["magic"]) == 0x57374231 and int(row["length"]) == l + 1,
                 f"{scene}: invalid invocation at {l}")
         previous = stop

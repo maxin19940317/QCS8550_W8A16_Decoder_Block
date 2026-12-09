@@ -43,8 +43,8 @@ int main(int argc, char **argv) {
 
     for (int i = 0; i < 896; ++i) hidden[i] = (float)(i % 13 - 6) / 7.0f;
     RUN(0, 1, sizeof y);
-    CHECK(reply.status == DECODER_BLOCK_OK && reply.length == 1 && reply.backend == DECODER_BLOCK_FIXED_SCALAR &&
-          reply.workers == 1 && reply.magic == DECODER_BLOCK_MAGIC);
+    CHECK(reply.status == DECODER_BLOCK_OK && reply.length == 1 && reply.backend == DECODER_BLOCK_FIXED &&
+          reply.workers == DECODER_BLOCK_FIXED_WORKERS && reply.magic == DECODER_BLOCK_MAGIC);
     memcpy(y_before, y, sizeof y);
     RUN(1, 2, sizeof y);  // One token per call.
     CHECK(reply.status == DECODER_BLOCK_ARGUMENT && reply.length == 1);

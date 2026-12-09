@@ -212,6 +212,12 @@ python3 tools/evidence.py verify \
 顺序：先把投影点积接到 `decoder_linear_dot` 和线程池（上界：short 段合计减去该段为约 6.8 s，
 long 约 15.2 s），再做注意力。FP64 换算占比小，保留。
 
+Task 6 第一步（投影点积）：`src/dsp/fixed/fixed_project.c` 按输出行分四份，HVX 构建用
+`decoder_linear_dot` 求精确和，换算到码值与原实现相同；设备构建（`-DFIXED_THREADS`）用四个 QuRT
+线程。响应的 `workers` 改为 4，判定同时接受已归档标量版本的 1。已验证：宿主测试和仓库检查通过；
+每场景前 8 步的 hexagon-sim（走 HVX 点积，不含线程）与宿主逐码值一致；栈审计主链 1640 字节、
+worker 768 字节。线程版本和耗时尚未上真机。分段计时中投影合为一段 `PROJECT`（含换算）。
+
 ## 风险与停止条件
 
 - DSP 浮点近似使结果超限：先定位到节点，提高该节点精度；仍超限则停下，报告所需精度和代价，

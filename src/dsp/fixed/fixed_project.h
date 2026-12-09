@@ -1,0 +1,24 @@
+// One projection of the fixed route, split by output rows into DECODER_BLOCK_FIXED_WORKERS parts. With HVX
+// the exact sums come from decoder_linear_dot; the scaling to codes is the same in every build. FIXED_THREADS
+// builds run the parts on QuRT workers, other builds run them in order, so the codes do not depend on it.
+#ifndef DECODER_BLOCK_FIXED_PROJECT_H
+#define DECODER_BLOCK_FIXED_PROJECT_H
+#include "fixed_kernels.h"
+#include <stddef.h>
+#include <stdint.h>
+
+struct fixed_projection {
+    int8_t *codes;      // rows * width, 128-byte aligned
+    float *scales;      // rows
+    int32_t *row_sums;  // rows: the sum of each weight row
+    size_t rows, width;
+};
+
+struct fixed_projector;
+
+int fixed_projector_create(struct fixed_projector **out);  // A decoder_block.h status.
+void fixed_projector_destroy(struct fixed_projector *p);
+// `rows` must be a multiple of the part count and `width` of 128.
+void fixed_project(struct fixed_projector *p, const struct fixed_projection *w, const uint16_t *x,
+                   struct fixed_encoding in, struct fixed_encoding out, uint16_t *y);
+#endif

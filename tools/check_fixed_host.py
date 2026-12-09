@@ -15,7 +15,8 @@ from run_qnn_reference import CONTRACT, PREFIX_ROWS
 from verify_bundle import manifest_group, manifest_inputs
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCES = ("src/dsp/fixed/fixed_kernels.c", "src/dsp/fixed/fixed_block.c", "tools/fixed_host.c")
+SOURCES = ("src/dsp/fixed/fixed_kernels.c", "src/dsp/fixed/fixed_block.c", "src/dsp/fixed/fixed_project.c",
+           "tools/fixed_host.c")
 SCENES = {"short": (512, 0, 512), "long": (4096, PREFIX_ROWS, 128)}
 WIDTHS = {"hidden_out": 896, "k_out": 128, "v_out": 128}
 TOOLS = Path("/mnt/c/Qualcomm/Hexagon_SDK/6.6.0.0/tools/HEXAGON_Tools/19.0.07/Tools/bin")
@@ -33,9 +34,10 @@ def windows(path):
 
 
 def compile_sim(binary):
-    subprocess.run([str(TOOLS / "hexagon-clang.exe"), "-mv73", "-O2", "-fno-fast-math", "-ffp-contract=off",
+    # The simulator build takes the HVX dot of the device, without its worker threads.
+    subprocess.run([str(TOOLS / "hexagon-clang.exe"), "-mv73", "-mhvx", "-mhvx-length=128B", "-O2", "-fno-fast-math", "-ffp-contract=off",
                     "-fno-vectorize", "-fno-slp-vectorize", "-std=gnu99", "-Wall", "-Wextra", "-Werror",
-                    "-I" + windows(ROOT / "src" / "dsp")] + [windows(ROOT / s) for s in SOURCES] +
+                    "-I" + windows(ROOT / "src" / "dsp")] + [windows(ROOT / s) for s in SOURCES + ("src/dsp/linear_hvx.c",)] +
                    ["-lm", "-o", windows(binary)], check=True)
 
 

@@ -51,8 +51,10 @@ if [[ $route == dynamic_a16_v1 ]]; then
              "$dsp/quantize_amax.c" "$dsp/quantize_values.c" "$dsp/scale_output.c")
     headers=("$dsp/"{attention_hvx.h,attention_split.h,ffn_parallel.h,worker_pool.h,decoder_block.h,linear_hvx.h,kernels.h})
 else
-    sources=("$rpc_src/service_fixed.c" "$dsp/fixed/fixed_block.c" "$dsp/fixed/fixed_kernels.c")
-    headers=("$dsp/decoder_block.h" "$dsp/fixed/"{fixed_block.h,fixed_kernels.h,fixed_profile.h})
+    sources=("$rpc_src/service_fixed.c" "$dsp/fixed/fixed_block.c" "$dsp/fixed/fixed_kernels.c"
+             "$dsp/fixed/fixed_project.c" "$dsp/linear_hvx.c")
+    headers=("$dsp/decoder_block.h" "$dsp/linear_hvx.h" "$dsp/fixed/"{fixed_block.h,fixed_kernels.h,fixed_profile.h,fixed_project.h})
+    flags+=(-DFIXED_THREADS)  # Not a host switch: only the DSP has the worker threads.
 fi
 objects=()
 for file in "${sources[@]}"; do
@@ -85,9 +87,11 @@ host_flags=(--target=aarch64-linux-android26 -O2 -std=c11 -Wall -Wextra -Werror 
 # Rejects a skel whose deepest call chain exceeds the stack budget.
 python3 "$root/tools/stack_audit.py" "$out/disassembly.txt" | tee "$out/stack-audit.txt"
 # Worker threads have their own, smaller stacks.
-if grep -q '<decoder_block_worker_main>:' "$out/disassembly.txt"; then
-    python3 "$root/tools/stack_audit.py" "$out/disassembly.txt" decoder_block_worker_main 4096 | tee -a "$out/stack-audit.txt"
-fi
+for worker in decoder_block_worker_main fixed_worker_main; do
+    if grep -q "<$worker>:" "$out/disassembly.txt"; then
+        python3 "$root/tools/stack_audit.py" "$out/disassembly.txt" "$worker" 4096 | tee -a "$out/stack-audit.txt"
+    fi
+done
 {
     printf 'source_commit %s\nroute %s\nperformance_profile regression_default\nsdk %s\ndsp_flags %s\nhost_flags %s\n' \
         "$(git rev-parse HEAD)" "$route" "$sdk" "${flags[*]}" "${host_flags[*]}"

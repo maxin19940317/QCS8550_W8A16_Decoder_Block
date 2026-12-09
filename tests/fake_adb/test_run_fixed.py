@@ -55,7 +55,7 @@ def outputs(directory, first, end, total):
     directory.mkdir(parents=True)
     lines = ["phase\trep\tL\tT\tstart_ns\tend_ns\ttransport\tstatus\tmagic\tbackend\tworkers\tlength\tok"]
     calls = [(rep, l) for rep in range(total) for l in range(first, end)]
-    lines += ["measured\t{}\t{}\t1\t{}\t{}\t0\t0\t{}\t2\t1\t{}\t1".format(r, l, 10 * i + 1, 10 * i + 5, 0x57374231, l + 1)
+    lines += ["measured\t{}\t{}\t1\t{}\t{}\t0\t0\t{}\t2\t4\t{}\t1".format(r, l, 10 * i + 1, 10 * i + 5, 0x57374231, l + 1)
               for i, (r, l) in enumerate(calls)]
     (directory / "steps.tsv").write_text("\n".join(lines) + "\n")
     for rep in range(total):

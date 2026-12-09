@@ -16,7 +16,7 @@ static inline int decoder_block_fixed_call(remote_handle64 handle, unsigned leng
     *transport = qcs_decoder_block_run(handle, length, 1, (const unsigned char *)input, DECODER_BLOCK_HIDDEN * 4,
                                        (unsigned char *)stage, bytes, (unsigned char *)reply, sizeof(*reply));
     if (*transport || reply->magic != DECODER_BLOCK_MAGIC || reply->version != DECODER_BLOCK_VERSION ||
-        reply->status != DECODER_BLOCK_OK || reply->backend != DECODER_BLOCK_FIXED_SCALAR || reply->workers != 1 ||
+        reply->status != DECODER_BLOCK_OK || reply->backend != DECODER_BLOCK_FIXED || reply->workers != DECODER_BLOCK_FIXED_WORKERS ||
         reply->length != length + 1)
         return 0;
     memcpy(output, stage, bytes);

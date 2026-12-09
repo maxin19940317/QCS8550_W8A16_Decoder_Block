@@ -28,31 +28,6 @@ uint16_t fixed_product_code(int64_t product, int64_t weight_sum, int32_t input_o
     return (uint16_t)(code < 0 ? 0 : code > 65535 ? 65535 : code);
 }
 
-#ifdef DECODER_BLOCK_PROFILE
-// Same result as below, with the integer sums and the FP64 output scaling timed apart in blocks of rows.
-void fixed_matmul(const int8_t *codes, const float *scales, size_t rows, size_t width, const uint16_t *x,
-                  struct fixed_encoding in, struct fixed_encoding out, uint16_t *y) {
-    enum { BLOCK = 64 };
-    int64_t product[BLOCK], sum[BLOCK];
-    FIXED_LAP(MIDDLE);
-    for (size_t first = 0; first < rows; first += BLOCK) {
-        const size_t count = rows - first < BLOCK ? rows - first : BLOCK;
-        for (size_t n = 0; n < count; ++n) {
-            const int8_t *row = codes + (first + n) * width;
-            product[n] = sum[n] = 0;
-            for (size_t k = 0; k < width; ++k) {
-                product[n] += (int32_t)row[k] * (int32_t)x[k];
-                sum[n] += row[k];
-            }
-        }
-        FIXED_LAP(PROJECT_SUM);
-        for (size_t n = 0; n < count; ++n)
-            y[first + n] = fixed_product_code(product[n], sum[n], in.offset,
-                                              (double)scales[first + n] * in.scale / out.scale, out);
-        FIXED_LAP(PROJECT_SCALE);
-    }
-}
-#else
 void fixed_matmul(const int8_t *codes, const float *scales, size_t rows, size_t width, const uint16_t *x,
                   struct fixed_encoding in, struct fixed_encoding out, uint16_t *y) {
     for (size_t n = 0; n < rows; ++n) {
@@ -65,7 +40,6 @@ void fixed_matmul(const int8_t *codes, const float *scales, size_t rows, size_t 
         y[n] = fixed_product_code(product, sum, in.offset, (double)scales[n] * in.scale / out.scale, out);
     }
 }
-#endif
 
 void fixed_add(const uint16_t *a, struct fixed_encoding ea, const uint16_t *b, struct fixed_encoding eb, size_t period,
                size_t n, struct fixed_encoding out, uint16_t *y) {

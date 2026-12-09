@@ -2,7 +2,11 @@
 #include "fixed_block.h"
 #include "fixed_kernels.h"
 #include "fixed_profile.h"
+#include "fixed_project.h"
 #include "../decoder_block.h"
+#ifndef __hexagon__
+#include <malloc.h>  // memalign; the Hexagon library declares it in stdlib.h.
+#endif
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -63,7 +67,8 @@ struct fixed_block {
     struct fixed_encoding bias_q, bias_k, bias_v;
     uint16_t q_bias[HIDDEN], k_bias[KV], v_bias[KV], mask_code;
     float gamma1[HIDDEN], gamma2[HIDDEN], norm_bias1[HIDDEN], norm_bias2[HIDDEN], rope_sign[HEAD], attention_scale;
-    int8_t *weights;
+    struct fixed_projection w[7];
+    struct fixed_projector *projector;
     uint16_t *cos, *sin, *keys, *values;
     uint8_t *k_narrow, *v_narrow;  // [kv_head][row][head_dim] of the current call.
     struct scratch s;
@@ -265,29 +270,37 @@ static const unsigned shapes[7][2] = {{HIDDEN, HIDDEN}, {KV, HIDDEN}, {KV, HIDDE
                                       {FFN, HIDDEN}, {FFN, HIDDEN}, {HIDDEN, FFN}};
 enum { W_q, W_k, W_v, W_o, W_gate, W_up, W_down };
 
-static void project(const struct fixed_block *b, int which, const uint16_t *x, struct fixed_encoding in,
+static void project(struct fixed_block *b, int which, const uint16_t *x, struct fixed_encoding in,
                     struct fixed_encoding out, uint16_t *y) {
-    size_t at = 0;
-    for (int i = 0; i < which; ++i) at += (size_t)shapes[i][0] * (shapes[i][1] + 4);
-    const size_t rows = shapes[which][0], width = shapes[which][1];
-    // The row scales follow the codes; every projection starts on a 4-byte boundary.
-    fixed_matmul(b->weights + at, (const float *)(const void *)(b->weights + at + rows * width), rows, width, x, in,
-                 out, y);
+    FIXED_LAP(MIDDLE);
+    fixed_project(b->projector, &b->w[which], x, in, out, y);
+    FIXED_LAP(PROJECT);
 }
 
-static int check_weights(const struct fixed_block *b) {
-    size_t at = 0;
-    for (int w = 0; w < 7; ++w) {
-        const size_t rows = shapes[w][0], width = shapes[w][1];
-        const float *scales = (const float *)(const void *)(b->weights + at + rows * width);
-        for (size_t n = 0; n < rows; ++n) {
-            if (!isfinite(scales[n]) || scales[n] < 0) return DECODER_BLOCK_FORMAT;
-            for (size_t k = 0; k < width; ++k) {
-                const int8_t code = b->weights[at + n * width + k];
-                if (code == -128 || (scales[n] == 0 && code)) return DECODER_BLOCK_FORMAT;
+// Splits the image into aligned per-projection arrays and checks every row.
+static int load_weights(struct fixed_block *b, const uint8_t *image) {
+    for (int i = 0; i < 7; ++i) {
+        struct fixed_projection *w = &b->w[i];
+        w->rows = shapes[i][0];
+        w->width = shapes[i][1];
+        const size_t size = w->rows * w->width;
+        w->codes = memalign(128, size);
+        w->scales = malloc(w->rows * sizeof *w->scales);
+        w->row_sums = malloc(w->rows * sizeof *w->row_sums);
+        if (!w->codes || !w->scales || !w->row_sums) return DECODER_BLOCK_RESOURCE;
+        memcpy(w->codes, image, size);
+        memcpy(w->scales, image + size, w->rows * sizeof *w->scales);
+        image += size + w->rows * sizeof *w->scales;
+        for (size_t n = 0; n < w->rows; ++n) {
+            if (!isfinite(w->scales[n]) || w->scales[n] < 0) return DECODER_BLOCK_FORMAT;
+            int32_t sum = 0;
+            for (size_t k = 0; k < w->width; ++k) {
+                const int8_t code = w->codes[n * w->width + k];
+                if (code == -128 || (w->scales[n] == 0 && code)) return DECODER_BLOCK_FORMAT;
+                sum += code;
             }
+            w->row_sums[n] = sum;
         }
-        at += rows * (width + 4);
     }
     return DECODER_BLOCK_OK;
 }
@@ -300,7 +313,12 @@ void fixed_block_destroy(struct fixed_block *b) {
     free(b->keys);
     free(b->sin);
     free(b->cos);
-    free(b->weights);
+    for (int i = 6; i >= 0; --i) {
+        free(b->w[i].row_sums);
+        free(b->w[i].scales);
+        free(b->w[i].codes);
+    }
+    fixed_projector_destroy(b->projector);
     free(b);
 }
 
@@ -314,16 +332,15 @@ int fixed_block_create(const void *weights, size_t weight_bytes, const void *pro
     int status = load_profile(b, profile, profile_bytes);
     if (!status) {
         const size_t rows = b->capacity;
-        b->weights = malloc(weight_bytes);
         b->keys = malloc(rows * KV * sizeof *b->keys);
         b->values = malloc(rows * KV * sizeof *b->values);
         b->k_narrow = malloc(rows * KV);
         b->v_narrow = malloc(rows * KV);
-        if (!b->weights || !b->keys || !b->values || !b->k_narrow || !b->v_narrow) {
+        if (!b->keys || !b->values || !b->k_narrow || !b->v_narrow) {
             status = DECODER_BLOCK_RESOURCE;
         } else {
-            memcpy(b->weights, weights, weight_bytes);
-            status = check_weights(b);
+            status = load_weights(b, weights);
+            if (!status) status = fixed_projector_create(&b->projector);
         }
     }
     if (status) {

@@ -57,8 +57,8 @@ int qcs_decoder_block_run(remote_handle64 handle, int expected, int rows, const 
             !((uintptr_t)hidden & 3) && !((uintptr_t)y & 1)) {
             reply.status = fixed_block_run(s->block, expected, (const float *)hidden, (uint16_t *)y);
             if (reply.status == DECODER_BLOCK_OK) {
-                reply.backend = DECODER_BLOCK_FIXED_SCALAR;
-                reply.workers = 1;
+                reply.backend = DECODER_BLOCK_FIXED;
+                reply.workers = DECODER_BLOCK_FIXED_WORKERS;
 #ifdef DECODER_BLOCK_PROFILE
                 memcpy(reply.ticks, fixed_ticks, sizeof(fixed_ticks));
 #endif

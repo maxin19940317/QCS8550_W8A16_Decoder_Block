@@ -63,8 +63,11 @@ def verify(root: Path) -> List[str]:
     if not completed.is_file():
         return errors + ["missing completed.txt"]
     fields = tuple(completed.read_text(encoding="utf-8").split())
-    if fields not in (("smoke", "short", "long", "prefill"),
-                      ("formal", "short", "long", "prefill")):
+    identity = root / "build-identity.txt"
+    fixed = identity.is_file() and bool(re.search(r"^route qnn_aligned_fixed_a16_v1$",
+                                                  identity.read_text(encoding="utf-8"), re.M))
+    scenes = ("short", "long") if fixed else ("short", "long", "prefill")
+    if fields not in (("smoke",) + scenes, ("formal",) + scenes):
         return errors + ["invalid completed.txt"]
     mode = fields[0]
     try:
@@ -76,7 +79,7 @@ def verify(root: Path) -> List[str]:
         errors.append(str(error))
 
     repetitions = 1 if mode == "smoke" else 6
-    for scene in ("short", "long", "prefill"):
+    for scene in scenes:
         folder = root / scene
         console = folder / "console.txt"
         if not console.is_file() or re.findall(r"^DECODER_BLOCK_RC=(\d+)$",
@@ -85,10 +88,13 @@ def verify(root: Path) -> List[str]:
         raw = folder / "raw"
         required = ["steps.tsv"]
         for repetition in range(repetitions):
+            if fixed:
+                required.extend("rep{}.{}.u16".format(repetition, tensor) for tensor in ("hidden_out", "k", "v"))
+                continue
             required.extend("rep{}.{}.f32".format(repetition, tensor) for tensor in ("y", "k", "v"))
             if scene == "prefill":
                 required.append("rep{}.next_y.f32".format(repetition))
-        if scene == "long":
+        if scene == "long" and not fixed:
             required.extend(("rep0.initial_k.f32", "rep0.initial_v.f32"))
         for name in required:
             path = raw / name

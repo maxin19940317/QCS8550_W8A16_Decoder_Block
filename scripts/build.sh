@@ -65,9 +65,12 @@ readelf --dyn-syms --wide "$out/libqcs_decoder_block_skel.so" > "$out/symbols.tx
 awk '$7 != "UND" { defined[$8] = 1 }
      END { exit !(defined["qcs_decoder_block_open"] && defined["qcs_decoder_block_close"] &&
                   defined["qcs_decoder_block_run"] && defined["qcs_decoder_block_skel_handle_invoke"]) }' "$out/symbols.txt"
-# The fixed route has no host program yet; its build stops at the skel.
-host_files=()
 if [[ $route == dynamic_a16_v1 ]]; then
+    host_files=("$host/call_guard.h" "$host/$host_src")
+else
+    host_src=fixed.c
+    host_files=("$host/fixed_call.h" "$host/$host_src")
+fi
 host_flags=(--target=aarch64-linux-android26 -O2 -std=c11 -Wall -Wextra -Werror -ffp-contract=off "${profile[@]}"
             "-I$(win "$out")" "-I$(win "$host")" "-I$(win "$dsp")"
             "-isystem$(win "$sdk/incs")" "-isystem$(win "$sdk/incs/stddef")")
@@ -75,10 +78,6 @@ host_flags=(--target=aarch64-linux-android26 -O2 -std=c11 -Wall -Wextra -Werror 
 "$ndk" "${host_flags[@]}" -w -c "$(win "$out/qcs_decoder_block_stub.c")" -o "$(win "$out/stub.o")"
 "$ndk" --target=aarch64-linux-android26 "$(win "$out/host.o")" "$(win "$out/stub.o")" \
     "$(win "$rpc/remote/ship/android_aarch64/libcdsprpc.so")" -ldl -lm -o "$(win "$out/decoder_block_host")"
-host_files=("$host/call_guard.h" "$host/$host_src")
-else
-host_flags=("${profile[@]}")
-fi
 "$tool/hexagon-llvm-objdump.exe" -d "$(win "$out/libqcs_decoder_block_skel.so")" > "$out/disassembly.txt"
 # Rejects a skel whose deepest call chain exceeds the stack budget.
 python3 "$root/tools/stack_audit.py" "$out/disassembly.txt" | tee "$out/stack-audit.txt"
@@ -92,6 +91,5 @@ fi
     sha256sum "${sources[@]}" "${headers[@]}" "${host_files[@]}" "$rpc_src/qcs_decoder_block.idl" "$root/scripts/build.sh" \
         "$root/tools/stack_audit.py" "$root/tools/run_device.py" "$root/tools/run_profile.py"
     cd "$out"
-    [[ $route != dynamic_a16_v1 ]] || sha256sum decoder_block_host
-    sha256sum libqcs_decoder_block_skel.so qcs_decoder_block_skel.c qcs_decoder_block_stub.c disassembly.txt symbols.txt
+    sha256sum decoder_block_host libqcs_decoder_block_skel.so qcs_decoder_block_skel.c qcs_decoder_block_stub.c disassembly.txt symbols.txt
 } > "$out/build-identity.txt"

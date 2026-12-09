@@ -132,9 +132,22 @@ FP64，上述两处 FP64 换算和每头每行的注意力打分换算在设备�
 
 **文件：** 新增固定路线 host；修改 `tools/run_device.py`、`tools/summarize.py` 及测试。
 
-- [ ] 固定路线结果包：逐步 `hidden_out`、`k_out`、`v_out` 码值和身份文件。
-- [ ] `summarize.py` 用归档的 QNN 输出判定，接入重复运行逐字节一致项。
-- [ ] fake-adb 覆盖超限、重复不一致、身份不符三种失败。
+- [x] 固定路线结果包：逐步 `hidden_out`、`k_out`、`v_out` 码值和身份文件。
+- [x] `summarize.py` 用归档的 QNN 输出判定，接入重复运行逐字节一致项。
+- [x] fake-adb 覆盖超限、重复不一致、身份不符三种失败。
+
+结果：host 为 `src/host/fixed.c`（调用守卫 `fixed_call.h`）；host 直接链接服务的端到端检查并入
+`tests/integration/test_fixed_service.sh`（合成输入，不碰设备）。固定构建现在产出 host 和 skel。
+契约 `reason` 改为 `device_numeric_acceptance_pending`，状态仍为 `NOT_READY`。设备采集与判定
+命令（Task 5，需授权，`ID` 为 adb transport）：
+
+```bash
+bash scripts/build.sh build/<构建> -DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16
+python3 tools/run_device.py --transport ID --build build/<构建> --inputs build/device-inputs \
+    --fixed-inputs build/fixed-inputs --output build/<结果包> --mode smoke
+python3 tools/summarize.py build/<结果包> \
+    /home/maxin/Code/QNN/QCS8550_evidence/qnn-0.3c-formal-d2.tar.gz build/<判定>
+```
 
 ### Task 5：真机数值验收（需授权）
 

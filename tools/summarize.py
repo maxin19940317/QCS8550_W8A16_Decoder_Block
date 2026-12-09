@@ -19,6 +19,10 @@ TARGET_CONTRACT = ROOT / "contracts" / "qnn_target.json"
 FIXED_CONTRACT = ROOT / "contracts" / "qnn_aligned_acceptance.json"
 DYNAMIC_ROUTE, FIXED_ROUTE = "dynamic_a16_v1", "qnn_aligned_fixed_a16_v1"
 FIXED_FLAG = "-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16"
+NUMERIC_CONTRACT = ROOT / "contracts" / "qnn_aligned_numeric.json"
+FIXED_SCENES = {"short": (0, 512), "long": (3968, 4096)}
+FIXED_WIDTHS = {"hidden_out": 896, "k_out": 128, "v_out": 128}
+FIXED_BACKEND = 2
 
 SCENES = {"short": (0, 512, 1), "long": (3968, 4096, 1), "prefill": (0, 512, 512)}
 
@@ -108,7 +112,9 @@ def check_build(raw, fields):
     require(len(scripts) == 1, "build script is not recorded")
     prefix = scripts[0][:-len("scripts/build.sh")]
     sources = {name[len(prefix):]: value for name, value in hashes.items() if name.startswith(prefix)}
-    require({"src/dsp/decoder_block.c", "src/host/benchmark.c"} <= set(sources), "sources are not recorded")
+    needed = ({"src/dsp/decoder_block.c", "src/host/benchmark.c"} if fields["route"] == DYNAMIC_ROUTE else
+              {"src/dsp/fixed/fixed_block.c", "src/dsp/fixed/fixed_kernels.c", "src/host/fixed.c"})
+    require(needed <= set(sources), "sources are not recorded")
     for name, value in sources.items():
         shown = subprocess.run(["git", "-C", str(ROOT), "show", f"{commit}:{name}"], capture_output=True)
         require(shown.returncode == 0 and hashlib.sha256(shown.stdout).hexdigest() == value,
@@ -220,24 +226,129 @@ def judge_fixed_numeric(measured, expected, encodings, width, limits):
     return passed, max(relative), middle, worst_abs, rejected
 
 
-def reject_unready(args, identity):
-    """A route whose acceptance contract is not frozen is never compared and never passes."""
+def open_evidence(path):
+    """The registered QNN device outputs; the archive itself is checked against the manifest."""
+    import qnn_evidence_data
+    return qnn_evidence_data.opened(path)
+
+
+def check_fixed_inputs(raw):
+    local = parse_hashes(raw / "inputs.sha256")
+    require(local == parse_hashes(raw / "device-inputs.sha256"), "device input hashes differ")
+    manifest = ROOT / "artifacts" / "manifest.sha256"
+    expected = dict(manifest_group(manifest, "fixed"))
+    expected.update({n: manifest_inputs(manifest)[n] for n in ("hidden_short.f32", "hidden_long.f32")})
+    for name, value in expected.items():
+        require(local.get(name) == value, f"{name} differs from the manifest")
+    return "manifest"
+
+
+def read_fixed_trace(folder, scene, total):
+    """Wall time of every repetition; any irregular call rejects the scene."""
+    first, end = FIXED_SCENES[scene]
+    with (folder / "steps.tsv").open() as trace:
+        observed = list(csv.DictReader(trace, delimiter="\t"))
+    expected = [("measured", rep, l, 1) for rep in range(total) for l in range(first, end)]
+    seen = [(r["phase"], int(r["rep"]), int(r["L"]), int(r["T"])) for r in observed]
+    require(seen == expected, f"{scene}: unexpected trace coverage or order")
+    times, previous = [0.0] * total, 0
+    for row, (_, rep, l, _) in zip(observed, expected):
+        start, stop = int(row["start_ns"]), int(row["end_ns"])
+        require(stop > start >= previous and int(row["ok"]) == 1 and not int(row["transport"]) and
+                not int(row["status"]) and int(row["backend"]) == FIXED_BACKEND and int(row["workers"]) == 1 and
+                int(row["magic"]) == 0x57374231 and int(row["length"]) == l + 1,
+                f"{scene}: invalid invocation at {l}")
+        previous = stop
+        times[rep] += (stop - start) / 1e6
+    return times
+
+
+def judge_fixed(args, identity):
+    """Judge a fixed-route bundle against the QNN device outputs in the archive `args.reference`.
+
+    While the contract is not READY the verdict is FAIL whatever the numbers are."""
     path = select_acceptance(identity["route"])
     contract = json.loads(path.read_text())
+    numeric = contract["numeric"]
+    base = json.loads(CONTRACT.read_text())  # Device identity and collection protocol are shared.
+    encodings = json.loads(NUMERIC_CONTRACT.read_text())["activation_encodings"]
+    verdict, scene_p50, timing = [], {}, []
+
+    def judge(item, passed, observed, limit=""):
+        verdict.append((item, "PASS" if passed else "FAIL", observed, limit))
+
+    def attempt(item, check, *values):
+        try:
+            judge(item, True, check(*values))
+        except (OSError, ValueError, KeyError) as error:
+            judge(item, False, str(error))
+
+    attempt("build", check_build, args.raw, identity)
     try:
-        build = ("build", "PASS", check_build(args.raw, identity), "")
-    except (OSError, ValueError) as error:
-        build = ("build", "FAIL", str(error), "")
-    verdict = [build, ("contract.not_ready", "FAIL", contract["reason"], f"status={contract['status']}"),
-               ("acceptance", "FAIL", f"contract_sha256={digest(path)}", "")]
+        mode = (args.raw / "completed.txt").read_text().split()[0]
+        require(mode in ("smoke", "formal"), "unknown collection mode")
+    except (OSError, ValueError, IndexError) as error:
+        mode = None
+        judge("collection", False, str(error))
+    if mode:
+        total = 1 if mode == "smoke" else base["collection"]["warmup"] + base["collection"]["samples"]
+        judge("collection", mode == base["collection"]["mode"], f"mode={mode}",
+              f"mode={base['collection']['mode']}")
+        problems = verify(args.raw)
+        judge("bundle", not problems, "; ".join(problems))
+        attempt("device", check_device, args.raw, base)
+        attempt("inputs", check_fixed_inputs, args.raw)
+        attempt("environment", check_environment, args.raw, base)
+        try:
+            require("qnn-evidence/" + args.reference.name == numeric["evidence"],
+                    "reference is not the evidence archive of the contract")
+            with open_evidence(args.reference) as evidence:
+                for scene, (first, end) in FIXED_SCENES.items():
+                    try:
+                        folder = args.raw / scene / "raw"
+                        times = read_fixed_trace(folder, scene, total)
+                        usable = times[base["collection"]["warmup"]:] if mode == "formal" else times
+                        scene_p50[scene] = median(usable)
+                        timing.append((scene, len(usable), median(usable), min(usable), max(usable)))
+                        different = []
+                        for tensor, width in FIXED_WIDTHS.items():
+                            name = "hidden_out" if tensor == "hidden_out" else tensor[0]
+                            files = [(folder / f"rep{rep}.{name}.u16").read_bytes() for rep in range(total)]
+                            different += [f"{tensor} rep{r}" for r in range(1, total) if files[r] != files[0]]
+                            rows = [encodings["short_l0" if scene == "short" and p == 0 else scene + "_stateful"]
+                                    ["tensors"][tensor] for p in range(first, end)]
+                            limits = numeric["tensors"][tensor]
+                            # Repetitions are bound by the identity item, so the first one carries the numbers.
+                            passed, worst, middle, largest, rejected = judge_fixed_numeric(
+                                array.array("H", files[0]), evidence.codes(scene, tensor), rows, width, limits)
+                            judge(f"numeric.{scene}.{tensor}", passed,
+                                  f"relative_l2={worst:.6g} median={middle:.6g} max_abs={largest:.6g} "
+                                  f"rows={rejected}",
+                                  " ".join(f"{k}<={v:g}" for k, v in limits.items()))
+                        judge(f"repeat.{scene}", not different, "; ".join(different) or f"reps={total}",
+                              "identical bytes")
+                    except (OSError, ValueError, KeyError) as error:
+                        judge(f"numeric.{scene}", False, str(error))
+        except (OSError, ValueError, KeyError) as error:
+            judge("reference", False, str(error))
+    if contract["status"] != "READY":
+        judge("contract.not_ready", False, contract["reason"], f"status={contract['status']}")
+    accepted = all(row[1] == "PASS" for row in verdict)
+    verdict.append(("acceptance", "PASS" if accepted else "FAIL", f"contract_sha256={digest(path)}", ""))
     args.output.mkdir()
     with (args.output / "verdict.tsv").open("w", newline="") as outfile:
         writer = csv.writer(outfile, delimiter="\t", lineterminator="\n")
         writer.writerow(["item", "status", "observed", "limit"])
         writer.writerows(verdict)
-    for item, status, observed, limit in verdict + write_targets(args.output, identity, {}):
+    # Wall time is recorded only: no performance line is frozen for this route.
+    with (args.output / "timing.tsv").open("w", newline="") as outfile:
+        writer = csv.writer(outfile, delimiter="\t", lineterminator="\n")
+        writer.writerow(["scene", "reps", "p50_ms", "min_ms", "max_ms"])
+        for scene, n, *values in timing:
+            writer.writerow([scene, n, *(f"{x:.6f}" for x in values)])
+    for item, status, observed, limit in verdict + write_targets(args.output, identity, scene_p50):
         print("  ".join(x for x in (status, item, observed, limit and f"(limit {limit})") if x))
-    return False
+    return accepted
 
 
 def summarize(args):
@@ -248,7 +359,7 @@ def summarize(args):
     except (OSError, ValueError) as error:
         identity_error = str(error)
     if identity and identity["route"] == FIXED_ROUTE:
-        return reject_unready(args, identity)
+        return judge_fixed(args, identity)
     contract = json.loads(CONTRACT.read_text())
     accuracy, performance = contract["accuracy"], contract["performance"]
     verdict = []

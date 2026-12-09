@@ -84,9 +84,11 @@
 
 - `dynamic_a16_v1`：当前默认实现，按 `acceptance.json` 验收，不得带任何
   `-DDECODER_BLOCK_` 选项；
-- `qnn_aligned_fixed_a16_v1`：固定编码路线，按 `qnn_aligned_acceptance.json` 验收。该
-  契约目前为 `NOT_READY`，这类结果一律不通过，也不做精度和性能比较；构建脚本在本
-  阶段不接受它的构建选项。
+- `qnn_aligned_fixed_a16_v1`：固定编码路线，按 `qnn_aligned_acceptance.json` 验收，只含
+  short 和 long。`tools/summarize.py` 的参考参数为该契约指定的 QNN 证据归档，逐项判定
+  身份、采集、设备、输入、环境、`numeric.<场景>.<张量>` 和 `repeat.<场景>`；耗时只写入
+  `timing.tsv`，不设性能线。契约为 `NOT_READY` 时另记 `contract.not_ready`，总结论一律不
+  通过。构建选项为 `-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16`，不能与其他开关混用。
 
 两个字段都缺失且不带 `-DDECODER_BLOCK_` 选项的旧结果包按 `dynamic_a16_v1`、
 `regression_default` 处理。只记录其一或路线未知时 `build` 项判失败。

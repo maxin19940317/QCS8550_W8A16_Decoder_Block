@@ -224,10 +224,11 @@ class AcceptanceTest(unittest.TestCase):
 
         accepted, verdict, _ = self.build_row(fixed)
         self.assertFalse(accepted)
-        self.assertEqual(verdict["build"], "PASS")
+        self.assertEqual(verdict["build"], "FAIL")  # Its recorded sources are those of the dynamic route.
         self.assertEqual(verdict["contract.not_ready"], "FAIL")
         self.assertEqual(verdict["acceptance"], "FAIL")
-        self.assertFalse([item for item in verdict if item.startswith(("accuracy.", "performance."))])
+        # A dynamic-shaped bundle is never judged by the dynamic items.
+        self.assertFalse([item for item in verdict if item.startswith(("accuracy.", "kv.", "performance."))])
 
     def test_slow_run_fails_performance(self):
         # Two calls of 3 s each exceed every scene limit; prefill has one measured and one next call.

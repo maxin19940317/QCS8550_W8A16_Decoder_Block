@@ -23,6 +23,15 @@ def is_within(path, parent):
         return False
 
 
+FIXED_ROUTE = "qnn_aligned_fixed_a16_v1"
+
+
+def route_of(build_identity):
+    """The route a build identity names; builds that predate the field are dynamic."""
+    found = re.findall(r"^route (\S+)$", build_identity, re.M)
+    return found[0] if len(found) == 1 else "dynamic_a16_v1"
+
+
 def write_call(path, result):
     path.write_text(result.stdout + result.stderr)
 
@@ -43,11 +52,24 @@ def run(args):
         raise ValueError("output directory must be inside build/")
     if args.transport <= 0:
         raise ValueError("an explicit positive transport ID is required")
+    identity = (args.build / "build-identity.txt").read_text()
+    fixed = route_of(identity) == FIXED_ROUTE
+    if fixed != (args.fixed_inputs is not None):
+        raise ValueError("--fixed-inputs is required by the fixed route and only by it")
+    if fixed:
+        scenes = ("short", "long")
+        inputs = {name: args.inputs / name for name in ("hidden_short.f32", "hidden_long.f32")}
+        inputs.update({name: args.fixed_inputs / name for name in
+                       ("fixed_weights.bin", "fixed_c512.bin", "fixed_c4096.bin", "fixed_prefix_k.u16",
+                        "fixed_prefix_v.u16")})
+    else:
+        scenes = ("short", "long", "prefill")
+        inputs = {name: args.inputs / name for name in
+                  ("weights.bin", "constants.bin", "hidden_short.f32", "hidden_long.f32", "hidden_next.f32")}
     files = {
         "decoder_block_host": args.build / "decoder_block_host",
         "libqcs_decoder_block_skel.so": args.build / "libqcs_decoder_block_skel.so",
-        **{name: args.inputs / name for name in
-           ("weights.bin", "constants.bin", "hidden_short.f32", "hidden_long.f32", "hidden_next.f32")},
+        **inputs,
     }
     local = {name: digest(path) for name, path in files.items()}
     build_hash = dict(reversed(line.split(maxsplit=1))
@@ -99,12 +121,12 @@ def run(args):
 
     record_environment("env-before.txt")
 
-    for scene in ("short", "long", "prefill"):
+    for scene in scenes:
         folder = out / scene
         folder.mkdir()
         call("shell", f"mkdir {remote}/{scene}")
         cmd = (f"cd {remote}/{scene} && ADSP_LIBRARY_PATH={remote} "
-               f"timeout 1800 ../decoder_block_host {scene} {args.mode}; "
+               f"timeout {3600 if fixed else 1800} ../decoder_block_host {scene} {args.mode}; "
                "rc=$?; echo DECODER_BLOCK_RC=$rc; exit $rc")
         (folder / "command.txt").write_text(cmd + "\n")
         result = call("shell", cmd, check=False)
@@ -117,10 +139,13 @@ def run(args):
         raw = folder / "raw"
         required = ["steps.tsv"]
         for rep in range(1 if args.mode == "smoke" else 6):
+            if fixed:
+                required.extend(f"rep{rep}.{x}.u16" for x in ("hidden_out", "k", "v"))
+                continue
             required.extend(f"rep{rep}.{x}.f32" for x in ("y", "k", "v"))
             if scene == "prefill":
                 required.append(f"rep{rep}.next_y.f32")
-        if scene == "long":
+        if scene == "long" and not fixed:
             required.extend(["rep0.initial_k.f32", "rep0.initial_v.f32"])
         if any(not (raw / name).is_file() or (raw / name).stat().st_size == 0 for name in required):
             raise RuntimeError(f"{scene}: missing or empty device output")
@@ -129,7 +154,7 @@ def run(args):
     write_call(out / "cleanup.txt", cleanup)
     if cleanup.returncode:
         raise RuntimeError("device output was collected but remote cleanup failed")
-    (out / "completed.txt").write_text(f"{args.mode} short long prefill\n")
+    (out / "completed.txt").write_text(f"{args.mode} {' '.join(scenes)}\n")
 
 
 def main():
@@ -138,6 +163,7 @@ def main():
     parser.add_argument("--transport", type=int, required=True)
     parser.add_argument("--build", type=Path, required=True)
     parser.add_argument("--inputs", type=Path, required=True)
+    parser.add_argument("--fixed-inputs", type=Path, help="images of the fixed route")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--mode", choices=("smoke", "formal"), required=True)
     try:

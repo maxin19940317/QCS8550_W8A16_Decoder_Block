@@ -2,7 +2,7 @@
   "version": 2,
   "route": "qnn_aligned_fixed_a16_v1",
   "status": "NOT_READY",
-  "reason": "device_route_not_implemented",
+  "reason": "device_numeric_acceptance_pending",
   "numeric": {
     "baseline": "qnn_device_outputs",
     "evidence": "qnn-evidence/qnn-0.3c-formal-d2.tar.gz",

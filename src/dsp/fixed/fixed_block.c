@@ -1,5 +1,6 @@
 // RMSNorm, q/k/v, RoPE, attention, o, residual, RMSNorm, SwiGLU, down, residual, in the QNN node order.
 #include "fixed_block.h"
+#include "fixed_attention.h"
 #include "fixed_kernels.h"
 #include "fixed_profile.h"
 #include "fixed_project.h"
@@ -51,11 +52,9 @@ struct constant {
 struct scratch {
     uint16_t hidden[HIDDEN], rms[HIDDEN], q_split[HIDDEN], q[HIDDEN], k_split[KV], k[KV], v_split[KV];
     uint16_t swap[HIDDEN], signed_[HIDDEN], by_cos[HIDDEN], by_sin[HIDDEN], q_rope[HIDDEN], k_out[KV], v_out[KV];
-    uint16_t qk[DECODER_BLOCK_CAPACITY], scaled[DECODER_BLOCK_CAPACITY], masked[DECODER_BLOCK_CAPACITY];
-    uint16_t probabilities[DECODER_BLOCK_CAPACITY];
     uint16_t av[HIDDEN], o[HIDDEN], residual[HIDDEN], gate[FFN], up[FFN], sigmoid[FFN], silu[FFN], product[FFN];
     uint16_t out[HIDDEN];
-    float real[FFN];  // Also holds one Softmax row: FFN exceeds DECODER_BLOCK_CAPACITY.
+    float real[FFN];
 };
 
 struct fixed_block {
@@ -70,7 +69,8 @@ struct fixed_block {
     struct fixed_projection w[7];
     struct fixed_projector *projector;
     uint16_t *cos, *sin, *keys, *values;
-    uint8_t *k_narrow, *v_narrow;  // [kv_head][row][head_dim] of the current call.
+    uint8_t *k8_rows, *v8_rows;  // Converted history, [kv_head][capacity][head_dim].
+    int32_t *k_sums;             // [kv_head][capacity]
     struct scratch s;
 };
 
@@ -307,8 +307,9 @@ static int load_weights(struct fixed_block *b, const uint8_t *image) {
 
 void fixed_block_destroy(struct fixed_block *b) {
     if (!b) return;
-    free(b->v_narrow);
-    free(b->k_narrow);
+    free(b->k_sums);
+    free(b->v8_rows);
+    free(b->k8_rows);
     free(b->values);
     free(b->keys);
     free(b->sin);
@@ -334,9 +335,10 @@ int fixed_block_create(const void *weights, size_t weight_bytes, const void *pro
         const size_t rows = b->capacity;
         b->keys = malloc(rows * KV * sizeof *b->keys);
         b->values = malloc(rows * KV * sizeof *b->values);
-        b->k_narrow = malloc(rows * KV);
-        b->v_narrow = malloc(rows * KV);
-        if (!b->keys || !b->values || !b->k_narrow || !b->v_narrow) {
+        b->k8_rows = memalign(128, rows * KV);
+        b->v8_rows = memalign(128, rows * KV);
+        b->k_sums = malloc(rows * KV_HEADS * sizeof *b->k_sums);
+        if (!b->keys || !b->values || !b->k8_rows || !b->v8_rows || !b->k_sums) {
             status = DECODER_BLOCK_RESOURCE;
         } else {
             status = load_weights(b, weights);
@@ -351,11 +353,25 @@ int fixed_block_create(const void *weights, size_t weight_bytes, const void *pro
     return DECODER_BLOCK_OK;
 }
 
+// Converts one stored row into the attention buffers. Every graph reads it in the stateful K/V encodings.
+static void convert_row(struct fixed_block *b, size_t row, const uint16_t *k, const uint16_t *v) {
+    const struct fixed_encoding *t = b->graphs[STATEFUL].t;
+    for (size_t g = 0; g < KV_HEADS; ++g) {
+        const size_t at = (g * b->capacity + row) * HEAD;
+        fixed_narrow(k + g * HEAD, HEAD, t[T_k_expand], b->k8, b->k8_rows + at);
+        fixed_narrow(v + g * HEAD, HEAD, t[T_v_expand], b->v8, b->v8_rows + at);
+        int32_t sum = 0;
+        for (size_t i = 0; i < HEAD; ++i) sum += b->k8_rows[at + i];
+        b->k_sums[g * b->capacity + row] = sum;
+    }
+}
+
 int fixed_block_write_kv(struct fixed_block *b, unsigned rows, const uint16_t *k, const uint16_t *v) {
     if (!b || rows > b->capacity || (rows && (!k || !v))) return DECODER_BLOCK_ARGUMENT;
     if (rows) {
         memcpy(b->keys, k, (size_t)rows * KV * sizeof *k);
         memcpy(b->values, v, (size_t)rows * KV * sizeof *v);
+        for (unsigned row = 0; row < rows; ++row) convert_row(b, row, k + (size_t)row * KV, v + (size_t)row * KV);
     }
     b->length = rows;
     return DECODER_BLOCK_OK;
@@ -391,56 +407,6 @@ static void rope(struct fixed_block *b, const struct fixed_encoding *t, const ui
     fixed_mul(x, in, cos, HEAD, n, t[by_cos], s->by_cos);
     fixed_mul(s->signed_, t[signed_id], sin, HEAD, n, t[by_sin], s->by_sin);
     fixed_add(s->by_cos, t[by_cos], s->by_sin, t[by_sin], n, n, out, y);
-}
-
-// Attention of one head over `len` rows; the narrow K/V of its group are already prepared.
-static void attend(struct fixed_block *b, const struct fixed_encoding *t, int first, size_t head, size_t len) {
-    struct scratch *s = &b->s;
-    const size_t group = head / (HEADS / KV_HEADS);
-    const uint8_t *k = b->k_narrow + group * len * HEAD, *v = b->v_narrow + group * len * HEAD;
-    const uint16_t *q = s->q_rope + head * HEAD;
-    const double score = b->k8.scale * t[T_q_rope].scale / t[T_qk].scale;
-    for (size_t j = 0; j < len; ++j) {
-        int64_t product = 0, sum = 0;
-        for (size_t i = 0; i < HEAD; ++i) {
-            const int32_t weight = k[j * HEAD + i] + b->k8.offset;
-            product += (int64_t)weight * q[i];
-            sum += weight;
-        }
-        s->qk[j] = fixed_product_code(product, sum, t[T_q_rope].offset, score, t[T_qk]);
-    }
-    fixed_mul(s->qk, t[T_qk], &b->attention_scale, 1, len, t[T_scaled_qk], s->scaled);
-    struct fixed_encoding in = t[T_scaled_qk];
-    const uint16_t *scores = s->scaled;
-    if (!first) {
-        fixed_add(s->scaled, in, &b->mask_code, b->mask, 1, len, b->masked_qk, s->masked);
-        in = b->masked_qk;
-        scores = s->masked;
-    }
-    FIXED_LAP(SCORE);
-    fixed_softmax(scores, len, in, t[T_attention_probs], s->real, s->probabilities);
-    FIXED_LAP(SOFTMAX);
-    const double value = b->v8.scale * t[T_attention_probs].scale / t[T_av].scale;
-    for (size_t i = 0; i < HEAD; ++i) {
-        int64_t product = 0, sum = 0;
-        for (size_t j = 0; j < len; ++j) {
-            const int32_t weight = v[j * HEAD + i] + b->v8.offset;
-            product += (int64_t)weight * s->probabilities[j];
-            sum += weight;
-        }
-        s->av[head * HEAD + i] = fixed_product_code(product, sum, t[T_attention_probs].offset, value, t[T_av]);
-    }
-    FIXED_LAP(AV);
-}
-
-static void narrow_history(const uint16_t *rows, size_t length, const uint16_t *now, struct fixed_encoding in,
-                           struct fixed_encoding out, uint8_t *narrow) {
-    const size_t len = length + 1;
-    for (size_t g = 0; g < KV_HEADS; ++g) {
-        for (size_t j = 0; j < length; ++j)
-            fixed_narrow(rows + j * KV + g * HEAD, HEAD, in, out, narrow + (g * len + j) * HEAD);
-        fixed_narrow(now + g * HEAD, HEAD, in, out, narrow + (g * len + length) * HEAD);
-    }
 }
 
 int fixed_block_run(struct fixed_block *b, unsigned expected, const float *hidden, uint16_t *output) {
@@ -479,10 +445,15 @@ int fixed_block_run(struct fixed_block *b, unsigned expected, const float *hidde
     rope(b, t, s->k, KV_HEADS, T_k_rope_signed, cos, sin, t[T_k], t[T_k_out], s->k_out);
     FIXED_LAP(BIAS_ROPE);
 
-    narrow_history(b->keys, expected, s->k_out, t[T_k_expand], b->k8, b->k_narrow);
-    narrow_history(b->values, expected, s->v_out, t[T_v_expand], b->v8, b->v_narrow);
-    FIXED_LAP(NARROW);
-    for (size_t h = 0; h < HEADS; ++h) attend(b, t, first, h, (size_t)expected + 1);
+    // The current row lies past the committed length until the call succeeds.
+    convert_row(b, expected, s->k_out, s->v_out);
+    FIXED_LAP(BIAS_ROPE);
+    const struct fixed_attention attention = {
+        b->k8_rows, b->v8_rows, b->k_sums, b->capacity, (size_t)expected + 1, s->q_rope,
+        t[T_q_rope], b->k8, b->v8, t[T_qk], t[T_scaled_qk], b->masked_qk, b->mask, t[T_attention_probs], t[T_av],
+        b->mask_code, b->attention_scale, first, s->av};
+    fixed_pool_attend(b->projector, &attention);
+    FIXED_LAP(ATTENTION);
 
     project(b, W_o, s->av, t[T_o_in_2d], t[T_o], s->o);
     fixed_add(s->o, t[T_o], s->hidden, t[T_hidden_in], HIDDEN, HIDDEN, t[T_residual1], s->residual);

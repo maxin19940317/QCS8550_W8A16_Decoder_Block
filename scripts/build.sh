@@ -52,8 +52,8 @@ if [[ $route == dynamic_a16_v1 ]]; then
     headers=("$dsp/"{attention_hvx.h,attention_split.h,ffn_parallel.h,worker_pool.h,decoder_block.h,linear_hvx.h,kernels.h})
 else
     sources=("$rpc_src/service_fixed.c" "$dsp/fixed/fixed_block.c" "$dsp/fixed/fixed_kernels.c"
-             "$dsp/fixed/fixed_project.c" "$dsp/linear_hvx.c")
-    headers=("$dsp/decoder_block.h" "$dsp/linear_hvx.h" "$dsp/fixed/"{fixed_block.h,fixed_kernels.h,fixed_profile.h,fixed_project.h})
+             "$dsp/fixed/fixed_project.c" "$dsp/fixed/fixed_attention.c" "$dsp/linear_hvx.c")
+    headers=("$dsp/decoder_block.h" "$dsp/linear_hvx.h" "$dsp/fixed/"{fixed_attention.h,fixed_block.h,fixed_kernels.h,fixed_profile.h,fixed_project.h})
     flags+=(-DFIXED_THREADS)  # Not a host switch: only the DSP has the worker threads.
 fi
 objects=()

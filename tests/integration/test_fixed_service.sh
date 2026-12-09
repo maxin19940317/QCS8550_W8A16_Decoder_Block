@@ -11,14 +11,14 @@ python3 "$root/tests/integration/fixed_images.py" "$out"
 "$sdk/ipc/fastrpc/qaic/Ubuntu/qaic" -I "$sdk/incs" -o "$out" "$root/src/rpc/qcs_decoder_block.idl"
 gcc -std=gnu99 -O2 -ffp-contract=off -Wall -Wextra -Werror -I"$root/src/dsp" -I"$out" \
     -isystem "$sdk/incs" -isystem "$sdk/incs/stddef" "$root/src/rpc/service_fixed.c" \
-    "$root/src/dsp/fixed/fixed_block.c" "$root/src/dsp/fixed/fixed_kernels.c" "$root/src/dsp/fixed/fixed_project.c" \
+    "$root/src/dsp/fixed/fixed_block.c" "$root/src/dsp/fixed/fixed_kernels.c" "$root/src/dsp/fixed/fixed_project.c" "$root/src/dsp/fixed/fixed_attention.c" \
     "$root/tests/integration/test_fixed_service.c" -lm -o "$out/service"
 "$out/service" "$out/fixed_weights.bin" "$out/fixed_c512.bin"
 
 # The host program linked straight to the service: both scenes end to end, without a device.
 gcc -std=gnu11 -O2 -ffp-contract=off -Wall -Wextra -Werror -I"$root/src/dsp" -I"$root/src/host" -I"$out" \
     -isystem "$sdk/incs" -isystem "$sdk/incs/stddef" "$root/src/host/fixed.c" "$root/src/rpc/service_fixed.c" \
-    "$root/src/dsp/fixed/fixed_block.c" "$root/src/dsp/fixed/fixed_kernels.c" "$root/src/dsp/fixed/fixed_project.c" \
+    "$root/src/dsp/fixed/fixed_block.c" "$root/src/dsp/fixed/fixed_kernels.c" "$root/src/dsp/fixed/fixed_project.c" "$root/src/dsp/fixed/fixed_attention.c" \
     "$root/tests/integration/fixed_loopback.c" -lm -o "$out/host"
 rm -rf "$out/run"
 mkdir -p "$out/run/short" "$out/run/long"
@@ -43,7 +43,8 @@ echo "fixed host: PASS"
 "$tool/hexagon-clang.exe" -mv73 -mhvx -mhvx-length=128B -O2 -fno-fast-math -ffp-contract=off -fno-vectorize -fno-slp-vectorize \
     -std=gnu99 -Wall -Wextra -Werror -I"$(wslpath -w "$root/src/dsp")" \
     "$(wslpath -w "$root/src/dsp/fixed/fixed_block.c")" "$(wslpath -w "$root/src/dsp/fixed/fixed_kernels.c")" \
-    "$(wslpath -w "$root/src/dsp/fixed/fixed_project.c")" "$(wslpath -w "$root/src/dsp/linear_hvx.c")" \
+    "$(wslpath -w "$root/src/dsp/fixed/fixed_project.c")" "$(wslpath -w "$root/src/dsp/fixed/fixed_attention.c")" \
+    "$(wslpath -w "$root/src/dsp/linear_hvx.c")" \
     "$(wslpath -w "$root/tests/unit/test_fixed_block.c")" -lm -o "$(wslpath -w "$out/block.elf")"
 # The simulator does not forward the program status, so the summary line decides.
 (cd "$out" && "$tool/hexagon-sim.exe" -mv73 block.elf -- fixed_weights.bin fixed_c512.bin fixed_c4096.bin) \

@@ -78,6 +78,7 @@ class FixedRouteTest(unittest.TestCase):
         binary = self.build / "block"
         subprocess.run(["gcc", "-std=gnu99", *FLAGS, "-I", str(DSP), str(DSP / "fixed/fixed_kernels.c"),
                         str(DSP / "fixed/fixed_block.c"), str(DSP / "fixed/fixed_project.c"),
+                        str(DSP / "fixed/fixed_attention.c"),
                         str(ROOT / "tests/unit/test_fixed_block.c"), "-lm",
                         "-o", str(binary)], check=True)
         run = subprocess.run([str(binary), *paths], stdout=subprocess.PIPE, stderr=subprocess.PIPE)

@@ -20,12 +20,14 @@ struct job {
     struct fixed_encoding in, out;
     uint16_t *y;
     int64_t *sum;
+    const struct fixed_attention *attention;  // non-NULL selects the heads instead of a projection
 };
 
 // Scratch of one part.
 struct part {
     uint8_t low[DECODER_BLOCK_FFN] __attribute__((aligned(128)));
     int8_t high[DECODER_BLOCK_FFN] __attribute__((aligned(128)));
+    struct fixed_attention_scratch attention;
 #ifdef FIXED_THREADS
     qurt_sem_t start, done;
     qurt_thread_t id;
@@ -43,6 +45,11 @@ struct fixed_projector {
 };
 
 static void run_part(const struct job *j, int index, struct part *scratch) {
+    if (j->attention) {
+        for (size_t head = (size_t)index; head < DECODER_BLOCK_HIDDEN / DECODER_BLOCK_HEAD; head += PARTS)
+            fixed_attend(j->attention, head, &scratch->attention);
+        return;
+    }
     const struct fixed_projection *w = j->w;
     const size_t count = w->rows / PARTS, first = (size_t)index * count;
 #ifdef __HVX__
@@ -55,7 +62,6 @@ static void run_part(const struct job *j, int index, struct part *scratch) {
                                      (double)w->scales[n] * j->in.scale / j->out.scale, j->out);
     }
 #else
-    (void)scratch;
     fixed_matmul(w->codes + first * w->width, w->scales + first, count, w->width, j->x, j->in, j->out, j->y + first);
 #endif
 }
@@ -140,18 +146,27 @@ int fixed_projector_create(struct fixed_projector **out) {
     return DECODER_BLOCK_OK;
 }
 
+static void dispatch(struct fixed_projector *p, const struct job *job) {
+#ifdef FIXED_THREADS
+    for (int i = 1; i < PARTS; ++i) {
+        p->part[i]->job = job;
+        qurt_sem_up(&p->part[i]->start);
+    }
+    run_part(job, 0, p->part[0]);
+    for (int i = 1; i < PARTS; ++i) qurt_sem_down(&p->part[i]->done);
+#else
+    for (int i = 0; i < PARTS; ++i) run_part(job, i, p->part[i]);
+#endif
+}
+
 void fixed_project(struct fixed_projector *p, const struct fixed_projection *w, const uint16_t *x,
                    struct fixed_encoding in, struct fixed_encoding out, uint16_t *y) {
     for (size_t k = 0; k < w->width; ++k) p->centered[k] = (int16_t)((int32_t)x[k] - 32768);
-    const struct job job = {w, x, p->centered, in, out, y, p->sum};
-#ifdef FIXED_THREADS
-    for (int i = 1; i < PARTS; ++i) {
-        p->part[i]->job = &job;
-        qurt_sem_up(&p->part[i]->start);
-    }
-    run_part(&job, 0, p->part[0]);
-    for (int i = 1; i < PARTS; ++i) qurt_sem_down(&p->part[i]->done);
-#else
-    for (int i = 0; i < PARTS; ++i) run_part(&job, i, p->part[i]);
-#endif
+    const struct job job = {w, x, p->centered, in, out, y, p->sum, NULL};
+    dispatch(p, &job);
+}
+
+void fixed_pool_attend(struct fixed_projector *p, const struct fixed_attention *a) {
+    const struct job job = {.attention = a};
+    dispatch(p, &job);
 }

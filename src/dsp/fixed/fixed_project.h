@@ -3,6 +3,7 @@
 // builds run the parts on QuRT workers, other builds run them in order, so the codes do not depend on it.
 #ifndef DECODER_BLOCK_FIXED_PROJECT_H
 #define DECODER_BLOCK_FIXED_PROJECT_H
+#include "fixed_attention.h"
 #include "fixed_kernels.h"
 #include <stddef.h>
 #include <stdint.h>
@@ -21,4 +22,6 @@ void fixed_projector_destroy(struct fixed_projector *p);
 // `rows` must be a multiple of the part count and `width` of 128.
 void fixed_project(struct fixed_projector *p, const struct fixed_projection *w, const uint16_t *x,
                    struct fixed_encoding in, struct fixed_encoding out, uint16_t *y);
+// Runs every attention head on the same workers.
+void fixed_pool_attend(struct fixed_projector *p, const struct fixed_attention *a);
 #endif

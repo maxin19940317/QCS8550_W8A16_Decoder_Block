@@ -5,8 +5,7 @@
 
 // Order of the ticks; they fill the DECODER_BLOCK_SEGMENTS slots of the response from the front.
 #define FIXED_SEGMENTS(X) \
-    X(PREP) X(PROJECT) X(BIAS_ROPE) X(NARROW) X(SCORE) X(SOFTMAX) X(AV) X(MIDDLE) X(SWIGLU) \
-    X(COMMIT)
+    X(PREP) X(PROJECT) X(BIAS_ROPE) X(ATTENTION) X(MIDDLE) X(SWIGLU) X(COMMIT)
 #define FIXED_ID(name) FIXED_SEG_##name,
 enum { FIXED_SEGMENTS(FIXED_ID) FIXED_SEGMENT_COUNT };
 #undef FIXED_ID

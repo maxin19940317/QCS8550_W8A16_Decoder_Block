@@ -16,6 +16,7 @@ from verify_bundle import manifest_group, manifest_inputs
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ("src/dsp/fixed/fixed_kernels.c", "src/dsp/fixed/fixed_block.c", "src/dsp/fixed/fixed_project.c",
+           "src/dsp/fixed/fixed_attention.c",
            "tools/fixed_host.c")
 SCENES = {"short": (512, 0, 512), "long": (4096, PREFIX_ROWS, 128)}
 WIDTHS = {"hidden_out": 896, "k_out": 128, "v_out": 128}

@@ -23,6 +23,40 @@
     "unlocked_clock_classification": "ADVISORY"
   },
   "profiles": {"balanced": null, "latency": null},
+  "short_candidate": {
+    "status": "OFFLINE_CANDIDATE",
+    "proposed_profile": "balanced",
+    "runner_options": {"timing": "complete-call", "perf": "none", "rpcmem": "libcdsprpc.so"},
+    "runner_source_commit": "1792da0046e8120d202f5428c71ba8dd8f76e5c1",
+    "runner_sha256": "359da534f33cfe24921fb1e92eca90f4052fec7f71d6dbcd1666141285730812",
+    "rehearsal_collector_sha256": "e4aedfe3f8d1327dfdc51c1adc984ababa4db7b339a9914839d7182534a936b3",
+    "sdk_version": "2.34.0.250424",
+    "sdk_files_sha256": {
+      "libQnnHtp.so": "ab2c47da90072d3b18c904f5ade34efce32ef27dbee01941e3a9dd17223d76f5",
+      "libQnnSystem.so": "ec3f3c61e04754645ae2d2d4f97981dfd29d4c91a1b82d3fb4ca40c2c9ab4c37",
+      "libQnnHtpV73Stub.so": "97c80e62cfe6e10b24860a5a41f3d271cb131b419cee3bf2f8864ed8471109d5",
+      "libQnnHtpV73Skel.so": "68664240ce331750b0841d62afbb21ff8db6ca723b9c23f3dad894078b481c27"
+    },
+    "graph_source_commit": "145aecfdeb3bb3213d3faf6e30e58717c8c51fdd",
+    "graph_contexts_sha256": {
+      "l0.ctx.bin": "3fa5e565331cc69365be29d06718aa6665437359721db21664b03ce2a58db42c",
+      "stateful.ctx.bin": "13595c9444129d3493867cc14040619b606690f56169304e6e840ab3f4c4669e"
+    },
+    "input_manifest_keys": ["source/model.safetensors", "hidden_short.f32"],
+    "initial_kv": "empty",
+    "reference_candidate": {
+      "source_commit": "d6098ff4efc924d59aef50416ae6b65072e522c9",
+      "policy": "fp64_combined_half_away",
+      "graph_inputs_archive": "qnn-evidence/qnn-0.3c-formal-d2.tar.gz",
+      "identity_sha256": "aecc61553c3815fe4e807497404fd061be477ccee5d88fb2ccd9dcf19840aafc",
+      "numeric_gate_sha256": "466953d8e62b7627dbc4b8940d5afc2cfbf86d7a420835027ffc0261936294bb",
+      "outputs_sha256": {
+        "hidden_out.u16": "2b62e9c063086e9ae80568e7b71be5a5971d669b194dff6d82ebcb0111720baf",
+        "k.u16": "145aff1fe636b0cd1f05997d49f2aee8d61dadff230040712641e6b600986f70",
+        "v.u16": "ae2dcde00f8e7558d189c004de4ef094ec1462aeab2a65fb70d8cdd740c782d0"
+      }
+    }
+  },
   "identity_required": {
     "device": ["product", "arch", "fingerprint", "serial_sha256"],
     "qnn": ["sdk_version", "runtime_files_sha256", "graph_contexts_sha256", "graph_source_commit", "runner_source_commit", "runner_sha256", "collector_sha256", "argv", "environment", "performance_profile"],

@@ -3,6 +3,7 @@
 #ifndef DECODER_BLOCK_FIXED_ATTENTION_H
 #define DECODER_BLOCK_FIXED_ATTENTION_H
 #include "fixed_kernels.h"
+#include "fixed_profile.h"
 #include "decoder_block.h"
 #include <stddef.h>
 #include <stdint.h>
@@ -24,6 +25,9 @@ struct fixed_attention_scratch {
     uint16_t qk[DECODER_BLOCK_CAPACITY], scaled[DECODER_BLOCK_CAPACITY], masked[DECODER_BLOCK_CAPACITY];
     uint16_t probabilities[DECODER_BLOCK_CAPACITY];
     float real[DECODER_BLOCK_CAPACITY];
+#ifdef DECODER_BLOCK_PROFILE
+    uint64_t ticks[FIXED_ATTENTION_TICKS];
+#endif
 };
 
 void fixed_attend(const struct fixed_attention *a, size_t head, struct fixed_attention_scratch *s);

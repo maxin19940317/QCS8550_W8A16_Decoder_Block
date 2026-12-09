@@ -47,6 +47,9 @@ struct fixed_projector {
 
 static void run_part(const struct job *j, int index, struct part *scratch) {
     if (j->attention) {
+#ifdef DECODER_BLOCK_PROFILE
+        for (int i = 0; i < FIXED_ATTENTION_TICKS; ++i) scratch->attention.ticks[i] = 0;
+#endif
         for (size_t head = (size_t)index; head < DECODER_BLOCK_HIDDEN / DECODER_BLOCK_HEAD; head += PARTS)
             fixed_attend(j->attention, head, &scratch->attention);
         return;
@@ -176,6 +179,12 @@ void fixed_project(struct fixed_projector *p, const struct fixed_projection *w, 
 void fixed_pool_attend(struct fixed_projector *p, const struct fixed_attention *a) {
     const struct job job = {.attention = a};
     dispatch(p, &job);
+#ifdef DECODER_BLOCK_PROFILE
+    // Workers only write their own scratch. Initializing the totals is part of FIXED_START.
+    for (int part = 0; part < PARTS; ++part)
+        for (int i = 0; i < FIXED_ATTENTION_TICKS; ++i)
+            fixed_ticks[FIXED_SEG_QK_WORK + i] += p->part[part]->attention.ticks[i];
+#endif
 }
 
 void fixed_pool_swiglu(struct fixed_projector *p, const struct fixed_ffn *f) {

@@ -88,9 +88,23 @@ static void gather(const struct fixed_attention *a, const uint8_t *v, const uint
                                     multiplier, a->av);
 }
 
+#ifdef DECODER_BLOCK_PROFILE
+static inline uint64_t attention_lap(struct fixed_attention_scratch *s, int segment, uint64_t mark) {
+    const uint64_t now = fixed_ticks_now();
+    s->ticks[segment - FIXED_SEG_QK_WORK] += now - mark;
+    return now;
+}
+#endif
+
 void fixed_attend(const struct fixed_attention *a, size_t head, struct fixed_attention_scratch *s) {
     const size_t group = head / GROUP;
+#ifdef DECODER_BLOCK_PROFILE
+    uint64_t mark = fixed_ticks_now();
+#endif
     score(a, a->k8 + group * a->capacity * HEAD, a->k_sums + group * a->capacity, a->q + head * HEAD, s);
+#ifdef DECODER_BLOCK_PROFILE
+    mark = attention_lap(s, FIXED_SEG_QK_WORK, mark);
+#endif
     fixed_mul(s->qk, a->qk, &a->scale, 1, a->len, a->scaled, s->scaled);
     struct fixed_encoding in = a->scaled;
     const uint16_t *scores = s->scaled;
@@ -99,6 +113,15 @@ void fixed_attend(const struct fixed_attention *a, size_t head, struct fixed_att
         in = a->masked;
         scores = s->masked;
     }
+#ifdef DECODER_BLOCK_PROFILE
+    mark = attention_lap(s, FIXED_SEG_SCALE_MASK_WORK, mark);
+#endif
     fixed_softmax(scores, a->len, in, a->probabilities, s->real, s->probabilities);
+#ifdef DECODER_BLOCK_PROFILE
+    mark = attention_lap(s, FIXED_SEG_SOFTMAX_WORK, mark);
+#endif
     gather(a, a->v8 + group * a->capacity * HEAD, s->probabilities, a->out + head * HEAD);
+#ifdef DECODER_BLOCK_PROFILE
+    attention_lap(s, FIXED_SEG_AV_WORK, mark);
+#endif
 }

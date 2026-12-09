@@ -267,7 +267,14 @@ Task 6 第三步（SwiGLU）：silu 只取决于 gate 码值，加载时按每�
 随后的真机 smoke（2026-12-09，提交 `a8fb1ed`，`build/fixed-smoke-a8fb1ed`，未归档）：六个
 `numeric` 项通过，两场景三个输出与 `0926535` 的 formal 归档运行逐字节一致。整场耗时单次
 short 3636.588 ms、long 2301.480 ms（上一版同为单次 smoke：4307.047、2565.061 ms，
-ADVISORY）。本版本尚未做 formal 采集。
+ADVISORY）。
+
+formal 采集与归档（2026-12-09，提交 `a8fb1ed`，`build/fixed-formal-a8fb1ed`）：全部项通过，总结论
+PASS；两场景各 6 次逐字节一致。整场 p50（5 次采样，ADVISORY）short 3707.494 ms、long
+2299.366 ms。归档 `evidence/a8fb1ed-fixed-formal.tar.gz`（7927265 字节）已登记，
+`evidence.py verify` 复验通过；归档只有一份，异机备份未做。当前固定路线以此归档为准，
+`0926535`、`e6967bb` 的归档保留。性能优化到此暂停：未做的是 long 的注意力细分与优化、每步
+FastRPC 开销、投影的 FP64 换算。
 
 ## 风险与停止条件
 

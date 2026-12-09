@@ -1,0 +1,236 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1680 1110" width="1680" height="1110">
+  <style>text { font-family: 'Microsoft YaHei', 'PingFang SC', 'Helvetica Neue', Arial, sans-serif; }</style>
+  <defs>
+    <marker id="ar-hvx" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#2563eb"/>
+    </marker>
+    <marker id="ar-hmx" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#9333ea"/>
+    </marker>
+    <marker id="ar-sc" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#6b7280"/>
+    </marker>
+    <marker id="ar-mem" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#16a34a"/>
+    </marker>
+    <marker id="ar-flow" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#374151"/>
+    </marker>
+  </defs>
+  <rect width="1680" height="1110" fill="#ffffff"/>
+  <text x="840.0" y="42" font-size="20" fill="#111827" font-weight="600" text-anchor="middle">QCS8550 W8A16 Decoder Block 推理流水线：执行单元与内存搬运</text>
+  <text x="840.0" y="68" font-size="13" fill="#6b7280" font-weight="400" text-anchor="middle">单次 decoder_block_run() 调用；投影路径由 DECODER_BLOCK_HMX 构建开关在 HMX 与 HVX 之间选择</text>
+  <text x="60" y="116" font-size="16" fill="#111827" font-weight="600" text-anchor="start">① 阶段流水线（src/dynamic/dsp/decoder_block.c 的 row() 顺序）</text>
+  <rect x="60" y="134" width="172" height="86" rx="8" ry="8" fill="#f9fafb" stroke="#6b7280" stroke-width="1.5"/>
+  <text x="146.0" y="160" font-size="14" fill="#111827" font-weight="600" text-anchor="middle">RmsNorm</text>
+  <rect x="118.0" y="170" width="56" height="20" rx="10" ry="10" fill="#ffffff" stroke="#6b7280" stroke-width="1"/>
+  <text x="146.0" y="184" font-size="11" fill="#6b7280" font-weight="600" text-anchor="middle">标量</text>
+  <text x="146.0" y="208" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">FP64 累加 · H=896</text>
+  <rect x="254" y="134" width="172" height="86" rx="8" ry="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="340.0" y="160" font-size="14" fill="#111827" font-weight="600" text-anchor="middle">量化</text>
+  <rect x="312.0" y="170" width="56" height="20" rx="10" ry="10" fill="#ffffff" stroke="#2563eb" stroke-width="1"/>
+  <text x="340.0" y="184" font-size="11" fill="#2563eb" font-weight="600" text-anchor="middle">HVX</text>
+  <text x="340.0" y="208" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">amax 位序归约 + values</text>
+  <line x1="235" y1="177.0" x2="251" y2="177.0" stroke="flow" stroke-width="1.5" marker-end="url(#ar-flow)"/>
+  <rect x="448" y="134" width="172" height="86" rx="8" ry="8" fill="#faf5ff" stroke="#9333ea" stroke-width="1.5"/>
+  <text x="534.0" y="160" font-size="14" fill="#111827" font-weight="600" text-anchor="middle">Q/K/V 投影</text>
+  <rect x="506.0" y="170" width="56" height="20" rx="10" ry="10" fill="#ffffff" stroke="#9333ea" stroke-width="1"/>
+  <text x="534.0" y="184" font-size="11" fill="#9333ea" font-weight="600" text-anchor="middle">HMX/HVX</text>
+  <text x="534.0" y="208" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">896×896 ×1、128×896 ×2</text>
+  <line x1="429" y1="177.0" x2="445" y2="177.0" stroke="flow" stroke-width="1.5" marker-end="url(#ar-flow)"/>
+  <rect x="642" y="134" width="172" height="86" rx="8" ry="8" fill="#f9fafb" stroke="#6b7280" stroke-width="1.5"/>
+  <text x="728.0" y="160" font-size="14" fill="#111827" font-weight="600" text-anchor="middle">bias + RoPE</text>
+  <rect x="700.0" y="170" width="56" height="20" rx="10" ry="10" fill="#ffffff" stroke="#6b7280" stroke-width="1"/>
+  <text x="728.0" y="184" font-size="11" fill="#6b7280" font-weight="600" text-anchor="middle">标量</text>
+  <text x="728.0" y="208" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">查表旋转</text>
+  <line x1="623" y1="177.0" x2="639" y2="177.0" stroke="flow" stroke-width="1.5" marker-end="url(#ar-flow)"/>
+  <rect x="836" y="134" width="172" height="86" rx="8" ry="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="922.0" y="160" font-size="14" fill="#111827" font-weight="600" text-anchor="middle">QK</text>
+  <rect x="894.0" y="170" width="56" height="20" rx="10" ry="10" fill="#ffffff" stroke="#2563eb" stroke-width="1"/>
+  <text x="922.0" y="184" font-size="11" fill="#2563eb" font-weight="600" text-anchor="middle">HVX</text>
+  <text x="922.0" y="208" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">qf32 树归约 · 64 维</text>
+  <line x1="817" y1="177.0" x2="833" y2="177.0" stroke="flow" stroke-width="1.5" marker-end="url(#ar-flow)"/>
+  <rect x="1030" y="134" width="172" height="86" rx="8" ry="8" fill="#f9fafb" stroke="#6b7280" stroke-width="1.5"/>
+  <text x="1116.0" y="160" font-size="14" fill="#111827" font-weight="600" text-anchor="middle">softmax</text>
+  <rect x="1088.0" y="170" width="56" height="20" rx="10" ry="10" fill="#ffffff" stroke="#6b7280" stroke-width="1"/>
+  <text x="1116.0" y="184" font-size="11" fill="#6b7280" font-weight="600" text-anchor="middle">标量</text>
+  <text x="1116.0" y="208" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">expf 循环</text>
+  <line x1="1011" y1="177.0" x2="1027" y2="177.0" stroke="flow" stroke-width="1.5" marker-end="url(#ar-flow)"/>
+  <rect x="1224" y="134" width="172" height="86" rx="8" ry="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="1310.0" y="160" font-size="14" fill="#111827" font-weight="600" text-anchor="middle">AV</text>
+  <rect x="1282.0" y="170" width="56" height="20" rx="10" ry="10" fill="#ffffff" stroke="#2563eb" stroke-width="1"/>
+  <text x="1310.0" y="184" font-size="11" fill="#2563eb" font-weight="600" text-anchor="middle">HVX</text>
+  <text x="1310.0" y="208" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">qf32 树归约</text>
+  <line x1="1205" y1="177.0" x2="1221" y2="177.0" stroke="flow" stroke-width="1.5" marker-end="url(#ar-flow)"/>
+  <rect x="1418" y="134" width="172" height="86" rx="8" ry="8" fill="#faf5ff" stroke="#9333ea" stroke-width="1.5"/>
+  <text x="1504.0" y="160" font-size="14" fill="#111827" font-weight="600" text-anchor="middle">O 投影</text>
+  <rect x="1476.0" y="170" width="56" height="20" rx="10" ry="10" fill="#ffffff" stroke="#9333ea" stroke-width="1"/>
+  <text x="1504.0" y="184" font-size="11" fill="#9333ea" font-weight="600" text-anchor="middle">HMX/HVX</text>
+  <text x="1504.0" y="208" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">896×896</text>
+  <line x1="1399" y1="177.0" x2="1415" y2="177.0" stroke="flow" stroke-width="1.5" marker-end="url(#ar-flow)"/>
+  <rect x="60" y="248" width="172" height="86" rx="8" ry="8" fill="#f9fafb" stroke="#6b7280" stroke-width="1.5"/>
+  <text x="146.0" y="274" font-size="14" fill="#111827" font-weight="600" text-anchor="middle">残差相加</text>
+  <rect x="118.0" y="284" width="56" height="20" rx="10" ry="10" fill="#ffffff" stroke="#6b7280" stroke-width="1"/>
+  <text x="146.0" y="298" font-size="11" fill="#6b7280" font-weight="600" text-anchor="middle">标量</text>
+  <text x="146.0" y="322" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">+ hidden_in</text>
+  <rect x="254" y="248" width="172" height="86" rx="8" ry="8" fill="#f9fafb" stroke="#6b7280" stroke-width="1.5"/>
+  <text x="340.0" y="274" font-size="14" fill="#111827" font-weight="600" text-anchor="middle">RmsNorm</text>
+  <rect x="312.0" y="284" width="56" height="20" rx="10" ry="10" fill="#ffffff" stroke="#6b7280" stroke-width="1"/>
+  <text x="340.0" y="298" font-size="11" fill="#6b7280" font-weight="600" text-anchor="middle">标量</text>
+  <text x="340.0" y="322" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">norm2</text>
+  <line x1="235" y1="291.0" x2="251" y2="291.0" stroke="flow" stroke-width="1.5" marker-end="url(#ar-flow)"/>
+  <rect x="448" y="248" width="172" height="86" rx="8" ry="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="534.0" y="274" font-size="14" fill="#111827" font-weight="600" text-anchor="middle">量化</text>
+  <rect x="506.0" y="284" width="56" height="20" rx="10" ry="10" fill="#ffffff" stroke="#2563eb" stroke-width="1"/>
+  <text x="534.0" y="298" font-size="11" fill="#2563eb" font-weight="600" text-anchor="middle">HVX</text>
+  <text x="534.0" y="322" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">amax + values</text>
+  <line x1="429" y1="291.0" x2="445" y2="291.0" stroke="flow" stroke-width="1.5" marker-end="url(#ar-flow)"/>
+  <rect x="642" y="248" width="172" height="86" rx="8" ry="8" fill="#faf5ff" stroke="#9333ea" stroke-width="1.5"/>
+  <text x="728.0" y="274" font-size="14" fill="#111827" font-weight="600" text-anchor="middle">GATE/UP 投影</text>
+  <rect x="700.0" y="284" width="56" height="20" rx="10" ry="10" fill="#ffffff" stroke="#9333ea" stroke-width="1"/>
+  <text x="728.0" y="298" font-size="11" fill="#9333ea" font-weight="600" text-anchor="middle">HMX/HVX</text>
+  <text x="728.0" y="322" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">4864×896 ×2 · HVX 4 worker</text>
+  <line x1="623" y1="291.0" x2="639" y2="291.0" stroke="flow" stroke-width="1.5" marker-end="url(#ar-flow)"/>
+  <rect x="836" y="248" width="172" height="86" rx="8" ry="8" fill="#f9fafb" stroke="#6b7280" stroke-width="1.5"/>
+  <text x="922.0" y="274" font-size="14" fill="#111827" font-weight="600" text-anchor="middle">SwiGLU + 量化</text>
+  <rect x="894.0" y="284" width="56" height="20" rx="10" ry="10" fill="#ffffff" stroke="#6b7280" stroke-width="1"/>
+  <text x="922.0" y="298" font-size="11" fill="#6b7280" font-weight="600" text-anchor="middle">标量</text>
+  <text x="922.0" y="322" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">expf · 4 worker 切分</text>
+  <line x1="817" y1="291.0" x2="833" y2="291.0" stroke="flow" stroke-width="1.5" marker-end="url(#ar-flow)"/>
+  <rect x="1030" y="248" width="172" height="86" rx="8" ry="8" fill="#faf5ff" stroke="#9333ea" stroke-width="1.5"/>
+  <text x="1116.0" y="274" font-size="14" fill="#111827" font-weight="600" text-anchor="middle">DOWN 投影</text>
+  <rect x="1088.0" y="284" width="56" height="20" rx="10" ry="10" fill="#ffffff" stroke="#9333ea" stroke-width="1"/>
+  <text x="1116.0" y="298" font-size="11" fill="#9333ea" font-weight="600" text-anchor="middle">HMX/HVX</text>
+  <text x="1116.0" y="322" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">896×4864 · HVX 4 worker</text>
+  <line x1="1011" y1="291.0" x2="1027" y2="291.0" stroke="flow" stroke-width="1.5" marker-end="url(#ar-flow)"/>
+  <rect x="1224" y="248" width="172" height="86" rx="8" ry="8" fill="#f9fafb" stroke="#6b7280" stroke-width="1.5"/>
+  <text x="1310.0" y="274" font-size="14" fill="#111827" font-weight="600" text-anchor="middle">残差相加</text>
+  <rect x="1282.0" y="284" width="56" height="20" rx="10" ry="10" fill="#ffffff" stroke="#6b7280" stroke-width="1"/>
+  <text x="1310.0" y="298" font-size="11" fill="#6b7280" font-weight="600" text-anchor="middle">标量</text>
+  <text x="1310.0" y="322" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">→ hidden_out</text>
+  <line x1="1205" y1="291.0" x2="1221" y2="291.0" stroke="flow" stroke-width="1.5" marker-end="url(#ar-flow)"/>
+  <path d="M 1504.0 220 L 1504.0 234 L 146.0 234 L 146.0 245" fill="none" stroke="#374151" stroke-width="1.5" marker-end="url(#ar-flow)"/>
+  <rect x="1440" y="248" width="180" height="86" rx="8" ry="8" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.5"/>
+  <text x="1530.0" y="274" font-size="13" fill="#111827" font-weight="600" text-anchor="middle">attention 核心不走 HMX</text>
+  <text x="1530.0" y="294" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">QK / AV 是 FP32 qf32，</text>
+  <text x="1530.0" y="310" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">softmax 是标量 expf</text>
+  <text x="1530.0" y="326" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">长上下文 decode 占 65.3%</text>
+  <text x="60" y="392" font-size="16" fill="#111827" font-weight="600" text-anchor="start">② 内存层次与搬运（箭头颜色 = 搬运执行单元）</text>
+  <text x="1620" y="392" font-size="11" fill="#6b7280" font-weight="400" text-anchor="end">KV 缓存由 attention 的 QK/AV 直接读 DDR，不经过 VTCM</text>
+  <rect x="60" y="410" width="1560" height="74" rx="8" ry="8" fill="#f0fdf4" stroke="#15803d" stroke-width="1.5"/>
+  <text x="76" y="440" font-size="14" fill="#15803d" font-weight="600" text-anchor="start">DDR</text>
+  <text x="76" y="462" font-size="11" fill="#6b7280" font-weight="400" text-anchor="start">容量大 · 带宽受限</text>
+  <rect x="60" y="536" width="1560" height="74" rx="8" ry="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="76" y="566" font-size="14" fill="#1d4ed8" font-weight="600" text-anchor="start">VTCM 8 MB</text>
+  <text x="76" y="588" font-size="11" fill="#6b7280" font-weight="400" text-anchor="start">片上紧耦合 · 整向量访问</text>
+  <rect x="60" y="662" width="1560" height="74" rx="8" ry="8" fill="#faf5ff" stroke="#7e22ce" stroke-width="1.5"/>
+  <text x="76" y="692" font-size="14" fill="#7e22ce" font-weight="600" text-anchor="start">片上寄存器</text>
+  <text x="76" y="714" font-size="11" fill="#6b7280" font-weight="400" text-anchor="start">HMX 累加器 / HVX 向量</text>
+  <rect x="280.0" y="428" width="250" height="38" rx="6" ry="6" fill="#ffffff" stroke="#d1d5db" stroke-width="1"/>
+  <text x="405.0" y="452" font-size="12" fill="#111827" font-weight="400" text-anchor="middle">权重 w[op] · INT8 行主序</text>
+  <rect x="550.0" y="428" width="250" height="38" rx="6" ry="6" fill="#ffffff" stroke="#d1d5db" stroke-width="1"/>
+  <text x="675.0" y="452" font-size="12" fill="#111827" font-weight="400" text-anchor="middle">HMX 预排副本 · 约 +15 MB</text>
+  <rect x="820.0" y="428" width="250" height="38" rx="6" ry="6" fill="#ffffff" stroke="#d1d5db" stroke-width="1"/>
+  <text x="945.0" y="452" font-size="12" fill="#111827" font-weight="400" text-anchor="middle">激活 aq · INT16</text>
+  <rect x="1090.0" y="428" width="250" height="38" rx="6" ry="6" fill="#ffffff" stroke="#d1d5db" stroke-width="1"/>
+  <text x="1215.0" y="452" font-size="12" fill="#111827" font-weight="400" text-anchor="middle">KV 缓存 · FP32 × 4096 行</text>
+  <rect x="1360.0" y="428" width="250" height="38" rx="6" ry="6" fill="#ffffff" stroke="#d1d5db" stroke-width="1"/>
+  <text x="1485.0" y="452" font-size="12" fill="#111827" font-weight="400" text-anchor="middle">输出 y · FP32</text>
+  <rect x="280.0" y="554" width="250" height="38" rx="6" ry="6" fill="#ffffff" stroke="#d1d5db" stroke-width="1"/>
+  <text x="405.0" y="578" font-size="12" fill="#111827" font-weight="400" text-anchor="middle">LO 平面 · 56 KB</text>
+  <rect x="550.0" y="554" width="250" height="38" rx="6" ry="6" fill="#ffffff" stroke="#d1d5db" stroke-width="1"/>
+  <text x="675.0" y="578" font-size="12" fill="#111827" font-weight="400" text-anchor="middle">HI 平面 · 56 KB</text>
+  <rect x="820.0" y="554" width="250" height="38" rx="6" ry="6" fill="#ffffff" stroke="#d1d5db" stroke-width="1"/>
+  <text x="945.0" y="578" font-size="12" fill="#111827" font-weight="400" text-anchor="middle">权重 tile · 28 KB/块</text>
+  <rect x="1090.0" y="554" width="250" height="38" rx="6" ry="6" fill="#ffffff" stroke="#d1d5db" stroke-width="1"/>
+  <text x="1215.0" y="578" font-size="12" fill="#111827" font-weight="400" text-anchor="middle">RESULT · 8 KB × 2</text>
+  <rect x="1360.0" y="554" width="250" height="38" rx="6" ry="6" fill="#ffffff" stroke="#d1d5db" stroke-width="1"/>
+  <text x="1485.0" y="578" font-size="12" fill="#111827" font-weight="400" text-anchor="middle">config · 16 KB</text>
+  <rect x="550.0" y="680" width="250" height="38" rx="6" ry="6" fill="#ffffff" stroke="#d1d5db" stroke-width="1"/>
+  <text x="675.0" y="704" font-size="12" fill="#111827" font-weight="400" text-anchor="middle">HMX INT32 累加器 · 64×32</text>
+  <rect x="820.0" y="680" width="250" height="38" rx="6" ry="6" fill="#ffffff" stroke="#d1d5db" stroke-width="1"/>
+  <text x="945.0" y="704" font-size="12" fill="#111827" font-weight="400" text-anchor="middle">HMX bias / config 寄存器</text>
+  <rect x="1090.0" y="680" width="250" height="38" rx="6" ry="6" fill="#ffffff" stroke="#d1d5db" stroke-width="1"/>
+  <text x="1215.0" y="704" font-size="12" fill="#111827" font-weight="400" text-anchor="middle">HVX 向量寄存器 · 128 B × 32</text>
+  <line x1="430" y1="484" x2="430" y2="530" stroke="mem" stroke-width="1.5" marker-end="url(#ar-mem)"/>
+  <rect x="360.21" y="498" width="139.58" height="15" fill="#ffffff" opacity="0.95"/>
+  <text x="430" y="509" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">激活搬入 · HVX 拆平面 + 转置</text>
+  <rect x="507.78999999999996" y="498" width="44" height="18" rx="10" ry="10" fill="#ffffff" stroke="#2563eb" stroke-width="1"/>
+  <text x="529.79" y="512" font-size="11" fill="#2563eb" font-weight="600" text-anchor="middle">HVX</text>
+  <line x1="840" y1="484" x2="840" y2="530" stroke="mem" stroke-width="1.5" marker-end="url(#ar-mem)"/>
+  <rect x="749.75" y="498" width="180.5" height="15" fill="#ffffff" opacity="0.95"/>
+  <text x="840" y="509" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">权重搬入 · HVX 整向量 + prefetch</text>
+  <rect x="938.25" y="498" width="44" height="18" rx="10" ry="10" fill="#ffffff" stroke="#2563eb" stroke-width="1"/>
+  <text x="960.25" y="512" font-size="11" fill="#2563eb" font-weight="600" text-anchor="middle">HVX</text>
+  <line x1="1250" y1="536" x2="1250" y2="490" stroke="mem" stroke-width="1.5" marker-end="url(#ar-mem)"/>
+  <rect x="1146.11" y="498" width="207.78" height="15" fill="#ffffff" opacity="0.95"/>
+  <text x="1250" y="509" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">merge_row 写回 · RESULT → INT64</text>
+  <rect x="1361.89" y="498" width="44" height="18" rx="10" ry="10" fill="#ffffff" stroke="#2563eb" stroke-width="1"/>
+  <text x="1383.89" y="512" font-size="11" fill="#2563eb" font-weight="600" text-anchor="middle">HVX</text>
+  <line x1="430" y1="610" x2="430" y2="656" stroke="mem" stroke-width="1.5" marker-end="url(#ar-mem)"/>
+  <rect x="346.57" y="624" width="166.85999999999999" height="15" fill="#ffffff" opacity="0.95"/>
+  <text x="430" y="635" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">mm_u8i8 · 激活 tile → 累加器</text>
+  <rect x="521.43" y="624" width="44" height="18" rx="10" ry="10" fill="#ffffff" stroke="#9333ea" stroke-width="1"/>
+  <text x="543.43" y="638" font-size="11" fill="#9333ea" font-weight="600" text-anchor="middle">HMX</text>
+  <line x1="840" y1="662" x2="840" y2="616" stroke="mem" stroke-width="1.5" marker-end="url(#ar-mem)"/>
+  <rect x="756.57" y="624" width="166.85999999999999" height="15" fill="#ffffff" opacity="0.95"/>
+  <text x="840" y="635" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">acc_read · 累加器 → RESULT</text>
+  <rect x="931.43" y="624" width="44" height="18" rx="10" ry="10" fill="#ffffff" stroke="#9333ea" stroke-width="1"/>
+  <text x="953.43" y="638" font-size="11" fill="#9333ea" font-weight="600" text-anchor="middle">HMX</text>
+  <text x="60" y="800" font-size="16" fill="#111827" font-weight="600" text-anchor="start">③ HMX 投影内部五段（gate/up 4864×896，T=64；device3 真机中位数，ADVISORY）</text>
+  <rect x="57" y="818" width="286" height="108" rx="8" ry="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="200.0" y="844" font-size="15" fill="#111827" font-weight="600" text-anchor="middle">激活搬入</text>
+  <text x="200.0" y="864" font-size="12" fill="#2563eb" font-weight="600" text-anchor="middle">DDR → VTCM</text>
+  <rect x="168.0" y="872" width="64" height="19" rx="10" ry="10" fill="#ffffff" stroke="#2563eb" stroke-width="1"/>
+  <text x="200.0" y="886" font-size="11" fill="#2563eb" font-weight="600" text-anchor="middle">HVX</text>
+  <text x="200.0" y="906" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">DDR 读 112 KB → 写 2×56 KB</text>
+  <text x="329" y="844" font-size="14" fill="#2563eb" font-weight="600" text-anchor="end">74.5 µs</text>
+  <rect x="377" y="818" width="286" height="108" rx="8" ry="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="520.0" y="844" font-size="15" fill="#111827" font-weight="600" text-anchor="middle">权重搬入</text>
+  <text x="520.0" y="864" font-size="12" fill="#2563eb" font-weight="600" text-anchor="middle">DDR → VTCM</text>
+  <rect x="488.0" y="872" width="64" height="19" rx="10" ry="10" fill="#ffffff" stroke="#2563eb" stroke-width="1"/>
+  <text x="520.0" y="886" font-size="11" fill="#2563eb" font-weight="600" text-anchor="middle">HVX</text>
+  <text x="520.0" y="906" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">152 tile × 28 KB · prefetch 下一块</text>
+  <text x="649" y="844" font-size="14" fill="#2563eb" font-weight="600" text-anchor="end">89.5 µs</text>
+  <line x1="347" y1="872.0" x2="373" y2="872.0" stroke="#16a34a" stroke-width="1.5" marker-end="url(#ar-mem)"/>
+  <rect x="697" y="818" width="286" height="108" rx="8" ry="8" fill="#faf5ff" stroke="#9333ea" stroke-width="1.5"/>
+  <text x="840.0" y="844" font-size="15" fill="#111827" font-weight="600" text-anchor="middle">矩阵乘</text>
+  <text x="840.0" y="864" font-size="12" fill="#9333ea" font-weight="600" text-anchor="middle">VTCM → HMX 累加器</text>
+  <rect x="808.0" y="872" width="64" height="19" rx="10" ry="10" fill="#ffffff" stroke="#9333ea" stroke-width="1"/>
+  <text x="840.0" y="886" font-size="11" fill="#9333ea" font-weight="600" text-anchor="middle">HMX</text>
+  <text x="840.0" y="906" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">152 tile × 2 平面 × 28 次 mm_u8i8</text>
+  <text x="969" y="844" font-size="14" fill="#9333ea" font-weight="600" text-anchor="end">188.5 µs</text>
+  <line x1="667" y1="872.0" x2="693" y2="872.0" stroke="#16a34a" stroke-width="1.5" marker-end="url(#ar-mem)"/>
+  <rect x="1017" y="818" width="286" height="108" rx="8" ry="8" fill="#faf5ff" stroke="#9333ea" stroke-width="1.5"/>
+  <text x="1160.0" y="844" font-size="15" fill="#111827" font-weight="600" text-anchor="middle">读回</text>
+  <text x="1160.0" y="864" font-size="12" fill="#9333ea" font-weight="600" text-anchor="middle">HMX → VTCM</text>
+  <rect x="1128.0" y="872" width="64" height="19" rx="10" ry="10" fill="#ffffff" stroke="#9333ea" stroke-width="1"/>
+  <text x="1160.0" y="886" font-size="11" fill="#9333ea" font-weight="600" text-anchor="middle">HMX+HVX</text>
+  <text x="1160.0" y="906" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">304 次 × (4 KB mxmem + 8 KB shuffle)</text>
+  <text x="1289" y="844" font-size="14" fill="#9333ea" font-weight="600" text-anchor="end">111.7 µs</text>
+  <line x1="987" y1="872.0" x2="1013" y2="872.0" stroke="#16a34a" stroke-width="1.5" marker-end="url(#ar-mem)"/>
+  <rect x="1337" y="818" width="286" height="108" rx="8" ry="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="1480.0" y="844" font-size="15" fill="#111827" font-weight="600" text-anchor="middle">合并</text>
+  <text x="1480.0" y="864" font-size="12" fill="#2563eb" font-weight="600" text-anchor="middle">VTCM → DDR</text>
+  <rect x="1448.0" y="872" width="64" height="19" rx="10" ry="10" fill="#ffffff" stroke="#2563eb" stroke-width="1"/>
+  <text x="1480.0" y="886" font-size="11" fill="#2563eb" font-weight="600" text-anchor="middle">HVX</text>
+  <text x="1480.0" y="906" font-size="11" fill="#6b7280" font-weight="400" text-anchor="middle">9728 行 merge_row · 写 2.5 MB INT64</text>
+  <text x="1609" y="844" font-size="14" fill="#2563eb" font-weight="600" text-anchor="end">252.8 µs</text>
+  <line x1="1307" y1="872.0" x2="1333" y2="872.0" stroke="#16a34a" stroke-width="1.5" marker-end="url(#ar-mem)"/>
+  <rect x="57" y="940" width="1566" height="40" rx="8" ry="8" fill="#faf5ff" stroke="#9333ea" stroke-width="1.5"/>
+  <text x="81" y="966" font-size="15" fill="#9333ea" font-weight="600" text-anchor="start">合计 716.6 µs</text>
+  <text x="257" y="966" font-size="13" fill="#111827" font-weight="400" text-anchor="start">对比 HVX 四线程 12438.3 µs（快 17.4 倍）· 读回固定 8 KB/次，与 T 无关</text>
+  <rect x="60" y="1010" width="1560" height="52" rx="8" ry="8" fill="#ffffff" stroke="#d1d5db" stroke-width="1"/>
+  <rect x="84" y="1026" width="52" height="20" rx="10" ry="10" fill="#faf5ff" stroke="#9333ea" stroke-width="1"/>
+  <text x="110" y="1040" font-size="11" fill="#9333ea" font-weight="600" text-anchor="middle">HMX</text>
+  <text x="146" y="1041" font-size="12" fill="#111827" font-weight="400" text-anchor="start">HMX 单元（mm_u8i8 / mxmem）</text>
+  <rect x="462" y="1026" width="52" height="20" rx="10" ry="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1"/>
+  <text x="488" y="1040" font-size="11" fill="#2563eb" font-weight="600" text-anchor="middle">HVX</text>
+  <text x="524" y="1041" font-size="12" fill="#111827" font-weight="400" text-anchor="start">HVX 向量（128 B）</text>
+  <rect x="720" y="1026" width="52" height="20" rx="10" ry="10" fill="#f9fafb" stroke="#6b7280" stroke-width="1"/>
+  <text x="746" y="1040" font-size="11" fill="#6b7280" font-weight="600" text-anchor="middle">标量</text>
+  <text x="782" y="1041" font-size="12" fill="#111827" font-weight="400" text-anchor="start">标量循环</text>
+  <line x1="870" y1="1036" x2="906" y2="1036" stroke="#16a34a" stroke-width="1.5" marker-end="url(#ar-mem)"/>
+  <text x="916" y="1041" font-size="12" fill="#111827" font-weight="400" text-anchor="start">内存搬运</text>
+  <text x="60" y="1088" font-size="11" fill="#6b7280" font-weight="400" text-anchor="start">来源：src/dynamic/dsp/decoder_block.c、linear_hmx.c、linear_hvx.c、attention_hvx.h；耗时取自 build/hmx-probe-device3/report.txt（docs/dynamic/evidence/hmx-projection-probe.md，ADVISORY）</text>
+</svg>

@@ -4,7 +4,7 @@
 
 下列数据来自 QCS8550 真机、默认电源行为和未锁定时钟，因此均为
 **ADVISORY**。它们用于定位和规划，不代表完整模型 token 吞吐。验收契约
-`contracts/acceptance.md` 以提交 `ee5770b` 的 formal 结果为回退基线（上限为基线的
+`contracts/dynamic/acceptance.md` 以提交 `ee5770b` 的 formal 结果为回退基线（上限为基线的
 1.10 倍），这不改变数据本身的 ADVISORY 资格。源码来源与报告哈希见
 `artifacts/source-files.sha256`。
 
@@ -16,7 +16,7 @@
 | attention 分给四个 worker（`ee5770b`） | 3646.808 ms | 1461.296 ms | 1596.163 ms |
 
 每项为 1 次预热加 5 次采样的 wall p50。两组的输出和 K/V 逐字节一致。明细见
-`docs/evidence/migration-report.md`。
+`docs/common/evidence/migration-report.md`。
 
 ## 默认路线的固定点归因
 
@@ -84,7 +84,7 @@ T512 后续 decode 把有效长度推进到 513。以上为历史记录。
 原始记录归档为仓库外的
 `/home/maxin/Code/QNN/QCS8550_evidence/2699412-profile.tar.gz`，SHA-256
 `b1099b79dfa2273f85bec4a7e72241bb8a5abb0d5986e697fbe6b9e8852abc32`，登记在
-`artifacts/manifest.sha256`。它是归因记录，不经过验收判定，`tools/evidence.py verify`
+`artifacts/manifest.sha256`。它是归因记录，不经过验收判定，`tools/common/evidence.py verify`
 不适用。
 
 ## 当前瓶颈

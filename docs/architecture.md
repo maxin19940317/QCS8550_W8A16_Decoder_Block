@@ -2,10 +2,12 @@
 
 ## 组件
 
-`src/dsp/` 实现完整 Decoder Block、显式 HVX attention、逐通道 Linear、
-量化与四 worker 池。`src/rpc/` 提供一次调用一个 Block 数据面的 FastRPC
-接口。`src/host/` 负责会话、输入读取、结果信封校验、失败原子性和完整调用
-wall 记录。`tools/decoder_block_ref.cpp` 是不复用 DSP kernel 的独立 CPU 参考。
+仓库按两套方案分目录：`dynamic/` 是默认的动态 A16 路线，`fixed/` 是对齐 QNN 的固定
+A16 路线，`common/` 是两者共用的部分（块 API 头文件、HVX 点积、IDL、判定与证据工具）。
+以下是动态路线的组件。`src/dynamic/dsp/` 实现完整 Decoder Block、显式 HVX attention、
+逐通道 Linear、量化与四 worker 池。`src/dynamic/rpc/` 提供一次调用一个 Block 数据面的
+FastRPC 接口。`src/dynamic/host/` 负责会话、输入读取、结果信封校验、失败原子性和完整调用
+wall 记录。`tools/dynamic/decoder_block_ref.cpp` 是不复用 DSP kernel 的独立 CPU 参考。
 
 ## 数据流
 

@@ -34,9 +34,12 @@ out=$(realpath -m "$1")
 [[ "$out" == "$root"/build/* ]] || { echo 'output must be under build/' >&2; exit 2; }
 mkdir -p "$(dirname "$out")"
 mkdir "$out"
-dsp=$root/src/dsp
-host=$root/src/host
-rpc_src=$root/src/rpc
+common=$root/src/common
+# Each route has its own source tree; only the block API, the HVX dot and the IDL are shared.
+if [[ $route == dynamic_a16_v1 ]]; then routedir=dynamic; else routedir=fixed; fi
+dsp=$root/src/$routedir/dsp
+host=$root/src/$routedir/host
+rpc_src=$root/src/$routedir/rpc
 sdk=/mnt/c/Qualcomm/Hexagon_SDK/6.6.0.0
 tool=$sdk/tools/HEXAGON_Tools/19.0.07/Tools/bin
 rpc=$sdk/ipc/fastrpc
@@ -44,18 +47,18 @@ ndk=$sdk/tools/android-ndk-r25c/toolchains/llvm/prebuilt/windows-x86_64/bin/clan
 win() { wslpath -w "$1"; }
 opt=(-mcpu=hexagonv73 -mhvx -mhvx-length=128B -O2 -fPIC -fno-fast-math -ffp-contract=off)
 flags=("${opt[@]}" -fno-vectorize -fno-slp-vectorize -std=gnu99 -Wall -Wextra -Werror "${profile[@]}")
-includes=("-I$(win "$out")" "-I$(win "$dsp")" "-I$(win "$host")"
+includes=("-I$(win "$out")" "-I$(win "$common")" "-I$(win "$dsp")" "-I$(win "$host")"
           "-I$(win "$sdk/incs")" "-I$(win "$sdk/incs/stddef")"
           "-I$(win "$sdk/rtos/qurt/computev73/include")" "-I$(win "$sdk/rtos/qurt/computev73/include/qurt")")
-"$rpc/qaic/Ubuntu/qaic" -I "$sdk/incs" -o "$out" "$rpc_src/qcs_decoder_block.idl"
+"$rpc/qaic/Ubuntu/qaic" -I "$sdk/incs" -o "$out" "$common/qcs_decoder_block.idl"
 if [[ $route == dynamic_a16_v1 ]]; then
-    sources=("$dsp/decoder_block.c" "$rpc_src/service.c" "$dsp/linear_hvx.c"
+    sources=("$dsp/decoder_block.c" "$rpc_src/service.c" "$common/linear_hvx.c"
              "$dsp/quantize_amax.c" "$dsp/quantize_values.c" "$dsp/scale_output.c")
-    headers=("$dsp/"{attention_hvx.h,attention_split.h,ffn_parallel.h,worker_pool.h,decoder_block.h,linear_hvx.h,linear_hmx.h,kernels.h})
+    headers=("$common/"{decoder_block.h,linear_hvx.h} "$dsp/"{attention_hvx.h,attention_split.h,ffn_parallel.h,worker_pool.h,linear_hmx.h,kernels.h})
 else
-    sources=("$rpc_src/service_fixed.c" "$dsp/fixed/fixed_block.c" "$dsp/fixed/fixed_kernels.c"
-             "$dsp/fixed/fixed_project.c" "$dsp/fixed/fixed_attention.c" "$dsp/linear_hvx.c")
-    headers=("$dsp/decoder_block.h" "$dsp/linear_hvx.h" "$dsp/fixed/"{fixed_attention.h,fixed_block.h,fixed_kernels.h,fixed_profile.h,fixed_project.h})
+    sources=("$rpc_src/service_fixed.c" "$dsp/fixed_block.c" "$dsp/fixed_kernels.c"
+             "$dsp/fixed_project.c" "$dsp/fixed_attention.c" "$common/linear_hvx.c")
+    headers=("$common/decoder_block.h" "$common/linear_hvx.h" "$dsp/"{fixed_attention.h,fixed_block.h,fixed_kernels.h,fixed_profile.h,fixed_project.h})
     flags+=(-DFIXED_THREADS)  # Not a host switch: only the DSP has the worker threads.
 fi
 # HMX builds add the HexKL micro library, pinned by hash, and one source compiled with -mhmx.
@@ -93,7 +96,7 @@ else
     host_files=("$host/fixed_call.h" "$host/$host_src")
 fi
 host_flags=(--target=aarch64-linux-android26 -O2 -std=c11 -Wall -Wextra -Werror -ffp-contract=off "${profile[@]}"
-            "-I$(win "$out")" "-I$(win "$host")" "-I$(win "$dsp")"
+            "-I$(win "$out")" "-I$(win "$host")" "-I$(win "$dsp")" "-I$(win "$common")"
             "-isystem$(win "$sdk/incs")" "-isystem$(win "$sdk/incs/stddef")")
 "$ndk" "${host_flags[@]}" -c "$(win "$host/$host_src")" -o "$(win "$out/host.o")"
 "$ndk" "${host_flags[@]}" -w -c "$(win "$out/qcs_decoder_block_stub.c")" -o "$(win "$out/stub.o")"
@@ -101,18 +104,18 @@ host_flags=(--target=aarch64-linux-android26 -O2 -std=c11 -Wall -Wextra -Werror 
     "$(win "$rpc/remote/ship/android_aarch64/libcdsprpc.so")" -ldl -lm -o "$(win "$out/decoder_block_host")"
 "$tool/hexagon-llvm-objdump.exe" -d "$(win "$out/libqcs_decoder_block_skel.so")" > "$out/disassembly.txt"
 # Rejects a skel whose deepest call chain exceeds the stack budget.
-python3 "$root/tools/stack_audit.py" "$out/disassembly.txt" | tee "$out/stack-audit.txt"
+python3 "$root/tools/common/stack_audit.py" "$out/disassembly.txt" | tee "$out/stack-audit.txt"
 # Worker threads have their own, smaller stacks.
 for worker in decoder_block_worker_main fixed_worker_main; do
     if grep -q "<$worker>:" "$out/disassembly.txt"; then
-        python3 "$root/tools/stack_audit.py" "$out/disassembly.txt" "$worker" 4096 | tee -a "$out/stack-audit.txt"
+        python3 "$root/tools/common/stack_audit.py" "$out/disassembly.txt" "$worker" 4096 | tee -a "$out/stack-audit.txt"
     fi
 done
 {
     printf 'source_commit %s\nroute %s\nperformance_profile regression_default\nsdk %s\ndsp_flags %s\nhost_flags %s\n' \
         "$(git rev-parse HEAD)" "$route" "$sdk" "${flags[*]}" "${host_flags[*]}"
-    sha256sum "${sources[@]}" "${headers[@]}" "${extra[@]}" "${host_files[@]}" "$rpc_src/qcs_decoder_block.idl" "$root/scripts/build.sh" \
-        "$root/tools/stack_audit.py" "$root/tools/run_device.py" "$root/tools/run_profile.py"
+    sha256sum "${sources[@]}" "${headers[@]}" "${extra[@]}" "${host_files[@]}" "$common/qcs_decoder_block.idl" "$root/scripts/build.sh" \
+        "$root/tools/common/stack_audit.py" "$root/tools/common/run_device.py" "$root/tools/dynamic/run_profile.py"
     cd "$out"
     sha256sum decoder_block_host libqcs_decoder_block_skel.so qcs_decoder_block_skel.c qcs_decoder_block_stub.c disassembly.txt symbols.txt
 } > "$out/build-identity.txt"

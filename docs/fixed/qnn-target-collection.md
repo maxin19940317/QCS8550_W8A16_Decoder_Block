@@ -63,9 +63,16 @@ p50、min、max。输入文件读取、会话建图、初始 KV 装载、重复�
 
 **待冻结。** 历史 runner 构建源码 `349eeb2` 的 `Session::run_step` 在准备输入前取时，在 `commit`
 完成后停止，`StepRecord` 的输出副本在计时窗外。固定路线 `step()` 则在校验 RPC 应答并复制调用方输出后
-停止。需要在冻结的 QNN runner 上确认等价输出交付及计时位置，并绑定 SDK 版本、实际装载的 HTP/系统/Stub/Skel
-及配置文件、图 context、runner、命令参数与干净源码提交的身份。兄弟工程的现有 runner 只接受 `--perf burst|none`。
+停止。兄弟工程候选 `1792da0046e8120d202f5428c71ba8dd8f76e5c1` 增加 `--timing complete-call`，把调用方
+hidden 交付计入 `wall_us`。`steps.tsv` 追加 `T`、`start_ns`、`end_ns`、`length`、`ok`，`identity.txt` 记录
+计时口径。宿主会话、绑定、QNN 桩回归均通过，Android 候选二进制 SHA-256 为
+`359da534f33cfe24921fb1e92eca90f4052fec7f71d6dbcd1666141285730812`。该候选未上机。
+
+正式采集前须将候选 runner 接入采集器，并绑定 SDK 版本、实际装载的 HTP/系统/Stub/Skel、配置、图 context、
+runner、命令参数和源码提交。候选 runner 的性能配置仍为 `--perf burst|none`。
 `balanced` 和 `latency` 的 DCVS、核/总线档位、RPC 轮询等设置待冻结，历史 `legacy_burst_no_polling` 保留历史标签。
+首轮可评审项目内的 `balanced` 候选：QNN 使用 `--perf none`，固定路线使用默认不投档构建，两臂均记录实际
+时钟。配置一旦选定，正式运行前写入身份文件。
 
 完成物：兄弟工程内一份中文采集协议和机器可读身份文件。Q0 未完成不得开始正式采集。
 

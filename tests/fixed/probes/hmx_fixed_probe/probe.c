@@ -10,7 +10,10 @@
 // HVX 对照臂复制 fixed_attention.c 的乘加内层循环，14 个头按既有方式分给四个线程。
 // 计时用 qtimer（19.2 MHz），每个用例 1 次预热加 REPS 次。HMX 权重的 tile 排布在计时外
 // （对应每行写入缓存时顺带做一次）。
-// FXP_PROBE_MUT 构建故意去掉 128·Σu 修正项，用于确认核对能发现错误。
+// 另有投影 T=1 的形状（q/o、k/v、gate/up、down，run_projection）：权重本身是 int8，Σw·u = L + 256·H，没有修正项，
+//   和超出 INT32，HVX 里合并成 INT64；HVX 对照臂复制 fixed_project.c（四段各一次 decoder_linear_dot，再加
+//   32768·row_sum）。不含 FP64 换算与舍入（两臂相同，留在原处）。
+// FXP_PROBE_MUT 构建故意破坏两处：注意力去掉 128·Σu 修正项，投影的高平面移位改成 7，用于确认核对能发现错误。
 #include <HAP_perf.h>
 #include <hexagon_types.h>
 #include <hexkl_micro.h>
@@ -38,7 +41,11 @@ static FILE *report;
 
 // ---- HVX 对照臂：与 fixed_attention.c 相同的乘加，四线程按头分配 ----
 static struct {
-    int kind, len, quit;  // 0 打分，1 取值
+    int kind, len, quit;  // 0 打分，1 取值，2 投影
+    const int8_t *w;      // 投影：[n][k] 权重，x 为中心化激活（u − 32768），sum 为 [n] 的 INT64
+    const int16_t *x;
+    int64_t *sum;
+    int n, k;
     const uint8_t *k8, *v8;
     const int32_t *k_sums;  // [group][CAP]
     const int16_t *qc;      // [HEADS][64] 中心化
@@ -49,6 +56,8 @@ static struct {
 static struct worker {
     uint8_t stack[STACK] __attribute__((aligned(128)));
     int16_t q[HEAD] __attribute__((aligned(128)));
+    uint8_t lo[MAX_K] __attribute__((aligned(128)));  // 投影点积的暂存
+    int8_t hi[MAX_K] __attribute__((aligned(128)));
     qurt_sem_t start, done;
     qurt_thread_t id;
     int part;
@@ -104,7 +113,18 @@ static void hvx_gather_head(int head) {
     memcpy(job.column + (size_t)head * HEAD, column, sizeof(column));
 }
 
+// 与 fixed_project.c 相同的切分：按输出行分四段，每段一次 decoder_linear_dot。
+static void hvx_project_part(struct worker *me) {
+    const int count = job.n / PARTS, first = me->part * count;
+    decoder_linear_dot(job.w + (size_t)first * job.k, job.x, job.k, count, me->lo, me->hi, job.sum + first, 0, 0,
+                       job.w + (size_t)job.n * job.k);
+}
+
 static void hvx_part(struct worker *me) {
+    if (job.kind == 2) {
+        hvx_project_part(me);
+        return;
+    }
     for (int head = me->part; head < HEADS; head += PARTS) {
         if (job.kind)
             hvx_gather_head(head);
@@ -162,6 +182,11 @@ static void hvx_four(int kind) {
 }
 
 static void hvx_one(int kind) {
+    if (kind == 2) {
+        decoder_linear_dot(job.w, job.x, job.k, job.n, workers[0].lo, workers[0].hi, job.sum, 0, 0,
+                           job.w + (size_t)job.n * job.k);
+        return;
+    }
     for (int head = 0; head < HEADS; ++head) {
         if (kind)
             hvx_gather_head(head);
@@ -279,6 +304,54 @@ static int hmx_value(const uint8_t *wh, const int16_t *pc /* [7][lpad] */, const
             merge_row((const HVX_Vector *)(vtcm + RESULT_AT) + row,
                       (const HVX_Vector *)(vtcm + RESULT_AT + RESULT_BYTES) + row, Q6_V_vsplat_R(128 * total[row]),
                       (int32_t *)out + (size_t)row * HEAD + c * TILE);
+        MARK(MERGE);
+    }
+    return rc;
+}
+
+// ---- 投影（T = 1）----
+// 权重是有符号 int8，直接喂 HMX；激活 u = lo + 256·hi 拆两个 u8 平面，所以 Σw·u = L + 256·H，没有修正项。
+// 和最大 4864·127·65535 ≈ 4.05e10 超出 INT32，在 HVX 里合并成 INT64（低字、高字带进位）。
+static void merge_wide(const HVX_Vector *low, const HVX_Vector *high, int64_t *s) {
+    const HVX_Vector l = *low, h = *high;
+#ifdef FXP_PROBE_MUT
+    const HVX_Vector shifted = Q6_Vw_vasl_VwR(h, 7);  // 故意移错位
+#else
+    const HVX_Vector shifted = Q6_Vw_vasl_VwR(h, 8);
+#endif
+    const HVX_Vector sum = Q6_Vw_vadd_VwVw(l, shifted);
+    HVX_Vector top = Q6_Vw_vadd_VwVw(Q6_Vw_vasr_VwR(l, 31), Q6_Vw_vasr_VwR(h, 24));
+    top = Q6_Vw_condacc_QVwVw(Q6_Q_vcmp_gt_VuwVuw(shifted, sum), top, Q6_V_vsplat_R(1));
+    const HVX_VectorPair out = Q6_W_vshuff_VVR(top, sum, -4);
+    ((HVX_Vector *)s)[0] = Q6_V_lo_W(out);
+    ((HVX_Vector *)s)[1] = Q6_V_hi_W(out);
+}
+
+// wh 按 (输出 tile, K tile) 排布；x 为中心化激活，只有 1 个 token；n 为 32 的倍数，k 为 128 的倍数。
+static int hmx_project(const uint8_t *wh, const int16_t *x, int k, int n, int64_t *sum, uint64_t *ticks) {
+    const int chunk = k / TILE * WEIGHT_TILE;
+    int rc = 0;
+    uint64_t at = HAP_perf_get_qtimer_count(), now;
+    load_activation(x, k, 1);
+    MARK(ACT_LOAD);
+    for (int c = 0; !rc && c < n / TILE; ++c) {
+        if (c + 1 < n / TILE)
+            decoder_linear_prefetch(wh + (size_t)(c + 1) * chunk, chunk);
+        copy_vectors(vtcm + WEIGHT_AT, wh + (size_t)c * chunk, chunk);
+        MARK(WEIGHT_LOAD);
+        for (int plane = 0; !rc && plane < 2; ++plane) {
+            const int act = plane ? HI_AT : LO_AT;
+            hexkl_micro_hmx_acc_clear_int32();
+            for (int g = 0; !rc && g < k / TILE; ++g)
+                rc = hexkl_micro_hmx_mm_u8i8(vtcm, act + g * ACT_TILE, WEIGHT_AT + g * WEIGHT_TILE);
+            MARK(MATMUL);
+            if (!rc)
+                rc = hexkl_micro_hmx_acc_read_int32(vtcm, CONFIG_AT, RESULT_AT + plane * RESULT_BYTES);
+            MARK(READBACK);
+        }
+        if (!rc)
+            merge_wide((const HVX_Vector *)(vtcm + RESULT_AT), (const HVX_Vector *)(vtcm + RESULT_AT + RESULT_BYTES),
+                       sum + c * TILE);
         MARK(MERGE);
     }
     return rc;
@@ -492,6 +565,86 @@ static int run_case(const char *name, int len, int extreme) {
     return rc || bad_score_hmx || bad_score_hvx || bad_value_hmx || bad_value_hvx || bad_column;
 }
 
+// 固定路线投影：n 行、宽 k，1 个 token 的 U16 激活。HVX 臂复制 fixed_project.c（四段各一次
+// decoder_linear_dot，再加 32768·row_sum），HMX 臂直接算 Σw·u；两者都与标量 INT64 核对。
+static int run_projection(const char *name, int n, int k, int extreme) {
+    int8_t *w = aligned((size_t)n * k), *wt = aligned((size_t)n * k);
+    uint8_t *wh = aligned((size_t)n * k);
+    uint16_t *u = aligned((size_t)k * 2);
+    int16_t *x = aligned((size_t)k * 2);
+    int64_t *row_sum = aligned((size_t)n * 8), *hvx = aligned((size_t)n * 8), *four = aligned((size_t)n * 8);
+    int64_t *hmx = aligned((size_t)n * 8);
+
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < k; ++j) {
+            const int8_t v = extreme ? (i & 1 ? -127 : 127) : (int8_t)((int)(random_u32() % 255) - 127);
+            w[(size_t)i * k + j] = v;
+            wt[(size_t)j * n + i] = v;
+            row_sum[i] += v;
+        }
+    for (int j = 0; j < k; ++j) {
+        u[j] = extreme ? 65535 : (uint16_t)random_u32();
+        x[j] = (int16_t)((int32_t)u[j] - 32768);
+    }
+    SAY("BEGIN %s N=%d K=%d T=1\n", name, n, k);
+    for (int c = 0; c < n / TILE; ++c)
+        for (int g = 0; g < k / TILE; ++g)
+            if (hexkl_micro_hmx_rm_to_wh_i8(wh, ((size_t)c * (k / TILE) + g) * WEIGHT_TILE, wt, g, c, n))
+                return 1;
+    job.w = w;
+    job.x = x;
+    job.n = n;
+    job.k = k;
+
+    uint64_t stage[STAGES][REPS], total[REPS], one[REPS], par[REPS];
+    int rc = 0;
+    for (int pass = 0; !rc && pass <= REPS; ++pass) {
+        uint64_t ticks[STAGES] = {0};
+        memset(hmx, 0xa5, (size_t)n * 8);
+        memset(hvx, 0xa5, (size_t)n * 8);
+        memset(four, 0xa5, (size_t)n * 8);
+        const uint64_t t0 = HAP_perf_get_qtimer_count();
+        rc = hmx_project(wh, x, k, n, hmx, ticks);
+        const uint64_t t1 = HAP_perf_get_qtimer_count();
+        job.sum = hvx;
+        hvx_one(2);
+        const uint64_t t2 = HAP_perf_get_qtimer_count();
+        job.sum = four;
+        hvx_four(2);
+        const uint64_t t3 = HAP_perf_get_qtimer_count();
+        if (pass) {
+            for (int i = 0; i < STAGES; ++i)
+                stage[i][pass - 1] = ticks[i];
+            total[pass - 1] = t1 - t0;
+            one[pass - 1] = t2 - t1;
+            par[pass - 1] = t3 - t2;
+        }
+    }
+
+    long bad_hmx = 0, bad_hvx = 0, bad_four = 0;
+    for (int i = 0; i < n; ++i) {
+        int64_t want = 0;
+        for (int j = 0; j < k; ++j)
+            want += (int64_t)w[(size_t)i * k + j] * u[j];
+        bad_hmx += hmx[i] != want;
+        bad_hvx += hvx[i] + (int64_t)32768 * row_sum[i] != want;  // 与 fixed_project.c 相同的还原
+        bad_four += four[i] + (int64_t)32768 * row_sum[i] != want;
+    }
+    if (!rc) {
+        uint64_t m[STAGES];
+        for (int i = 0; i < STAGES; ++i)
+            m[i] = median(stage[i]);
+        SAY("CASE proj_%s N=%d K=%d T=1 hmx_bad=%ld hvx_bad=%ld hvx4_bad=%ld us hmx=%.1f (act=%.1f weight=%.1f "
+            "matmul=%.1f readback=%.1f merge=%.1f) hvx1=%.1f hvx4=%.1f\n",
+            name, n, k, bad_hmx, bad_hvx, bad_four, us(median(total)), us(m[ACT_LOAD]), us(m[WEIGHT_LOAD]),
+            us(m[MATMUL]), us(m[READBACK]), us(m[MERGE]), us(median(one)), us(median(par)));
+    } else {
+        SAY("CASE proj_%s N=%d K=%d T=1 rc=%d\n", name, n, k, rc);
+    }
+    free(w); free(wt); free(wh); free(u); free(x); free(row_sum); free(hvx); free(four); free(hmx);
+    return rc || bad_hmx || bad_hvx || bad_four;
+}
+
 int main(int argc, char **argv) {
     report = argc > 1 ? fopen(argv[1], "w") : stdout;
     if (!report)
@@ -509,6 +662,12 @@ int main(int argc, char **argv) {
         {"short", 33, 0}, {"mid", 512, 0}, {"long", 4000, 0}, {"max", 4096, 0}, {"extreme_mid", 512, 1}, {"extreme_long", 4096, 1}};
     for (int i = 0; !rc && i < 6; ++i, ++cases)
         failed += run_case(list[i].name, list[i].len, list[i].extreme);
+    // 固定路线七个投影的形状（q/o、k/v、gate/up、down），再加两个把 INT64 合并推到两端的极值用例。
+    static const struct { const char *name; int n, k, extreme; } shapes[] = {
+        {"k_v", 128, 896, 0}, {"q_o", 896, 896, 0}, {"gate_up", 4864, 896, 0}, {"down", 896, 4864, 0},
+        {"extreme_down", 896, 4864, 1}, {"extreme_k_v", 128, 896, 1}};
+    for (int i = 0; !rc && i < 6; ++i, ++cases)
+        failed += run_projection(shapes[i].name, shapes[i].n, shapes[i].k, shapes[i].extreme);
     const int unlock = hexkl_micro_hmx_unlock();
     pool_stop();
     SAY("FXP_PROBE cases=%d failed=%d setup=%d unlock=%d\n", cases, failed, rc, unlock);

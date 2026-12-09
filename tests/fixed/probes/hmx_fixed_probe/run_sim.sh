@@ -48,7 +48,7 @@ run() {  # 名称 额外编译参数...
 }
 
 run probe
-grep -q "^FXP_PROBE cases=6 failed=0 setup=0 unlock=0" "$out/probe.txt"
+grep -q "^FXP_PROBE cases=12 failed=0 setup=0 unlock=0" "$out/probe.txt"
 run mutant -DFXP_PROBE_MUT
-grep -q "^FXP_PROBE cases=6 failed=6 " "$out/mutant.txt"
+grep -q "^FXP_PROBE cases=12 failed=12 " "$out/mutant.txt"
 echo "FXP_PROBE_SIM PASS"

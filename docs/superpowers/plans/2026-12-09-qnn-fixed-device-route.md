@@ -152,6 +152,17 @@ python3 tools/summarize.py build/<结果包> \
 ### Task 5：真机数值验收（需授权）
 
 - [ ] smoke，再 formal；不过门时先逐节点定位，不改门限。
+
+smoke 结果（2026-12-09，提交 `e6967bb`，`build/fixed-smoke-e6967bb`，未归档，不是设备结论）：
+
+- 身份、结果包、设备、输入、环境和六个 `numeric` 项通过；`collection`（非 formal）和
+  `contract.not_ready` 按设计不通过。
+- `hidden_out` 单行最大、中位、max_abs：short 4.93e-03、4.40e-04、1.42e-02；long 3.04e-03、
+  4.72e-04、1.02e-02。`k_out`、`v_out` 单行最大 1.83e-04。
+- 与宿主 C 内核比对：只有 short 的 `hidden_out` 有 10 / 458752 个码值差 1（位于第 21、177、234、
+  294 步），其余逐字节一致。
+- 整场耗时（单次，ADVISORY）：short 65202.783 ms（每步约 127 ms），long 28356.345 ms（每步约
+  222 ms）。据此 formal 两场景各 6 次约需 10 分钟，在单场景 3600 秒超时之内。
 - [ ] 通过后归档并登记；契约 `status` 的变更单独提请裁定。
 
 ### Task 6：向量化与线程

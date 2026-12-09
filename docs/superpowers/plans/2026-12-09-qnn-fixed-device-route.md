@@ -232,7 +232,13 @@ Task 6 第二步（注意力）：`src/dsp/fixed/fixed_attention.c` 用 HVX 做�
 随后的真机 smoke（2026-12-09，提交 `0926535`，`build/fixed-smoke-0926535`，未归档）：六个
 `numeric` 项通过，两场景三个输出与 formal 归档运行（`e6967bb`）逐字节一致。整场耗时单次
 short 4307.047 ms、long 2565.061 ms（上一版 7273.271、15276.046 ms；标量 formal p50
-65222.697、27574.620 ms，ADVISORY）。本版本尚未做 formal 采集。
+65222.697、27574.620 ms，ADVISORY）。
+
+formal 采集与归档（2026-12-09，提交 `0926535`，`build/fixed-formal-0926535`）：全部项通过，总结论
+PASS；两场景各 6 次逐字节一致。整场 p50（5 次采样，ADVISORY）short 4600.902 ms、long
+2574.866 ms。归档 `evidence/0926535-fixed-formal.tar.gz`（7927392 字节）已登记，
+`evidence.py verify` 复验通过；归档只有一份，异机备份未做。当前固定路线以此归档为准，
+`e6967bb` 的标量归档保留。
 
 ## 风险与停止条件
 

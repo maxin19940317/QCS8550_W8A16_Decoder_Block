@@ -12,6 +12,7 @@ from verify_bundle import parse_hashes
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "artifacts" / "manifest.sha256"
 TABLES = ("errors.tsv", "timing.tsv", "verdict.tsv")
+FIXED_TABLES = ("timing.tsv", "verdict.tsv")  # The fixed route keeps no per-row error table.
 
 
 def normalized(member):
@@ -56,7 +57,9 @@ def extract(archive, target):
 
 
 def verify(archive, reference):
-    """The archive must be listed, and judging its bundle again must reproduce its tables."""
+    """The archive must be listed, and judging its bundle again must reproduce its tables.
+
+    `reference` is what summarize takes for the route: the CPU reference directory, or the QNN archive."""
     if parse_hashes(MANIFEST).get(f"evidence/{archive.name}") != digest(archive):
         raise ValueError("archive is not accepted by the manifest")
     (ROOT / "build").mkdir(exist_ok=True)
@@ -66,7 +69,8 @@ def verify(archive, reference):
         args = argparse.Namespace(raw=tmp / "bundle", reference=reference, output=tmp / "again", workers=4)
         if not summarize.summarize(args):
             raise ValueError("archived bundle does not pass acceptance")
-        for name in TABLES:
+        fixed = summarize.read_build_identity(tmp / "bundle")[0]["route"] == summarize.FIXED_ROUTE
+        for name in FIXED_TABLES if fixed else TABLES:
             if (tmp / "again" / name).read_bytes() != (tmp / "summary" / name).read_bytes():
                 raise ValueError(f"archived {name} differs from the new judgement")
 

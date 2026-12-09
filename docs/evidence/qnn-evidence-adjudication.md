@@ -319,4 +319,4 @@ Softmax 是 long 差距的主因。
 
 ## 仍然阻塞
 
-Sigmoid、Mul、Sign 的内部算法与舍入；Softmax 的剩余差异；矩阵乘末级换算的少量差 1；设备侧中间张量；T512。固定路线 `block_status` 保持 `NOT_READY`。
+Sigmoid、Mul、Sign 的内部算法与舍入；Softmax 的剩余差异；矩阵乘末级换算的少量差 1；设备侧中间张量；T512。宿主参考运行的 `block_status` 保持 `NOT_READY`；设备路线的验收状态见 `contracts/qnn_aligned_acceptance.json`。

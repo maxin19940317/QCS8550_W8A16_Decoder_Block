@@ -266,7 +266,7 @@ def read_fixed_trace(folder, scene, total):
 def judge_fixed(args, identity):
     """Judge a fixed-route bundle against the QNN device outputs in the archive `args.reference`.
 
-    While the contract is not READY the verdict is FAIL whatever the numbers are."""
+    Unless the contract is READY the verdict is FAIL whatever the numbers are."""
     path = select_acceptance(identity["route"])
     contract = json.loads(path.read_text())
     numeric = contract["numeric"]
@@ -332,7 +332,7 @@ def judge_fixed(args, identity):
         except (OSError, ValueError, KeyError) as error:
             judge("reference", False, str(error))
     if contract["status"] != "READY":
-        judge("contract.not_ready", False, contract["reason"], f"status={contract['status']}")
+        judge("contract.not_ready", False, contract.get("reason", ""), f"status={contract['status']}")
     accepted = all(row[1] == "PASS" for row in verdict)
     verdict.append(("acceptance", "PASS" if accepted else "FAIL", f"contract_sha256={digest(path)}", ""))
     args.output.mkdir()

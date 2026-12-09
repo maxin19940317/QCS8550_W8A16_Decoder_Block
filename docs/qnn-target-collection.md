@@ -22,7 +22,8 @@ QNN 图修改在兄弟工程 `QCS8550_Decoder_Quant` 完成，本仓库不增加
 固定路线的数值门已于 2026-12-09 冻结（short、long），数值在
 `contracts/qnn_aligned_acceptance.json` 的 `numeric`，依据见
 `docs/superpowers/specs/2026-12-09-qnn-fixed-numeric-gate-proposal.md`；K/V 按容限判定，prefill
-未定。设备实现完成前契约仍为 `NOT_READY`。QNN 原始证据以 `qnn-evidence/<文件名>` 登记，
+未定。2026-12-09 设备实现通过 formal 数值与重复性检查后，经裁定契约改为 `READY`；这只是数值
+验收资格，不代表性能达标，`qnn_target.json` 的门线仍未冻结。QNN 原始证据以 `qnn-evidence/<文件名>` 登记，
 由 `tools/qnn_evidence.py verify` 复验身份和完整性。
 
 ## 任务与顺序

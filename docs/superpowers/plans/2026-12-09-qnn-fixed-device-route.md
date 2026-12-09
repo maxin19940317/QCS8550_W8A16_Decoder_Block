@@ -151,7 +151,7 @@ python3 tools/summarize.py build/<结果包> \
 
 ### Task 5：真机数值验收（需授权）
 
-- [ ] smoke，再 formal；不过门时先逐节点定位，不改门限。
+- [x] smoke，再 formal；不过门时先逐节点定位，不改门限。
 
 smoke 结果（2026-12-09，提交 `e6967bb`，`build/fixed-smoke-e6967bb`，未归档，不是设备结论）：
 
@@ -163,7 +163,29 @@ smoke 结果（2026-12-09，提交 `e6967bb`，`build/fixed-smoke-e6967bb`，未
   294 步），其余逐字节一致。
 - 整场耗时（单次，ADVISORY）：short 65202.783 ms（每步约 127 ms），long 28356.345 ms（每步约
   222 ms）。据此 formal 两场景各 6 次约需 10 分钟，在单场景 3600 秒超时之内。
-- [ ] 通过后归档并登记；契约 `status` 的变更单独提请裁定。
+
+formal 结果（2026-12-09，同一构建，`build/fixed-formal-e6967bb`，判定在
+`build/fixed-formal-e6967bb-verdict`）：
+
+- 身份、采集、结果包、设备、输入、环境、六个 `numeric` 项和两个 `repeat` 项（各 6 次逐字节
+  一致）全部通过；只有 `contract.not_ready` 不通过，故总结论为 FAIL。
+- 数值项与 smoke 相同，两次采集首次重复的输出逐字节一致。
+- 整场 p50（5 次采样，ADVISORY）：short 65222.697 ms，long 27574.620 ms。
+
+裁定与归档（2026-12-09）：用户裁定契约改为 `READY`。同一结果包按新契约重新判定
+（`build/fixed-formal-e6967bb-ready`），总结论 PASS；归档
+`evidence/e6967bb-fixed-formal.tar.gz`（7932448 字节）已登记到清单，`evidence.py verify` 复验
+通过。归档只有一份，异机备份未做。复验命令：
+
+```bash
+python3 tools/evidence.py verify \
+    /home/maxin/Code/QNN/QCS8550_evidence/e6967bb-fixed-formal.tar.gz \
+    /home/maxin/Code/QNN/QCS8550_evidence/qnn-0.3c-formal-d2.tar.gz
+```
+
+该资格的范围：short 和 long 的固定输入，位置 0–511 与 3968–4095；门限与验证使用同一组输入；
+不含 prefill 和性能。
+- [x] 通过后归档并登记；契约 `status` 的变更单独提请裁定。
 
 ### Task 6：向量化与线程
 

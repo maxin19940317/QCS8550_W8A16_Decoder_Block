@@ -225,7 +225,6 @@ class AcceptanceTest(unittest.TestCase):
         accepted, verdict, _ = self.build_row(fixed)
         self.assertFalse(accepted)
         self.assertEqual(verdict["build"], "FAIL")  # Its recorded sources are those of the dynamic route.
-        self.assertEqual(verdict["contract.not_ready"], "FAIL")
         self.assertEqual(verdict["acceptance"], "FAIL")
         # A dynamic-shaped bundle is never judged by the dynamic items.
         self.assertFalse([item for item in verdict if item.startswith(("accuracy.", "kv.", "performance."))])

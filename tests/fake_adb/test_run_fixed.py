@@ -15,6 +15,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
+import evidence as archives
 import summarize
 from verify_bundle import manifest_group, manifest_inputs
 
@@ -103,7 +104,7 @@ class FixedRouteRunTest(unittest.TestCase):
                               env=dict(os.environ, DECODER_BLOCK_FAKE_ROOT=str(fake_root),
                                        DECODER_BLOCK_DEVICE=json.dumps(self.device)))
 
-    def judge(self, status="READY"):
+    def judge(self, status="READY", then=None):
         """Judge the collected bundle with the manifest and the device serial of this fixture."""
         run = self.tmp / "run"
         real = summarize.ROOT / "artifacts" / "manifest.sha256"
@@ -140,6 +141,8 @@ class FixedRouteRunTest(unittest.TestCase):
                 mock.patch.object(summarize, "manifest_inputs", lambda path: hashes), \
                 contextlib.redirect_stdout(io.StringIO()):
             accepted = summarize.summarize(args)
+            if then:
+                then(archive)
         rows = (output / "verdict.tsv").read_text().splitlines()[1:]
         return accepted, {row.split("\t")[0]: row.split("\t")[1] for row in rows}
 
@@ -158,6 +161,20 @@ class FixedRouteRunTest(unittest.TestCase):
         accepted, verdict = self.judge(status="NOT_READY")
         self.assertFalse(accepted)
         self.assertEqual(self.failed(verdict), {"contract.not_ready"})
+
+    def test_accepted_bundle_is_archived_and_judged_again(self):
+        self.assertEqual(self.collect().returncode, 0)
+
+        def round_trip(reference):
+            packed = self.tmp / "fixed.tar.gz"
+            line = archives.pack(self.tmp / "run", self.tmp / "verdict", packed)
+            manifest = self.tmp / "manifest.sha256"
+            manifest.write_text(line + "\n")
+            with mock.patch.object(archives, "MANIFEST", manifest):
+                archives.verify(packed, reference)
+
+        accepted, verdict = self.judge(then=round_trip)
+        self.assertTrue(accepted, verdict)
 
     def test_limit_repeat_and_identity_failures(self):
         def exceed(run):

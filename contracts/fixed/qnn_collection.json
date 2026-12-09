@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "status": "DRAFT",
+  "formal_collection_ready": false,
+  "subject": "model.layers.12",
+  "device_contract": "contracts/dynamic/acceptance.json#device",
+  "numeric_contract": "contracts/fixed/qnn_aligned_acceptance.json#numeric",
+  "input_manifest": "artifacts/manifest.sha256",
+  "scenes": {
+    "short": {"capacity": 512, "initial_length": 0, "final_length": 512, "calls": [{"phase": "measured", "rows": 1, "count": 512}]},
+    "long": {"capacity": 4096, "initial_length": 3968, "final_length": 4096, "calls": [{"phase": "measured", "rows": 1, "count": 128}]},
+    "prefill": {"initial_length": 0, "final_length": 513, "calls": [{"phase": "measured", "rows": 512, "count": 1}, {"phase": "next", "rows": 1, "count": 1}], "status": "Q3_PENDING"}
+  },
+  "collection": {
+    "mode": "formal",
+    "clock": "host_monotonic",
+    "start": "before_per_call_input_preparation",
+    "stop": "after_caller_output_kv_and_length_commit",
+    "per_repetition": "sum_measured_call_intervals",
+    "warmup": 1,
+    "samples": 5,
+    "statistics": ["p50_ms", "min_ms", "max_ms"],
+    "unlocked_clock_classification": "ADVISORY"
+  },
+  "profiles": {"balanced": null, "latency": null},
+  "identity_required": {
+    "device": ["product", "arch", "fingerprint", "serial_sha256"],
+    "qnn": ["sdk_version", "runtime_files_sha256", "graph_contexts_sha256", "graph_source_commit", "runner_source_commit", "runner_sha256", "collector_sha256", "argv", "environment", "performance_profile"],
+    "inputs": ["model_sha256", "hidden_sha256", "weights_and_constants_provenance", "initial_kv_sha256", "canonical_initial_kv_sha256"],
+    "qualification": ["independent_reference_identity", "numeric_contract_sha256"]
+  }
+}

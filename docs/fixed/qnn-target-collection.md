@@ -30,6 +30,9 @@ QNN 图修改在兄弟工程 `QCS8550_Decoder_Quant` 完成，本仓库不增加
 
 ### Q0：冻结同口径协议
 
+状态 `DRAFT`。本节及[机器可读草案](../../contracts/fixed/qnn_collection.json)供 QNN 侧签核。
+Q0 关闭前只做离线核对和准备工作。合格 p50 分别由 Q1、Q2、Q3 按冻结协议取得。
+
 - [ ] 固定与 `contracts/dynamic/acceptance.json` 相同的 device fingerprint 和序列号 SHA-256；
 - [ ] 核对 QNN 使用的 short、long hidden state、权重、常量和初始 KV 与
   `artifacts/manifest.sha256` 对应输入同源且哈希一致；
@@ -42,6 +45,28 @@ QNN 图修改在兄弟工程 `QCS8550_Decoder_Quant` 完成，本仓库不增加
 - [ ] 运行前后记录温度、CPU governor 和频率；时钟未锁定时结果继续标为 ADVISORY；
 - [ ] 冻结 QNN SDK、HTP 库、图、Host runner、运行参数和源码提交的身份及 SHA-256。
 
+**计时口径草案。** 采用 Host 单调时钟。每步从准备本步输入前开始，到输出同步完成、调用方可用的输出已
+提交、KV 写槽及有效长度已提交后结束。将每次重复内全部合法调用的计时间隔求和，再对 5 次正式重复取
+p50、min、max。输入文件读取、会话建图、初始 KV 装载、重复间重置、仅供校验或归档的额外副本及写盘
+在计时窗外。两边交付输出所需的拷贝计入，额外校验副本的用途须在 runner 中明确。保留每次调用的重复号、
+位置、提交行数、开始和结束时间、返回状态与提交后长度。缺步、重复步、时间重叠、失败或长度异常的重复
+不能计为正式样本。prefill 和后续 decode 分别报时，prefill p50 使用 T512 调用的时间。
+
+**离线核对。** 历史 `formal-d2` 的源模型及 P1/P2 hidden 哈希与本仓库清单一致。以已登记归档
+`qnn-evidence/qnn-0.3c-formal-d2.tar.gz` 重建 `fixed_weights.bin`、`fixed_c512.bin`、`fixed_c4096.bin`
+及两份 `fixed_prefix_*.u16`，五个镜像均与清单逐项匹配。长 KV 对比前按编码及布局转为 `[row][kv_head][head_dim]`，
+只取首 3968 行；两边的原始文件哈希仍分别记录。新的 QNN 图若变更权重或常量，重新核对源模型、量化码和
+编码，以及相应固定路线镜像的来源关系。
+
+本机的历史 SDK `2.34.0.250424` 中四个运行时库（HTP、System、v73 Stub 和 Skel）、历史 Host 二进制
+及 short、long 各两份图 context，均与 `formal-d2` 的记录哈希一致。这些文件可用于离线复查历史路径。
+
+**待冻结。** 历史 runner 构建源码 `349eeb2` 的 `Session::run_step` 在准备输入前取时，在 `commit`
+完成后停止，`StepRecord` 的输出副本在计时窗外。固定路线 `step()` 则在校验 RPC 应答并复制调用方输出后
+停止。需要在冻结的 QNN runner 上确认等价输出交付及计时位置，并绑定 SDK 版本、实际装载的 HTP/系统/Stub/Skel
+及配置文件、图 context、runner、命令参数与干净源码提交的身份。兄弟工程的现有 runner 只接受 `--perf burst|none`。
+`balanced` 和 `latency` 的 DCVS、核/总线档位、RPC 轮询等设置待冻结，历史 `legacy_burst_no_polling` 保留历史标签。
+
 完成物：兄弟工程内一份中文采集协议和机器可读身份文件。Q0 未完成不得开始正式采集。
 
 ### Q1：修复并重采 short
@@ -51,6 +76,10 @@ QNN 图修改在兄弟工程 `QCS8550_Decoder_Quant` 完成，本仓库不增加
 - [ ] 要求全部输出通过已冻结的固定路线数值门；
 - [ ] 要求新增编码 K/V 通过已冻结的固定路线 KV 门，失败调用不提交输出或 KV 长度；
 - [ ] 按 Q0 协议采集 1+5 次，得到完整 short 0→512 wall p50、min、max。
+
+历史 K3-D 超限位置为 83、92、109、206、207、208、464、487、498，仅作定位线索。Q1 先冻结独立参考的
+源码、输入、输出及编码身份，再用同一阈值和逐行统计判 QNN 的 `hidden_out`、`k_out`、`v_out`。当前固定路线
+验收器以历史 QNN 输出为参考，不能用这次 QNN 采集结果与自身比对来取得 Q1 资格。
 
 完成物：数值表、逐步计时、原始输出、环境记录和 short 合格 p50。
 
@@ -63,12 +92,16 @@ QNN 图修改在兄弟工程 `QCS8550_Decoder_Quant` 完成，本仓库不增加
 
 完成物：数值表、逐步计时、原始输出、环境记录和 long 合格 p50。
 
+**数值结论的适用范围。** 当前门限的标定和验证共用已登记的 short、long 输入和位置窗口，结论限于这两组
+序列。在有独立验证前，报告应显式声明这一范围。扩展验证时冻结至少一组独立输入及其参考，另行登记输入与
+初态哈希，沿用现有阈值并分组报告。
+
 ### Q3：实现并采集 T512 完整调用
 
 - [ ] QNN T512 图输出 hidden、K 和 V，不以仅输出 hidden 的旧 T128 slice 时间代替；
 - [ ] Host 一次提交 512 行 K/V，并把有效长度从 0 原子推进到 512；
 - [ ] 紧接一次 decode，证明能够消费该缓存并把有效长度推进到 513；
-- [ ] prefill 输出、后续 decode 输出和编码 K/V 通过已冻结的固定路线门；
+- [ ] 冻结 fixed 侧 T512 与后续 decode 的编码表和独立参考，裁定 prefill 数值门后验收 hidden 与编码 K/V；
 - [ ] 计时覆盖输入准备、图执行、输出同步、批量 KV 写槽和长度提交；
 - [ ] 按 Q0 协议采集 1+5 次，得到完整 T512 wall p50、min、max。
 
@@ -103,3 +136,9 @@ QNN 图修改在兄弟工程 `QCS8550_Decoder_Quant` 完成，本仓库不增加
 归档可复验并有第二份备份；`qnn_target.json` 对应场景均为 `qualified: true` 且
 `allowed_gap` 已冻结；固定路线的 formal 判定给出 `TARGET_MET` 或 `TARGET_MISSED`，
 不再出现 `TARGET_PENDING`。
+
+## Q5 之后的性能工作
+
+固定路线分段计时暂作诊断。历史固定路线 long 的注意力占 DSP 段合计 68.4%，后续用已实现的注意力细分
+定位瓶颈。short 的 Host wall 与 DSP 段合计差 962.4 ms，其中 FastRPC 占比尚未单测。QNN 侧的调用、同步和
+提交路径单独归因，再按统一边界对比。固定路线 T=1 投影及注意力 HMX 的取舍见[固定路线探针](evidence/hmx-fixed-probe.md)。

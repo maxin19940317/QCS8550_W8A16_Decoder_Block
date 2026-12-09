@@ -1,6 +1,7 @@
 // RMSNorm, q/k/v, RoPE, attention, o, residual, RMSNorm, SwiGLU, down, residual, in the QNN node order.
 #include "fixed_block.h"
 #include "fixed_kernels.h"
+#include "fixed_profile.h"
 #include "../decoder_block.h"
 #include <math.h>
 #include <stdlib.h>
@@ -399,7 +400,9 @@ static void attend(struct fixed_block *b, const struct fixed_encoding *t, int fi
         in = b->masked_qk;
         scores = s->masked;
     }
+    FIXED_LAP(SCORE);
     fixed_softmax(scores, len, in, t[T_attention_probs], s->real, s->probabilities);
+    FIXED_LAP(SOFTMAX);
     const double value = b->v8.scale * t[T_attention_probs].scale / t[T_av].scale;
     for (size_t i = 0; i < HEAD; ++i) {
         int64_t product = 0, sum = 0;
@@ -410,6 +413,7 @@ static void attend(struct fixed_block *b, const struct fixed_encoding *t, int fi
         }
         s->av[head * HEAD + i] = fixed_product_code(product, sum, t[T_attention_probs].offset, value, t[T_av]);
     }
+    FIXED_LAP(AV);
 }
 
 static void narrow_history(const uint16_t *rows, size_t length, const uint16_t *now, struct fixed_encoding in,
@@ -431,6 +435,7 @@ int fixed_block_run(struct fixed_block *b, unsigned expected, const float *hidde
     struct scratch *s = &b->s;
     const int first = expected == 0;
     const struct fixed_encoding *t = b->graphs[first ? FIRST : STATEFUL].t;
+    FIXED_START();
 
     for (size_t i = 0; i < HIDDEN; ++i) {
         // The input conversion is the one FP64 quantization: it defines the codes every later node reads.
@@ -438,6 +443,7 @@ int fixed_block_run(struct fixed_block *b, unsigned expected, const float *hidde
         s->hidden[i] = (uint16_t)(code < 0 ? 0 : code > 65535 ? 65535 : code);
     }
     fixed_rmsnorm(s->hidden, t[T_hidden_in], b->gamma1, b->norm_bias1, HIDDEN, b->epsilon, t[T_rms1], s->rms);
+    FIXED_LAP(PREP);
     project(b, W_q, s->rms, t[T_rms1], t[T_q_matmul_split], s->q_split);
     fixed_add(s->q_split, t[T_q_matmul_split], b->q_bias, b->bias_q, HIDDEN, HIDDEN, t[T_q], s->q);
     project(b, W_k, s->rms, t[T_rms1], t[T_k_matmul_split], s->k_split);
@@ -454,9 +460,11 @@ int fixed_block_run(struct fixed_block *b, unsigned expected, const float *hidde
     }
     rope(b, t, s->q, HEADS, T_q_rope_signed, cos, sin, t[T_q], t[T_q_rope], s->q_rope);
     rope(b, t, s->k, KV_HEADS, T_k_rope_signed, cos, sin, t[T_k], t[T_k_out], s->k_out);
+    FIXED_LAP(BIAS_ROPE);
 
     narrow_history(b->keys, expected, s->k_out, t[T_k_expand], b->k8, b->k_narrow);
     narrow_history(b->values, expected, s->v_out, t[T_v_expand], b->v8, b->v_narrow);
+    FIXED_LAP(NARROW);
     for (size_t h = 0; h < HEADS; ++h) attend(b, t, first, h, (size_t)expected + 1);
 
     project(b, W_o, s->av, t[T_o_in_2d], t[T_o], s->o);
@@ -464,11 +472,13 @@ int fixed_block_run(struct fixed_block *b, unsigned expected, const float *hidde
     fixed_rmsnorm(s->residual, t[T_residual1], b->gamma2, b->norm_bias2, HIDDEN, b->epsilon, t[T_rms2], s->rms);
     project(b, W_gate, s->rms, t[T_rms2], t[T_gate], s->gate);
     project(b, W_up, s->rms, t[T_rms2], t[T_up], s->up);
+    FIXED_LAP(MIDDLE);
     fixed_sigmoid(s->gate, FFN, t[T_gate], t[T_gate_sigmoid], s->sigmoid);
     for (size_t i = 0; i < FFN; ++i) s->real[i] = fixed_real(s->sigmoid[i], t[T_gate_sigmoid]);
     fixed_mul(s->gate, t[T_gate], s->real, FFN, FFN, t[T_silu], s->silu);
     for (size_t i = 0; i < FFN; ++i) s->real[i] = fixed_real(s->up[i], t[T_up]);
     fixed_mul(s->silu, t[T_silu], s->real, FFN, FFN, t[T_silu_product], s->product);
+    FIXED_LAP(SWIGLU);
     // `gate` is reused for the down output.
     project(b, W_down, s->product, t[T_silu_product], t[T_down], s->gate);
     fixed_add(s->gate, t[T_down], s->residual, t[T_residual1], HIDDEN, HIDDEN, t[T_hidden_out], s->out);
@@ -477,5 +487,6 @@ int fixed_block_run(struct fixed_block *b, unsigned expected, const float *hidde
     memcpy(b->values + (size_t)expected * KV, s->v_out, sizeof s->v_out);
     memcpy(output, s->out, sizeof s->out);
     b->length = expected + 1;
+    FIXED_LAP(COMMIT);
     return DECODER_BLOCK_OK;
 }

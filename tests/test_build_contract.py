@@ -43,7 +43,7 @@ class BuildContractTest(unittest.TestCase):
         self.assertIn("route=qnn_aligned_fixed_a16_v1", text)
         self.assertIn("performance_profile regression_default\\n", text)
         flag = "-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16"
-        for extra, expected in (((flag,), "under build"), ((flag, "--profile"), "usage"),
+        for extra, expected in (((flag,), "under build"), ((flag, "--profile"), "under build"),
                                 ((flag, "-DDECODER_BLOCK_MT_AB"), "usage")):
             with self.subTest(extra=extra):
                 result = subprocess.run(

@@ -24,7 +24,10 @@ for arg in "${@:2}"; do
     esac
 done
 # The fixed route is its own program: no other switch applies to it.
-[[ $route == dynamic_a16_v1 || ${#profile[@]} -eq 1 ]] || usage
+# Only the attribution timing may be added to it.
+[[ $route == dynamic_a16_v1 || " ${profile[*]} " == " -DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16 " ||
+   " ${profile[*]} " == " -DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16 -DDECODER_BLOCK_PROFILE " ||
+   " ${profile[*]} " == " -DDECODER_BLOCK_PROFILE -DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16 " ]] || usage
 out=$(realpath -m "$1")
 [[ "$out" == "$root"/build/* ]] || { echo 'output must be under build/' >&2; exit 2; }
 mkdir -p "$(dirname "$out")"
@@ -49,7 +52,7 @@ if [[ $route == dynamic_a16_v1 ]]; then
     headers=("$dsp/"{attention_hvx.h,attention_split.h,ffn_parallel.h,worker_pool.h,decoder_block.h,linear_hvx.h,kernels.h})
 else
     sources=("$rpc_src/service_fixed.c" "$dsp/fixed/fixed_block.c" "$dsp/fixed/fixed_kernels.c")
-    headers=("$dsp/decoder_block.h" "$dsp/fixed/"{fixed_block.h,fixed_kernels.h})
+    headers=("$dsp/decoder_block.h" "$dsp/fixed/"{fixed_block.h,fixed_kernels.h,fixed_profile.h})
 fi
 objects=()
 for file in "${sources[@]}"; do

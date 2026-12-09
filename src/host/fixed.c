@@ -3,6 +3,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "decoder_block.h"
 #include "fixed_call.h"
+#include "fixed/fixed_profile.h"
 #include "qcs_decoder_block.h"
 #include <remote.h>
 #include <inttypes.h>
@@ -68,6 +69,21 @@ static int step(struct run *r, unsigned rep, unsigned l) {
     fprintf(r->trace, "measured\t%u\t%u\t1\t%" PRId64 "\t%" PRId64 "\t%d\t%u\t%u\t%u\t%u\t%u\t%d\n", rep, l, start,
             stop, transport, reply.status, reply.magic, reply.backend, reply.workers, reply.length,
             valid && start >= 0 && stop > start);
+#ifdef DECODER_BLOCK_PROFILE
+    static FILE *profile;
+    if (!profile && (profile = fopen("profile.tsv", "wx"))) {
+        fprintf(profile, "rep\tL");
+#define NAME(segment) fprintf(profile, "\t%s", #segment);
+        FIXED_SEGMENTS(NAME)
+#undef NAME
+        fputc('\n', profile);
+    }
+    if (!profile) return -1;
+    fprintf(profile, "%u\t%u", rep, l);
+    for (int i = 0; i < FIXED_SEGMENT_COUNT; ++i) fprintf(profile, "\t%" PRIu64, reply.ticks[i]);
+    fputc('\n', profile);
+    if (fflush(profile)) return -1;
+#endif
     if (fflush(r->trace) || !valid || start < 0 || stop <= start) {
         fprintf(stderr, "call failed rep=%u L=%u transport=%d business=%u\n", rep, l, transport, reply.status);
         return -1;

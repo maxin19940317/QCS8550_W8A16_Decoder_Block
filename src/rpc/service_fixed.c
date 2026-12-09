@@ -2,10 +2,16 @@
 // stores KV as U16 codes. One run is one token.
 #include "decoder_block.h"
 #include "fixed/fixed_block.h"
+#include "fixed/fixed_profile.h"
 #include "qcs_decoder_block.h"
 #include <AEEStdErr.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef DECODER_BLOCK_PROFILE
+#include <HAP_perf.h>
+_Static_assert((int)FIXED_SEGMENT_COUNT <= (int)DECODER_BLOCK_SEGMENTS, "response has too few tick slots");
+uint64_t fixed_ticks_now(void) { return HAP_perf_get_qtimer_count(); }
+#endif
 
 enum { MAX_PROFILE_BYTES = 1 << 20, KV_ROW_BYTES = DECODER_BLOCK_KV * 2 };
 
@@ -53,6 +59,9 @@ int qcs_decoder_block_run(remote_handle64 handle, int expected, int rows, const 
             if (reply.status == DECODER_BLOCK_OK) {
                 reply.backend = DECODER_BLOCK_FIXED_SCALAR;
                 reply.workers = 1;
+#ifdef DECODER_BLOCK_PROFILE
+                memcpy(reply.ticks, fixed_ticks, sizeof(fixed_ticks));
+#endif
             }
         }
         reply.length = fixed_block_length(s->block);

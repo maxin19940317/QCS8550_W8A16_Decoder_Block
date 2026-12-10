@@ -10,8 +10,8 @@ QNN 图修改在兄弟工程 `QCS8550_Decoder_Quant` 完成，本仓库不增加
 
 ## 当前状态
 
-截至 2026-12-10，Q0–Q5 均未关闭。Q0 为 `DRAFT`，协议待签核，候选 runner 未上机。
-Q1–Q5 尚无正式资格结果。下文的离线演练和历史归档复算只记录候选验证进展。
+2026-12-10 已签核首轮 `short / balanced` 协议，机器状态为 `FROZEN`，范围限于该组合。
+正式采集仍未放行。long、prefill 和 `latency` 未签核，Q1–Q5 尚无正式资格结果。
 
 两个性能档的基线和 `allowed_gap` 均为 `null`。历史候选 `legacy_burst_no_polling`
 不属于任一正式性能档：
@@ -33,8 +33,9 @@ Q1–Q5 尚无正式资格结果。下文的离线演练和历史归档复算只
 
 ### Q0：冻结同口径协议
 
-状态 `DRAFT`。本节及[机器可读草案](../../contracts/fixed/qnn_collection.json)供 QNN 侧签核。
-Q0 关闭前可以做离线核对、只读设备预检和单独授权的 smoke。合格 p50 分别由 Q1、Q2、Q3 按冻结协议取得。
+[机器可读协议](../../contracts/fixed/qnn_collection.json)登记首轮签核范围、性能档、设备、输入和采集器身份。
+只读设备预检已通过，设备日历与 Host UTC 不一致。正式采样保存两端时间，用 Host 单调时钟计量调用间隔。
+正式开跑前须验证同一二进制的步骤 C smoke。合格 p50 由 Q1、Q2、Q3 按冻结协议取得。
 
 - [ ] 固定与 `contracts/dynamic/acceptance.json` 相同的 device fingerprint 和序列号 SHA-256；
 - [ ] 核对 QNN 使用的 short、long hidden state、权重、常量和初始 KV 与
@@ -48,7 +49,7 @@ Q0 关闭前可以做离线核对、只读设备预检和单独授权的 smoke�
 - [ ] 运行前后记录温度、CPU governor 和频率；时钟未锁定时结果继续标为 ADVISORY；
 - [ ] 冻结 QNN SDK、HTP 库、图、Host runner、运行参数和源码提交的身份及 SHA-256。
 
-**计时口径草案。** 采用 Host 单调时钟。每步从准备本步输入前开始，到输出同步完成、调用方可用的输出已
+**首轮签核的计时口径。** 采用 Host 单调时钟。每步从准备本步输入前开始，到输出同步完成、调用方可用的输出已
 提交、KV 写槽及有效长度已提交后结束。将每次重复内全部合法调用的计时间隔求和，再对 5 次正式重复取
 p50、min、max。输入文件读取、会话建图、初始 KV 装载、重复间重置、仅供校验或归档的额外副本及写盘
 在计时窗外。两边交付输出所需的拷贝计入，额外校验副本的用途须在 runner 中明确。保留每次调用的重复号、
@@ -64,23 +65,22 @@ p50、min、max。输入文件读取、会话建图、初始 KV 装载、重复�
 本机的历史 SDK `2.34.0.250424` 中四个运行时库（HTP、System、v73 Stub 和 Skel）、历史 Host 二进制
 及 short、long 各两份图 context，均与 `formal-d2` 的记录哈希一致。这些文件可用于离线复查历史路径。
 
-**待冻结。** 历史 runner 构建源码 `349eeb2` 的 `Session::run_step` 在准备输入前取时，在 `commit`
+**runner 边界。** 历史 runner 构建源码 `349eeb2` 的 `Session::run_step` 在准备输入前取时，在 `commit`
 完成后停止，`StepRecord` 的输出副本在计时窗外。固定路线 `step()` 则在校验 RPC 应答并复制调用方输出后
 停止。兄弟工程候选 `1792da0046e8120d202f5428c71ba8dd8f76e5c1` 增加 `--timing complete-call`，把调用方
 hidden 交付计入 `wall_us`。`steps.tsv` 追加 `T`、`start_ns`、`end_ns`、`length`、`ok`，`identity.txt` 记录
 计时口径。宿主会话、绑定、QNN 桩回归均通过，Android 候选二进制 SHA-256 为
-`359da534f33cfe24921fb1e92eca90f4052fec7f71d6dbcd1666141285730812`。该候选未上机。
+`359da534f33cfe24921fb1e92eca90f4052fec7f71d6dbcd1666141285730812`。
 
 正式采集前须将候选 runner 接入采集器，并绑定 SDK 版本、实际装载的 HTP/系统/Stub/Skel、配置、图 context、
 runner、命令参数和源码提交。候选 runner 的性能配置仍为 `--perf burst|none`。
-`balanced` 和 `latency` 的 DCVS、核/总线档位、RPC 轮询等设置待冻结，历史 `legacy_burst_no_polling` 保留历史标签。
-首轮可评审项目内的 `balanced` 候选：QNN 使用 `--perf none`，固定路线使用默认不投档构建，两臂均记录实际
-时钟。配置一旦选定，正式运行前写入身份文件。
+首轮 `balanced` 使用 QNN `--perf none`、不配置 RPC 轮询，固定路线使用默认不投档构建。保留实际频率和
+运行环境记录。`latency` 的档位和 RPC 设置待签核，历史 `legacy_burst_no_polling` 保留历史标签。
 
 **采集器演练。** 兄弟工程提交 `17cb634` 的 `run_formal.py --q0-rehearsal` 仅接仓库自带的 fake-adb，执行一个
 short 序列进程，显式传入 `--perf none --timing complete-call`。逐行检查顺序、时间窗和提交长度，从五次正式
 重复的纳秒区间重算 p50、min、max。演练表标 `SYNTHETIC`。
-机器可读草案登记了 Android 候选、SDK 库、short 图、演练采集器与宿主参考候选的哈希。
+机器可读协议登记了 Android 候选、SDK 库、short 图、演练采集器与宿主参考候选的哈希。
 
 **正式入口。** 兄弟工程提交 `0dbcdf2` 的 `run_formal.py --q0-short` 在任何设备访问前检查已提交的 `FROZEN` 协议、
 `formal_collection_ready` 和已冻结的 `balanced` 配置。该配置绑定 runner 参数、采集器 SHA-256、设备身份及
@@ -89,7 +89,7 @@ short hidden 哈希。正式入口还要求同一 runner 二进制有通过的�
 
 **签核前预检。** 在本仓库核对 Android 构建清单与兄弟工程的 runner 源码提交，并复算候选文件哈希。
 `--contexts` 指 short 的 `manifest_sequence_512` 目录。输出 `OFFLINE_VERIFIED` 表示本机候选文件已核对，
-设备身份、实际装载库、正式采集入口和性能档签核仍须在 Q0 关闭前确认。
+真机采集仍须绑定本轮设备、实际装载库和运行参数。
 
 ```bash
 python3 tools/fixed/check_qnn_short_candidate.py \

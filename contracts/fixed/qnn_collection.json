@@ -1,7 +1,8 @@
 {
   "version": 1,
-  "status": "DRAFT",
+  "status": "FROZEN",
   "formal_collection_ready": false,
+  "signoff": {"date": "2026-12-10", "profile": "balanced", "scenes": ["short"]},
   "subject": "model.layers.12",
   "device_contract": "contracts/dynamic/acceptance.json#device",
   "numeric_contract": "contracts/fixed/qnn_aligned_acceptance.json#numeric",
@@ -22,7 +23,23 @@
     "statistics": ["p50_ms", "min_ms", "max_ms"],
     "unlocked_clock_classification": "ADVISORY"
   },
-  "profiles": {"balanced": null, "latency": null},
+  "profiles": {
+    "balanced": {
+      "scenes": ["short"],
+      "runner_options": {"timing": "complete-call", "perf": "none", "rpcmem": "libcdsprpc.so"},
+      "fixed_performance_policy": "no_client_vote",
+      "rpc_polling": "not_configured",
+      "collector_sha256": "0a2f300907f83c519e9d4314e34a0159b16614010ae27057f16be1f364e728bf",
+      "device": {
+        "product": "kalama",
+        "arch": "aarch64",
+        "fingerprint": "qti/kalama/kalama:13/TKQ1.231222.001/328:userdebug/test-keys",
+        "serial_sha256": "8a8de823d5ed3e12746a62ef169bcf372be0ca44f0a1236abc35df05d96928e1"
+      },
+      "hidden_short_sha256": "500863dcc054381cf6a59ba56b7adc6210fb38b223b79ccdea5d6488f763724c"
+    },
+    "latency": null
+  },
   "short_candidate": {
     "status": "OFFLINE_CANDIDATE",
     "proposed_profile": "balanced",

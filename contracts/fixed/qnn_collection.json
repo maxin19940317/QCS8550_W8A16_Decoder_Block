@@ -29,7 +29,9 @@
       "runner_options": {"timing": "complete-call", "perf": "none", "rpcmem": "libcdsprpc.so"},
       "fixed_performance_policy": "no_client_vote",
       "rpc_polling": "not_configured",
-      "collector_sha256": "0a2f300907f83c519e9d4314e34a0159b16614010ae27057f16be1f364e728bf",
+      "collector_sha256": "9d9260c91c6ebe0d4185a4c8d06ca9bac0e20564e0bdeeb05c83c45c719bf92d",
+      "sequence_timeout_ms": 600000,
+      "numeric_reference_identity_sha256": "aecc61553c3815fe4e807497404fd061be477ccee5d88fb2ccd9dcf19840aafc",
       "step_c_smoke": {
         "status": "PASS",
         "evidence": "qnn-evidence/q0-step-c-smoke-1792da0-20261210.tar.gz",
@@ -54,8 +56,8 @@
     "runner_sha256": "359da534f33cfe24921fb1e92eca90f4052fec7f71d6dbcd1666141285730812",
     "rehearsal_collector_source_commit": "17cb6343e56aa76263c2fd58553d4af3d0c38d79",
     "rehearsal_collector_sha256": "e4aedfe3f8d1327dfdc51c1adc984ababa4db7b339a9914839d7182534a936b3",
-    "formal_collector_source_commit": "0dbcdf2a2f6caf5dea61f989f45d9f2292f24b7d",
-    "formal_collector_sha256": "0a2f300907f83c519e9d4314e34a0159b16614010ae27057f16be1f364e728bf",
+    "formal_collector_source_commit": "27a32a616f3bdd4d1a7c0ec4f3d0f9ca5dfc3cdc",
+    "formal_collector_sha256": "9d9260c91c6ebe0d4185a4c8d06ca9bac0e20564e0bdeeb05c83c45c719bf92d",
     "sdk_version": "2.34.0.250424",
     "sdk_files_sha256": {
       "libQnnHtp.so": "ab2c47da90072d3b18c904f5ade34efce32ef27dbee01941e3a9dd17223d76f5",

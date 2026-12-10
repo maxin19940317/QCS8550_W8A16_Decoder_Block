@@ -87,10 +87,14 @@ short 序列进程，显式传入 `--perf none --timing complete-call`。逐行�
 重复的纳秒区间重算 p50、min、max。演练表标 `SYNTHETIC`。
 机器可读协议登记了 Android 候选、SDK 库、short 图、演练采集器与宿主参考候选的哈希。
 
-**正式入口。** 兄弟工程提交 `0dbcdf2` 的 `run_formal.py --q0-short` 在任何设备访问前检查已提交的 `FROZEN` 协议、
+**正式入口。** 兄弟工程提交 `27a32a6` 的 `run_formal.py --q0-short` 在任何设备访问前检查已提交的 `FROZEN` 协议、
 `formal_collection_ready` 和已冻结的 `balanced` 配置。该配置绑定 runner 参数、采集器 SHA-256、设备身份及
 short hidden 哈希。正式入口还要求同一 runner 二进制有通过的步骤 C smoke。采集器只运行 short，
 原始时长表标 `UNQUALIFIED`，待独立数值判定和归档复验。
+
+首次 `balanced` 尝试误用了历史 `burst` 的 1843 ms 序列保护时限，预热提交到长度 430 后停止，完整重复为 0。
+失败记录及逐步时间戳登记为 `qnn-evidence/q0-balanced-short-timeout-20261210.tar.gz`。修正后 `balanced`
+使用 runner 已有的 600000 ms 看门狗上限作运行保护，历史 `burst` 的预算保持原样。该上限不参与性能比较。
 
 **签核前预检。** 在本仓库核对 Android 构建清单与兄弟工程的 runner 源码提交，并复算候选文件哈希。
 `--contexts` 指 short 的 `manifest_sequence_512` 目录。输出 `OFFLINE_VERIFIED` 表示本机候选文件已核对，
@@ -117,6 +121,8 @@ python3 tools/fixed/check_qnn_short_candidate.py \
 历史 K3-D 超限位置为 83、92、109、206、207、208、464、487、498，仅作定位线索。Q1 先冻结独立参考的
 源码、输入、输出及编码身份，再用同一阈值和逐行统计判 QNN 的 `hidden_out`、`k_out`、`v_out`。当前固定路线
 验收器以历史 QNN 输出为参考，不能用这次 QNN 采集结果与自身比对来取得 Q1 资格。
+
+首轮 short 采用已经登记的 `fp64_combined_half_away` 宿主参考，签核绑定其 `identity.tsv` SHA-256。
 
 **参考候选离线复算。** `tools/fixed/run_qnn_reference.py` 用已登记图权重、常量、RoPE 和 short hidden，按
 `fp64_combined_half_away` 重算 512 步。用该宿主输出作分母、历史归档 QNN 输出作被测值，按冻结 fixed 门重判，

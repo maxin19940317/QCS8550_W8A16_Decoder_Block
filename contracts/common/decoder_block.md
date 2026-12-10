@@ -27,12 +27,13 @@ gamma、q/k/v bias 和 RoPE 表拼接。具体字节公式由 `src/common/decode
 
 ## 默认执行
 
-默认 attention 为 HVX QK/AV 并启用预取。可见历史达到 64 行时，14 个注意力头分给
+默认七个投影的整数点积使用 HMX；attention 为 HVX QK/AV 并启用预取。可见历史达到 64 行时，14 个注意力头分给
 四个 worker，每个头的运算顺序与单线程一致，结果逐字节相同；少于 64 行时在调用线程
-执行。gate/up 和 down 投影各使用四个 worker。多 token 调用以 8 行分块；prefill 的 SwiGLU 与 down 输入量化使用
+执行。多 token 调用以 8 行分块；prefill 的 SwiGLU 与 down 输入量化使用
 四个 worker。单 token decode 不启用该 prefill 专用拆分。
 
-标量 attention、关闭预取、单线程 attention、单 worker 和逐行 prefill 只能通过显式构建选项
+HVX 投影由 `-DDECODER_BLOCK_LINEAR_HVX` 显式启用；标量 attention、关闭预取、单线程
+attention、单 worker 和逐行 prefill 也只能通过显式构建选项
 启用，并且必须保留默认构建作为同轮对照。
 
 ## 场景

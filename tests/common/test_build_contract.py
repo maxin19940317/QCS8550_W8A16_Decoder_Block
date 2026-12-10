@@ -38,6 +38,28 @@ class BuildContractTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("under build", result.stdout)
 
+    def test_hmx_default_and_hvx_reference_switch_are_mutually_exclusive(self) -> None:
+        hvx = subprocess.run(
+            ["bash", str(BUILD), str(ROOT / "outside-build"), "-DDECODER_BLOCK_LINEAR_HVX"],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            check=False,
+        )
+        self.assertEqual(hvx.returncode, 2)
+        self.assertIn("under build", hvx.stdout)
+
+        conflict = subprocess.run(
+            ["bash", str(BUILD), str(ROOT / "outside-build"),
+             "-DDECODER_BLOCK_HMX", "-DDECODER_BLOCK_LINEAR_HVX"],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            check=False,
+        )
+        self.assertEqual(conflict.returncode, 2)
+        self.assertIn("usage", conflict.stdout)
+
     def test_the_fixed_route_is_built_alone(self) -> None:
         text = BUILD.read_text(encoding="utf-8")
         self.assertIn("route=dynamic_a16_v1", text)

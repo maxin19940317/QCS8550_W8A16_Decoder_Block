@@ -9,11 +9,12 @@ usage() {
 }
 [[ $# -ge 1 ]] || usage
 # --profile pairs the segment-timing DSP build with the attribution host.
-host_src=benchmark.c; profile=(); route=dynamic_a16_v1; hmx=
+host_src=benchmark.c; profile=(); route=dynamic_a16_v1; hmx=1; linear_option=
 for arg in "${@:2}"; do
     case $arg in
         --profile) host_src=profile.c; profile+=(-DDECODER_BLOCK_PROFILE) ;;
-        -DDECODER_BLOCK_HMX) hmx=1; profile+=("$arg") ;;
+        -DDECODER_BLOCK_HMX) [[ $linear_option != hvx ]] || usage; linear_option=hmx ;;
+        -DDECODER_BLOCK_LINEAR_HVX) [[ $linear_option != hmx ]] || usage; linear_option=hvx; hmx=; profile+=("$arg") ;;
         -DDECODER_BLOCK_DSP_CORNER=HAP_DCVS_VCORNER_SVS_PLUS|-DDECODER_BLOCK_DSP_CORNER=HAP_DCVS_VCORNER_NOM|-DDECODER_BLOCK_DSP_CORNER=HAP_DCVS_VCORNER_TURBO|-DDECODER_BLOCK_DSP_CORNER=HAP_DCVS_VCORNER_MAX) profile+=("$arg") ;;
         -DDECODER_BLOCK_ATTN_FORCE_SCALAR|-DDECODER_BLOCK_ATTN_NO_PREFETCH|-DDECODER_BLOCK_ATTN_HVX|-DDECODER_BLOCK_ATTN_PREFETCH|-DDECODER_BLOCK_ATTN_AB|-DDECODER_BLOCK_ATTN_AUDIT) profile+=("$arg") ;;
         -DDECODER_BLOCK_ATTN_WORKERS=[14]|-DDECODER_BLOCK_ATTN_PARALLEL_ROWS=1|-DDECODER_BLOCK_ATTN_PARALLEL_ROWS=64|-DDECODER_BLOCK_ATTN_PARALLEL_ROWS=256|-DDECODER_BLOCK_ATTN_PARALLEL_ROWS=1024) profile+=("$arg") ;;
@@ -27,6 +28,7 @@ for arg in "${@:2}"; do
 done
 # The fixed route is its own program: no other switch applies to it.
 # Only the attribution timing may be added to it.
+[[ $route == dynamic_a16_v1 || ! $linear_option ]] || usage
 [[ $route == dynamic_a16_v1 || " ${profile[*]} " == " -DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16 " ||
    " ${profile[*]} " == " -DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16 -DDECODER_BLOCK_PROFILE " ||
    " ${profile[*]} " == " -DDECODER_BLOCK_PROFILE -DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16 " ]] || usage
@@ -37,6 +39,7 @@ mkdir "$out"
 common=$root/src/common
 # Each route has its own source tree; only the block API, the HVX dot and the IDL are shared.
 if [[ $route == dynamic_a16_v1 ]]; then routedir=dynamic; else routedir=fixed; fi
+[[ $route == dynamic_a16_v1 ]] || hmx=
 dsp=$root/src/$routedir/dsp
 host=$root/src/$routedir/host
 rpc_src=$root/src/$routedir/rpc
@@ -61,7 +64,7 @@ else
     headers=("$common/decoder_block.h" "$common/linear_hvx.h" "$dsp/"{fixed_attention.h,fixed_block.h,fixed_kernels.h,fixed_profile.h,fixed_project.h})
     flags+=(-DFIXED_THREADS)  # Not a host switch: only the DSP has the worker threads.
 fi
-# HMX builds add the HexKL micro library, pinned by hash, and one source compiled with -mhmx.
+# The dynamic default adds the HexKL micro library, pinned by hash, and one source compiled with -mhmx.
 hexkl=/mnt/c/Qualcomm/HEXKL/hexkl-1.0-beta.2/hexkl_addon
 hexkl_lib=$hexkl/lib/6.6.0.0/hexagon_toolv19_v73/libhexkl_micro.a
 extra=(); libs=()

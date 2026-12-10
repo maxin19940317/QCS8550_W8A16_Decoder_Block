@@ -9,7 +9,7 @@ int qcs_decoder_block_run(remote_handle64 h, int expected, int rows, const unsig
                  unsigned char *y, int y_n, unsigned char *response, int response_n) {
     (void)h; (void)in; (void)in_n; (void)response_n;
     struct decoder_block_response r = {.magic = DECODER_BLOCK_MAGIC, .version = DECODER_BLOCK_VERSION, .status = DECODER_BLOCK_OK,
-                            .backend = DECODER_BLOCK_HVX, .workers = 1, .length = (expected & 0xffff) + rows};
+                            .backend = DECODER_BLOCK_BACKEND, .workers = 1, .length = (expected & 0xffff) + rows};
     float *out = (float *)y;
     for (int i = 0; i < y_n / 4; ++i) out[i] = (float)i;
     if (fault == 2) r.magic ^= 1;

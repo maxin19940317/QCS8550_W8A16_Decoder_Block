@@ -16,16 +16,16 @@ T512 prefill，报告完整调用时延与独立数值参考误差，不把单 B
 
 ## 默认执行路线
 
+- q/k/v/o/gate/up/down 的整数点积使用 HMX；
 - QK 和 AV 使用显式 HVX，并启用预取；
 - 可见历史达到 64 行时，注意力头分给四个持久 worker；
-- gate、up、down 投影各使用四个持久 worker；
 - prefill 每次处理 8 个 token；
 - prefill 的 SwiGLU 和 down 输入量化使用四个 worker；
 - decode 不启用只适用于 prefill 的 FFN 中段拆分；
 - softmax 保持现有 `expf`、求和和归一化顺序。
 
-标量 attention、关闭预取、单线程 attention、单 worker 和逐 token prefill 只作为显式
-回归变体存在，不与默认实现并列。
+HVX 投影、标量 attention、关闭预取、单线程 attention、单 worker 和逐 token prefill
+只作为显式回归变体存在，不与默认实现并列。
 
 ## 调用语义
 
@@ -41,8 +41,8 @@ decode 必须能消费该缓存并把长度推进到 513。
 
 ## 当前验收状态
 
-动态路线 `dynamic_a16_v1` 已在提交 `6cc1386` 上完成 short、long 和 T512 prefill
-formal 验收，设备、构建、输入、参考、精度、KV 和性能项均通过。归档
+晋级前的 HVX 动态路线已在提交 `6cc1386` 上完成 short、long 和 T512 prefill formal
+验收，设备、构建、输入、参考、精度、KV 和性能项均通过。归档
 `evidence/6cc1386-dynamic-formal.tar.gz` 已登记到 `artifacts/manifest.sha256`，详细数字见
-`docs/common/evidence/migration-report.md`。该结论不覆盖完整模型质量、锁频、功耗、
-温度上限、持续运行和降频。
+`docs/common/evidence/migration-report.md`。HMX 默认路线已具备后端号 2 的验收路径，但当前
+提交尚未登记新的 formal 归档；晋级依据和未测项见 `docs/dynamic/evidence/hmx-projection-probe.md`。

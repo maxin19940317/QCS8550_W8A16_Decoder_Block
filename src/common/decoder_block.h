@@ -3,6 +3,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// Dynamic builds use HMX for projection sums by default. The fixed route has its own implementation;
+// DECODER_BLOCK_LINEAR_HVX keeps the former dynamic projection path as an explicit reference variant.
+#if !defined(DECODER_BLOCK_QNN_ALIGNED_FIXED_A16) && !defined(DECODER_BLOCK_LINEAR_HVX) && \
+    !defined(DECODER_BLOCK_HMX)
+#define DECODER_BLOCK_HMX 1
+#endif
+#if defined(DECODER_BLOCK_LINEAR_HVX) && defined(DECODER_BLOCK_HMX)
+#error "DECODER_BLOCK_LINEAR_HVX excludes DECODER_BLOCK_HMX"
+#endif
+
 // Linear worker counts. gate/up and down default to four workers each; q/k/v/o stay on the calling
 // thread. Setting both macros to 1 gives the single-worker block. DECODER_BLOCK_MT_AB builds take the
 // counts per call as (gate_up << 4 | down) in bits 16 and up of `expected`.
@@ -91,7 +101,7 @@ enum {
     DECODER_BLOCK_BLOCK_NUMERIC = 4, DECODER_BLOCK_LINEAR_NUMERIC = 5, DECODER_BLOCK_FORMAT = 6,
 };
 
-// DECODER_BLOCK_HMX builds run the projection sums on HMX; the reply reports which backend ran.
+// Dynamic default builds run projection sums on HMX; the reply reports which backend ran.
 #ifdef DECODER_BLOCK_HMX
 #define DECODER_BLOCK_BACKEND DECODER_BLOCK_BACKEND_HMX
 #else

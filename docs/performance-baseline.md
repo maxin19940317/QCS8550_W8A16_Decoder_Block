@@ -8,7 +8,7 @@
 1.10 倍），这不改变数据本身的 ADVISORY 资格。源码来源与报告哈希见
 `artifacts/source-files.sha256`。
 
-## 本仓库的 formal 结果
+## 晋级前 HVX 默认路线的 formal 结果
 
 | 默认组合 | 短 KV 0→512 | 长 KV 3968→4096 | T512 prefill |
 | --- | ---: | ---: | ---: |
@@ -21,9 +21,23 @@
 `docs/common/evidence/migration-report.md`。验收回退上限仍以 `ee5770b` 为基线，本次结果
 不用于放宽或重定基线。
 
-## 默认路线的固定点归因
+这些归档的后端号为 1，是 HMX 晋级前的历史证据；当前验收要求动态默认后端号为 2，
+因此旧归档不代表当前默认执行件已完成 formal。
 
-已晋级的 HVX attention、四 worker 投影和 8 行 prefill 组合，在同一 profile
+## HMX 晋级依据
+
+默认 HMX 投影在 TURBO 投档下完成过同轮 HVX/HMX 对照。三轮中同一轮的 HMX 块 8
+相对 HVX：short 快 17.4% 到 21.9%，long 快 14.9% 到 21.8%，prefill 快 43.7% 到
+46.4%；62 个输出与 K/V 文件逐字节一致。另一次按默认 HMX 配置采集的 formal 协议
+观测为 short 2142.1 ms、long 892.3 ms、prefill 621.5 ms。
+
+这些结果均未登记为当前提交的 `evidence/` 归档，资格仍为 **ADVISORY**，只作为晋级
+实现的依据，不替代新的 formal 验收。完整条件、复测和未测项见
+`docs/dynamic/evidence/hmx-projection-probe.md`。
+
+## 晋级前 HVX 路线的固定点归因
+
+已晋级的 HVX attention、四 worker HVX 投影和 8 行 prefill 组合，在同一 profile
 构建下得到以下 Host wall 中位数。每点预热一次、正式五次，输入文件准备不在
 计时区间内。
 
@@ -59,7 +73,7 @@ T512 后续 decode 把有效长度推进到 513。以上为历史记录。
 
 ## 单线程 attention 组合的分段归因
 
-本节测于 attention 并行化之前。当前默认组合的分段归因未采集；并行时 profile 构建
+本节测于 attention 并行化之前。当前 HMX 默认组合的同口径分段归因未采集；并行时 profile 构建
 把 QK、softmax、AV 合计记在 QK 段。
 
 2026-12-07，提交 `2699412` 的 profile 构建，在验收契约指定的 kalama 设备上采集
@@ -92,7 +106,7 @@ T512 后续 decode 把有效长度推进到 513。以上为历史记录。
 
 ## 当前瓶颈
 
-当前默认组合的瓶颈分布未测。上表（单线程 attention）中：
+当前 HMX 默认组合的瓶颈分布未按该历史表的口径采集。上表（单线程 attention、HVX 投影）中：
 
 - 长上下文 decode（L=3968）的 QK、softmax、AV 三段合计约占 wall 65.3%，是并行化
   attention 的依据；

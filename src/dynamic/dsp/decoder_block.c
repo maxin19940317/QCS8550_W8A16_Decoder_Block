@@ -1,4 +1,4 @@
-// Quantized decoder block implementation using the promoted HVX Linear path.
+// Quantized decoder block implementation using HMX projection sums and HVX attention by default.
 // Attention QK/AV build switches are described below.
 #include "decoder_block.h"
 #include "linear_hvx.h"

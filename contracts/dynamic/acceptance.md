@@ -11,7 +11,7 @@
 | `collection` | `formal` 模式：每场景 1 次预热加 5 次采样，4 个 worker |
 | `bundle` | `tools/common/verify_bundle.py` 通过 |
 | `device` | product 为 kalama、架构 aarch64，完整 fingerprint 和序列号 SHA-256 与 `acceptance.json` 一致 |
-| `build` | 默认构建；`build-identity.txt` 记录的源文件与其 `source_commit` 逐字节一致；执行件哈希一致 |
+| `build` | 无变体开关的默认 HMX 构建；`build-identity.txt` 记录 `linear_hmx.c`，且源文件与其 `source_commit` 逐字节一致；执行件哈希一致 |
 | `inputs` | 本机与设备侧哈希一致，数据文件与 `artifacts/manifest.sha256` 一致 |
 | `reference` | CPU 参考由 `tools/dynamic/run_reference.py` 从清单内输入和当前参考源码生成 |
 | `environment` | 运行前后的采集命令返回 0，且各含至少一条温度和一条 CPU 频率读数（读数不设门值） |
@@ -26,7 +26,7 @@
 | prefill | 1596.163 ms | 1755.779 ms |
 
 参考行的范数为 0 时，relative L2 项改用绝对 L2，门值不变。调用记录异常
-（覆盖、顺序、状态、worker 数、KV 长度、非有限值）直接失败，不生成结论。
+（覆盖、顺序、状态、动态后端号不是 2、worker 数、KV 长度、非有限值）直接失败，不生成结论。
 
 ## 设备证据归档
 
@@ -82,16 +82,18 @@
 
 结果包的路线取自 `build-identity.txt` 的 `route` 和 `performance_profile` 字段：
 
-- `dynamic_a16_v1`：当前默认实现，按 `acceptance.json` 验收，不得带任何
-  `-DDECODER_BLOCK_` 选项；
+- `dynamic_a16_v1`：当前默认 HMX 投影实现，按 `acceptance.json` 验收，后端号为 2，
+  不得带任何 `-DDECODER_BLOCK_` 选项；原 HVX 投影实现只能用
+  `-DDECODER_BLOCK_LINEAR_HVX` 构建，属于参考变体，不能通过默认验收；
 - `qnn_aligned_fixed_a16_v1`：固定编码路线，按 `qnn_aligned_acceptance.json` 验收，只含
   short 和 long。`tools/common/summarize.py` 的参考参数为该契约指定的 QNN 证据归档，逐项判定
   身份、采集、设备、输入、环境、`numeric.<场景>.<张量>` 和 `repeat.<场景>`；耗时只写入
   `timing.tsv`，不设性能线。契约为 `NOT_READY` 时另记 `contract.not_ready`，总结论一律不
   通过。构建选项为 `-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16`，不能与其他开关混用。
 
-两个字段都缺失且不带 `-DDECODER_BLOCK_` 选项的旧结果包按 `dynamic_a16_v1`、
-`regression_default` 处理。只记录其一或路线未知时 `build` 项判失败。
+两个字段都缺失且不带 `-DDECODER_BLOCK_` 选项的旧结果包仍按 `dynamic_a16_v1`、
+`regression_default` 解析，但后端号不是 2 或构建身份未记录 `linear_hmx.c` 时不能通过当前验收。
+只记录其一或路线未知时 `build` 项判失败。
 
 ## QNN 对标目标
 

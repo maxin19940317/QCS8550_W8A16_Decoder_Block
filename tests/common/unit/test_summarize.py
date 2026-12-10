@@ -20,7 +20,8 @@ from verify_bundle import manifest_inputs
 
 # Same shapes as the real scenes with a handful of rows, so every case stays fast.
 SCENES = {"short": (0, 2, 1), "long": (2, 4, 1), "prefill": (0, 2, 2)}
-SOURCES = ("scripts/build.sh", "src/dynamic/dsp/decoder_block.c", "src/dynamic/host/benchmark.c")
+SOURCES = ("scripts/build.sh", "src/dynamic/dsp/decoder_block.c", "src/dynamic/dsp/linear_hmx.c",
+           "src/dynamic/host/benchmark.c")
 PAIR = ("decoder_block_host", "libqcs_decoder_block_skel.so")
 THERMAL = "/sys/class/thermal/thermal_zone0 fake 30000\n"
 CPUFREQ = "/sys/devices/system/cpu/cpufreq/policy0 walt 300000 300000 2016000\n"
@@ -69,7 +70,7 @@ def fake_run(root, mode="formal", step_ns=1000):
             calls += [("measured", rep, l, batch) for l in range(first, end, batch)]
             calls += [("next", rep, end, 1)] if scene == "prefill" else []
         lines = ["phase	rep	L	T	start_ns	end_ns	transport	status	magic	backend	workers	length	ok"]
-        lines += [f"{p}	{r}	{l}	{t}	{2 * step_ns * i + 1}	{2 * step_ns * i + 1 + step_ns}	0	0	{0x57374231}	1	4	{l + t}	1"
+        lines += [f"{p}	{r}	{l}	{t}	{2 * step_ns * i + 1}	{2 * step_ns * i + 1 + step_ns}	0	0	{0x57374231}	2	4	{l + t}	1"
                   for i, (p, r, l, t) in enumerate(calls)]
         (raw / "steps.tsv").write_text("\n".join(lines) + "\n")
         extra = int(scene == "prefill")
@@ -164,6 +165,11 @@ class AcceptanceTest(unittest.TestCase):
             "no frequency": ("environment", lambda r: replace(r / "run/env-after.txt", CPUFREQ, "")),
             "variant build": ("build", lambda r: replace(r / "run/build-identity.txt", "dsp_flags -O2",
                                                          "dsp_flags -O2 -DDECODER_BLOCK_ATTN_FORCE_SCALAR")),
+            "missing HMX source": ("build", lambda r: replace(
+                r / "run/build-identity.txt",
+                next(line + "\n" for line in build_identity().splitlines()
+                     if line.endswith("src/dynamic/dsp/linear_hmx.c")),
+                "")),
             "uncommitted source": ("build", lambda r: replace(r / "run/build-identity.txt",
                                                               build_identity().splitlines()[6][:64], "0" * 64)),
             "inputs": ("inputs", lambda r: [replace(r / "run" / f, "weights.bin", "other.bin")
@@ -176,6 +182,15 @@ class AcceptanceTest(unittest.TestCase):
                 accepted, verdict = self.case(mutate)
                 self.assertFalse(accepted)
                 self.assertEqual(failed(verdict), {item})
+
+    def test_old_hvx_backend_is_not_accepted_as_the_dynamic_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_run(root)
+            replace(root / "run/short/raw/steps.tsv",
+                    f"\t{0x57374231}\t2\t4\t", f"\t{0x57374231}\t1\t4\t")
+            with self.assertRaisesRegex(ValueError, "short: invalid invocation"):
+                judge(root)
 
     def build_row(self, mutate=None):
         with tempfile.TemporaryDirectory() as tmp:

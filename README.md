@@ -4,8 +4,9 @@
 v73。实现有意与历史研究仓库分离，使默认路线、契约和证据没有歧义。
 
 该 Block 使用逐输出通道的有符号 INT8 权重和逐 token 的有符号 INT16 激活。已
-晋级的默认组合为：带预取的 HVX QK/AV、按头分给四个 worker 的 attention、四 worker
-投影、8 token 的 prefill 分块和并行的 prefill FFN 量化。KV 仍以 FP32 存储。
+晋级的默认组合为：七个投影使用 HMX 整数点积、QK/AV 使用带预取的 HVX、可见历史
+达到 64 行时 attention 按头分给四个 worker、8 token 的 prefill 分块和并行的 prefill
+FFN 量化。KV 仍以 FP32 存储。
 
 支持的验证场景：
 
@@ -20,7 +21,7 @@ v73。实现有意与历史研究仓库分离，使默认路线、契约和证�
 
 | 子树 | 内容 |
 | --- | --- |
-| `dynamic/` | 默认的动态 A16 路线（`dynamic_a16_v1`）：HVX attention、四 worker 投影；可选 HMX 投影构建（`src/dynamic/dsp/linear_hmx.c`）及其探针 `tests/dynamic/probes/` |
+| `dynamic/` | 默认的动态 A16 路线（`dynamic_a16_v1`）：HMX 投影、HVX attention；显式 HVX 投影参考构建及 HMX 探针位于 `tests/dynamic/probes/` |
 | `fixed/` | 对齐 QNN 的固定 A16 路线（`qnn_aligned_fixed_a16_v1`）：独立的 DSP 程序、宿主、服务、宿主参考 `tools/fixed/qnn_fixed/`、QNN 证据工具与 HMX 探针 `tests/fixed/probes/` |
 | `common/` | 两者共用：`src/common/`（块 API 头文件、HVX 点积、IDL）、`tools/common/`（运行器、结果包校验、汇总、证据）、`contracts/common/`（权重与激活格式） |
 
@@ -41,12 +42,13 @@ v73。实现有意与历史研究仓库分离，使默认路线、契约和证�
 bash tests/run_all.sh
 bash scripts/build.sh build/default
 bash scripts/build.sh build/profile --profile
+bash scripts/build.sh build/hvx-reference -DDECODER_BLOCK_LINEAR_HVX
 g++ -std=c++17 -O2 -ffp-contract=off tools/dynamic/decoder_block_ref.cpp \
     -o build/decoder_block_ref
 ```
 
-所有生成文件都在 `build/` 下。默认构建启用已晋级路线；参考变体需要向
-`scripts/build.sh` 显式传入 `-DDECODER_BLOCK_*` 参数。
+所有生成文件都在 `build/` 下。默认构建启用已晋级的 HMX 投影路线；原四 worker HVX
+投影只能通过 `-DDECODER_BLOCK_LINEAR_HVX` 显式构建。参考变体不会静默替换默认实现。
 
 ## 准备外部输入
 
@@ -95,9 +97,9 @@ python3 tools/common/evidence.py verify ARCHIVE.tar.gz build/reference
 ## 证据状态
 
 迁移完成时，实现和关键 DSP 函数与固定来源提交在构建和反汇编层面等价；提交
-`ee5770b` 起默认 attention 改为多线程，与来源实现不再相同。该默认构建已在契约指定
-的 kalama 设备上通过 formal 验收，输出与单线程版本逐字节一致，明细见
-`docs/common/evidence/migration-report.md`。由于时钟未锁定，所有时间数据仍为 ADVISORY。
+`ee5770b` 起 attention 改为多线程，与来源实现不再相同；`6cc1386` 的晋级前 HVX 默认
+构建已在契约设备上通过 formal。HMX 晋级依据、已测边界和待归档项见
+`docs/dynamic/evidence/hmx-projection-probe.md`。由于时钟未锁定，所有时间数据仍为 ADVISORY。
 
 ## 固定编码路线的宿主参考
 

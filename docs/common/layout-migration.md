@@ -9,7 +9,7 @@
 
 ## 归属规则
 
-- `dynamic/`：只被动态路线构建或验证的文件，包括可选 HMX 投影构建（`linear_hmx.*`）及其探针；
+- `dynamic/`：只被动态路线构建或验证的文件，包括默认 HMX 投影（`linear_hmx.*`）、显式 HVX 参考构建及其探针；
 - `fixed/`：只被固定路线构建或验证的文件，包括 QNN 宿主参考和证据工具；
 - `common/`：两条路线都用的文件。`run_device.py`、`verify_bundle.py`、`summarize.py` 同时判定
   两条路线的结果包，`decoder_block.h` 和 `linear_hvx.*` 同时被两个 DSP 程序包含，所以都在 `common/`。

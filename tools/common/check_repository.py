@@ -24,9 +24,9 @@ CURRENT_DOCS = ("README.md", "docs/design.md", "docs/architecture.md", "docs/per
 FORBIDDEN_DOC_TERMS = re.compile(r"\b(?:W7|B1|G[1-6])\b|phase\s*0\.", re.IGNORECASE)
 
 
-def tracked_files(root: Path) -> List[str]:
+def repository_files(root: Path) -> List[str]:
     result = subprocess.run(
-        ["git", "-C", str(root), "ls-files"],
+        ["git", "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard"],
         check=False,
         text=True,
         stdout=subprocess.PIPE,
@@ -34,7 +34,12 @@ def tracked_files(root: Path) -> List[str]:
     )
     if result.returncode != 0:
         raise RuntimeError(result.stderr.strip() or "not a Git repository")
-    return [line for line in result.stdout.splitlines() if line]
+    files = set()
+    for line in result.stdout.splitlines():
+        path = root / line
+        if line and (path.exists() or path.is_symlink()):
+            files.add(line)
+    return sorted(files)
 
 
 def check(root: Path) -> List[str]:
@@ -44,7 +49,7 @@ def check(root: Path) -> List[str]:
             errors.append(f"missing required directory: {directory}")
 
     try:
-        tracked = tracked_files(root)
+        tracked = repository_files(root)
     except RuntimeError as error:
         return [str(error)]
 

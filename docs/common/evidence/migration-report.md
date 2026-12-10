@@ -130,6 +130,18 @@
   而拒绝构建身份项，因此当前动态路线的可复验证据以本节归档为准；
 - 本次仍未锁频，且未设置温度、持续运行、功耗、降频和模型质量门值。
 
+## HMX 默认路线晋级
+
+2026-12-09，默认动态路线的七个投影由四 worker HVX 改为 HMX，attention 仍为带预取的
+HVX。无参数构建纳入 `linear_hmx.c` 和按哈希固定的 HexKL 1.0-beta.2；
+`-DDECODER_BLOCK_LINEAR_HVX` 显式保留晋级前投影路线。应答后端号由 1 改为 2，
+`tools/common/summarize.py` 同步要求后端号 2 并核对构建身份包含 `linear_hmx.c`。
+
+晋级依据见 `docs/dynamic/evidence/hmx-projection-probe.md`：同档位 HMX 在复测中相对 HVX
+的 short、long、prefill 分别快 22.6%～28.3%、15.0%～20.7%、43.9%～45.5%，候选
+构建的输出与 K/V 逐字节一致，故障注入 729 项通过。上述结果未作为当前提交的正式
+归档登记，因此本节只记录实现晋级，不声明当前 HMX 默认构建已通过 formal。
+
 ## 未验证
 
 - 历史构建脚本的栈审计使用 Python 3.9 API，在当前系统 Python 3.8 下停止；

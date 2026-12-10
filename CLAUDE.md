@@ -32,6 +32,7 @@ python3 -m unittest common.test_build_contract.BuildContractTest.test_default_an
 
 bash scripts/build.sh build/default             # the output directory must not exist yet
 bash scripts/build.sh build/profile --profile   # also swaps the host to src/dynamic/host/profile.c
+bash scripts/build.sh build/hvx-reference -DDECODER_BLOCK_LINEAR_HVX
 g++ -std=c++17 -O2 -ffp-contract=off tools/dynamic/decoder_block_ref.cpp -o build/decoder_block_ref
 ```
 
@@ -43,8 +44,8 @@ bundle verification and summary commands.
 The repository holds two schemes. Every file under `src/`, `tools/`, `tests/`, `contracts/` and `docs/`
 belongs to exactly one subtree, and `tools/common/check_repository.py` rejects a file outside them:
 
-- `dynamic/`: the default dynamic-A16 route (`dynamic_a16_v1`): HVX attention, four-worker projections,
-  and the opt-in HMX projection build (`linear_hmx.c`, `tests/dynamic/probes/`).
+- `dynamic/`: the default dynamic-A16 route (`dynamic_a16_v1`): HMX projections and HVX attention;
+  `-DDECODER_BLOCK_LINEAR_HVX` builds the former four-worker HVX projection reference.
 - `fixed/`: the QNN-aligned fixed-A16 route (`qnn_aligned_fixed_a16_v1`, `-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16`):
   its own DSP program, host, service, host reference (`tools/fixed/qnn_fixed/`) and QNN evidence tooling.
 - `common/`: what both use. `src/common/` is the block API header (`decoder_block.h`), the HVX dot

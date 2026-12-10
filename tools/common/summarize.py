@@ -22,6 +22,7 @@ CONTRACT = ROOT / "contracts" / "dynamic" / "acceptance.json"
 TARGET_CONTRACT = ROOT / "contracts" / "fixed" / "qnn_target.json"
 FIXED_CONTRACT = ROOT / "contracts" / "fixed" / "qnn_aligned_acceptance.json"
 DYNAMIC_ROUTE, FIXED_ROUTE = "dynamic_a16_v1", "qnn_aligned_fixed_a16_v1"
+DYNAMIC_BACKEND = 2
 FIXED_FLAG = "-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16"
 NUMERIC_CONTRACT = ROOT / "contracts" / "fixed" / "qnn_aligned_numeric.json"
 FIXED_SCENES = {"short": (0, 512), "long": (3968, 4096)}
@@ -117,7 +118,8 @@ def check_build(raw, fields):
     require(len(scripts) == 1, "build script is not recorded")
     prefix = scripts[0][:-len("scripts/build.sh")]
     sources = {name[len(prefix):]: value for name, value in hashes.items() if name.startswith(prefix)}
-    needed = ({"src/dynamic/dsp/decoder_block.c", "src/dynamic/host/benchmark.c"} if fields["route"] == DYNAMIC_ROUTE else
+    needed = ({"src/dynamic/dsp/decoder_block.c", "src/dynamic/dsp/linear_hmx.c",
+               "src/dynamic/host/benchmark.c"} if fields["route"] == DYNAMIC_ROUTE else
               {"src/fixed/dsp/fixed_block.c", "src/fixed/dsp/fixed_kernels.c", "src/fixed/host/fixed.c"})
     require(needed <= set(sources), "sources are not recorded")
     for name, value in sources.items():
@@ -420,7 +422,8 @@ def summarize(args):
                 start, end_time = int(row["start_ns"]), int(row["end_ns"])
                 dt = end_time - start
                 if (dt <= 0 or start < previous_end or int(row["ok"]) != 1 or int(row["transport"]) or
-                        int(row["status"]) or int(row["backend"]) != 1 or int(row["workers"]) != args.workers or
+                        int(row["status"]) or int(row["backend"]) != DYNAMIC_BACKEND or
+                        int(row["workers"]) != args.workers or
                         int(row["magic"]) != 0x57374231 or int(row["length"]) != l + t):
                     raise ValueError(f"{scene}: invalid invocation at {l}")
                 previous_end = end_time

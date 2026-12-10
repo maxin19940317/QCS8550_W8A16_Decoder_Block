@@ -19,7 +19,7 @@
   </defs>
   <rect width="1680" height="1110" fill="#ffffff"/>
   <text x="840.0" y="42" font-size="20" fill="#111827" font-weight="600" text-anchor="middle">QCS8550 W8A16 Decoder Block 推理流水线：执行单元与内存搬运</text>
-  <text x="840.0" y="68" font-size="13" fill="#6b7280" font-weight="400" text-anchor="middle">单次 decoder_block_run() 调用；投影路径由 DECODER_BLOCK_HMX 构建开关在 HMX 与 HVX 之间选择</text>
+  <text x="840.0" y="68" font-size="13" fill="#6b7280" font-weight="400" text-anchor="middle">单次 decoder_block_run() 调用；默认使用 HMX 投影，DECODER_BLOCK_LINEAR_HVX 显式选择 HVX 参考路径</text>
   <text x="60" y="116" font-size="16" fill="#111827" font-weight="600" text-anchor="start">① 阶段流水线（src/dynamic/dsp/decoder_block.c 的 row() 顺序）</text>
   <rect x="60" y="134" width="172" height="86" rx="8" ry="8" fill="#f9fafb" stroke="#6b7280" stroke-width="1.5"/>
   <text x="146.0" y="160" font-size="14" fill="#111827" font-weight="600" text-anchor="middle">RmsNorm</text>

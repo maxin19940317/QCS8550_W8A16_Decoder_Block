@@ -71,6 +71,23 @@ class RepositoryLayoutTest(unittest.TestCase):
             result = self.run_checker(root)
             self.assertEqual(result.returncode, 0, result.stdout)
 
+    def test_unstaged_move_is_checked_at_its_worktree_path(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(["git", "init", str(root)], check=True, stdout=subprocess.DEVNULL)
+            for path in REQUIRED:
+                (root / path).mkdir(parents=True, exist_ok=True)
+            old = root / "docs/design/review.pdf"
+            old.parent.mkdir(parents=True)
+            old.write_bytes(b"review")
+            subprocess.run(["git", "-C", str(root), "add", "docs/design/review.pdf"], check=True)
+            new = root / "docs/common/design/review.pdf"
+            new.parent.mkdir(parents=True)
+            old.rename(new)
+
+            result = self.run_checker(root)
+            self.assertEqual(result.returncode, 0, result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -34,7 +34,7 @@ Q1–Q5 尚无正式资格结果。下文的离线演练和历史归档复算只
 ### Q0：冻结同口径协议
 
 状态 `DRAFT`。本节及[机器可读草案](../../contracts/fixed/qnn_collection.json)供 QNN 侧签核。
-Q0 关闭前只做离线核对和准备工作。合格 p50 分别由 Q1、Q2、Q3 按冻结协议取得。
+Q0 关闭前可以做离线核对、只读设备预检和单独授权的 smoke。合格 p50 分别由 Q1、Q2、Q3 按冻结协议取得。
 
 - [ ] 固定与 `contracts/dynamic/acceptance.json` 相同的 device fingerprint 和序列号 SHA-256；
 - [ ] 核对 QNN 使用的 short、long hidden state、权重、常量和初始 KV 与
@@ -79,8 +79,13 @@ runner、命令参数和源码提交。候选 runner 的性能配置仍为 `--pe
 
 **采集器演练。** 兄弟工程提交 `17cb634` 的 `run_formal.py --q0-rehearsal` 仅接仓库自带的 fake-adb，执行一个
 short 序列进程，显式传入 `--perf none --timing complete-call`。逐行检查顺序、时间窗和提交长度，从五次正式
-重复的纳秒区间重算 p50、min、max。演练表标 `SYNTHETIC`。真正的 Q0 采集仍需冻结性能档并启用真机入口。
+重复的纳秒区间重算 p50、min、max。演练表标 `SYNTHETIC`。
 机器可读草案登记了 Android 候选、SDK 库、short 图、演练采集器与宿主参考候选的哈希。
+
+**正式入口。** 兄弟工程提交 `0dbcdf2` 的 `run_formal.py --q0-short` 在任何设备访问前检查已提交的 `FROZEN` 协议、
+`formal_collection_ready` 和已冻结的 `balanced` 配置。该配置绑定 runner 参数、采集器 SHA-256、设备身份及
+short hidden 哈希。正式入口还要求同一 runner 二进制有通过的步骤 C smoke。采集器只运行 short，
+原始时长表标 `UNQUALIFIED`，待独立数值判定和归档复验。
 
 **签核前预检。** 在本仓库核对 Android 构建清单与兄弟工程的 runner 源码提交，并复算候选文件哈希。
 `--contexts` 指 short 的 `manifest_sequence_512` 目录。输出 `OFFLINE_VERIFIED` 表示本机候选文件已核对，
@@ -112,6 +117,12 @@ python3 tools/fixed/check_qnn_short_candidate.py \
 `fp64_combined_half_away` 重算 512 步。用该宿主输出作分母、历史归档 QNN 输出作被测值，按冻结 fixed 门重判，
 hidden、K、V 各有 0 行超限。历史 K3-D 的 9 行来自另一参考及门限，原裁定保留。此次复算覆盖同一组已用于
 标定的输入，属于参考候选检查，Q1 仍需先冻结参考身份，再按 Q0 协议重采。
+
+可离线复算已登记且受证据校验器支持的 QNN short 归档：
+
+```bash
+python3 tools/fixed/check_qnn_short_numeric.py "$qnn_graph_inputs_archive" build/q0-short-reference-candidate
+```
 
 完成物：数值表、逐步计时、原始输出、环境记录和 short 合格 p50。
 

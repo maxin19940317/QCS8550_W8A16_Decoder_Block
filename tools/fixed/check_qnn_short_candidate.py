@@ -54,12 +54,14 @@ def check(args):
         if expected + "  " + name not in build_lines:
             raise ValueError("runner build identity differs from the committed source: " + name)
 
-    collector_commit = candidate["rehearsal_collector_source_commit"]
-    collector_hash = candidate["rehearsal_collector_sha256"]
-    recorded = git_bytes(args.qnn_worktree, "show", collector_commit + ":" + COLLECTOR)
-    if hashlib.sha256(recorded).hexdigest() != collector_hash:
-        raise ValueError("rehearsal collector commit differs from the candidate hash")
-    verify("rehearsal_collector", args.qnn_worktree / COLLECTOR, collector_hash)
+    for name in ("rehearsal_collector", "formal_collector"):
+        commit = candidate[name + "_source_commit"]
+        expected = candidate[name + "_sha256"]
+        recorded = git_bytes(args.qnn_worktree, "show", commit + ":" + COLLECTOR)
+        if hashlib.sha256(recorded).hexdigest() != expected:
+            raise ValueError(name + " commit differs from the candidate hash")
+        checked[name] = expected
+    verify("formal_collector_worktree", args.qnn_worktree / COLLECTOR, candidate["formal_collector_sha256"])
     git_bytes(args.qnn_worktree, "cat-file", "-e", candidate["graph_source_commit"] + "^{commit}")
     git_bytes(ROOT, "cat-file", "-e", reference["source_commit"] + "^{commit}")
 

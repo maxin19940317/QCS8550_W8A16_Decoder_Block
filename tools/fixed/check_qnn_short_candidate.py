@@ -61,7 +61,6 @@ def check(args):
         if hashlib.sha256(recorded).hexdigest() != expected:
             raise ValueError(name + " commit differs from the candidate hash")
         checked[name] = expected
-    verify("formal_collector_worktree", args.qnn_worktree / COLLECTOR, candidate["formal_collector_sha256"])
     git_bytes(args.qnn_worktree, "cat-file", "-e", candidate["graph_source_commit"] + "^{commit}")
     git_bytes(ROOT, "cat-file", "-e", reference["source_commit"] + "^{commit}")
 

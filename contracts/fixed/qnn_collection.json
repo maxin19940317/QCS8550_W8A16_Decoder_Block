@@ -87,6 +87,53 @@
       }
     }
   },
+  "long_collection": {
+    "status": "FROZEN",
+    "formal_collection_ready": true,
+    "signoff": {"date": "2026-12-10", "profile": "balanced", "scenes": ["long"]},
+    "formal_collector_source_commit": "f1b0532984aa7de8d9a5b7703fe042a7817ee6b9",
+    "profile_binding": {
+      "runner_options": {"timing": "complete-call", "perf": "none", "rpcmem": "libcdsprpc.so"},
+      "fixed_performance_policy": "no_client_vote",
+      "rpc_polling": "not_configured",
+      "collector_sha256": "12fba23335023674587fe3fef3bb49564dda43de342c260690eefe06523887a2",
+      "sequence_timeout_ms": 600000,
+      "numeric_reference_identity_sha256": "e8237ba3a506ce3ad23e6bc037e8c23200aa2f3e87e459f277b11cf7890b8058",
+      "hidden_long_sha256": "cf69d312dd46cb3e90dd905f07a9bfac824a876498c955ac652f6ed42ad0c688",
+      "initial_kv_sha256": {
+        "k": "90aff4417248670b8c5f6e66089aee5cfef5c2f534d39982792631240c79de00",
+        "v": "67684ee48a2845af4c498fddb8558f53eb0d74b6ad5d046c0f7184702e17f5a3"
+      },
+      "device": {
+        "product": "kalama",
+        "arch": "aarch64",
+        "fingerprint": "qti/kalama/kalama:13/TKQ1.231222.001/328:userdebug/test-keys",
+        "serial_sha256": "8a8de823d5ed3e12746a62ef169bcf372be0ca44f0a1236abc35df05d96928e1"
+      }
+    },
+    "graph_manifest_sha256": "4386b339dec54b166adc58a7b6defa89f747483f090c830fb56ed6abee9fe3a9",
+    "graph_identity_sha256": "2d5fc28467b95a3c5fd0a9d6fe801f5eff512b5b3f7d85546153a2d259889015",
+    "graph_contexts_sha256": {
+      "l0.ctx.bin": "7dbe5c923cfd61b18d31252feb43d46851abf23ce686940186e665f051d65aec",
+      "stateful.ctx.bin": "48d7bd32afbe766a1c84707fe69a467f03766fa2f5fd6761643b231382dee33c"
+    },
+    "canonical_prefix_sha256": {
+      "k": "1e9319772314928d92d318573076a1ca599e100d4418fdbc9a78acc219c6d1b6",
+      "v": "2fe7329e0cb15bb248a87e61635689243a89d70712a6de47294de4e7e333df17"
+    },
+    "reference_candidate": {
+      "source_commit": "65af5a8ee131071f1f289e384f726e5a406be4ac",
+      "policy": "fp64_combined_half_away",
+      "graph_inputs_archive": "qnn-evidence/qnn-0.3c-formal-d2.tar.gz",
+      "identity_sha256": "e8237ba3a506ce3ad23e6bc037e8c23200aa2f3e87e459f277b11cf7890b8058",
+      "numeric_gate_sha256": "466953d8e62b7627dbc4b8940d5afc2cfbf86d7a420835027ffc0261936294bb",
+      "outputs_sha256": {
+        "hidden_out.u16": "25ac85a8a22faf7552f14602e5832569c4fedb8681d9a484dada049de915fe69",
+        "k.u16": "1823c70a70ebfc5f41fc04225965016e9ee9b7cf15909950f08f6a53fabce09b",
+        "v.u16": "707ce31a5fff869b765fca115680a5d7caa38c1d67718ae8ac0b007ec1957fca"
+      }
+    }
+  },
   "identity_required": {
     "device": ["product", "arch", "fingerprint", "serial_sha256"],
     "qnn": ["sdk_version", "runtime_files_sha256", "graph_contexts_sha256", "graph_source_commit", "runner_source_commit", "runner_sha256", "collector_sha256", "argv", "environment", "performance_profile"],

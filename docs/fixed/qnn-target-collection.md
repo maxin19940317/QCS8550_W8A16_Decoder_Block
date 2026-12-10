@@ -152,6 +152,13 @@ python3 tools/fixed/check_qnn_short_numeric.py --formal \
 
 ### Q2：按固定路线口径重采 long
 
+2026-12-10 签核 `long / balanced`。长序列输入、两份图 context、原始 K/V 前缀和宿主参考的哈希都已登记。
+从已登记历史归档重建的前缀按 fixed 布局逐字节一致；宿主从这个前缀重算 128 步，历史 long 的 hidden、K、V
+在冻结门下各有 0 行超限。该复算只检查参考和历史结果。
+
+正式入口为兄弟工程提交 `f1b0532` 的 `run_formal.py --q0-long`。同一二进制已通过步骤 C long smoke，
+fake-adb 回归覆盖冻结前缀、128 步、1 次预热和 5 次正式重复。
+
 - [ ] 从冻结的 3968 行 KV 前缀开始执行到 4096；
 - [ ] 按已冻结的固定路线数值门和 KV 门重新验收，不能沿用旧 `0.05` 口径；
 - [ ] 按 Q0 协议采集 1+5 次，得到完整 long 3968→4096 wall p50、min、max；

@@ -10,6 +10,9 @@ QNN 图修改在兄弟工程 `QCS8550_Decoder_Quant` 完成，本仓库不增加
 
 ## 当前状态
 
+截至 2026-12-10，Q0–Q5 均未关闭。Q0 为 `DRAFT`，协议待签核，候选 runner 未上机。
+Q1–Q5 尚无正式资格结果。下文的离线演练和历史归档复算只记录候选验证进展。
+
 两个性能档的基线和 `allowed_gap` 均为 `null`。历史候选 `legacy_burst_no_polling`
 不属于任一正式性能档：
 
@@ -74,7 +77,7 @@ runner、命令参数和源码提交。候选 runner 的性能配置仍为 `--pe
 首轮可评审项目内的 `balanced` 候选：QNN 使用 `--perf none`，固定路线使用默认不投档构建，两臂均记录实际
 时钟。配置一旦选定，正式运行前写入身份文件。
 
-**采集器演练。** 兄弟工程隔离分支的 `run_formal.py --q0-rehearsal` 仅接仓库自带的 fake-adb，执行一个
+**采集器演练。** 兄弟工程提交 `17cb634` 的 `run_formal.py --q0-rehearsal` 仅接仓库自带的 fake-adb，执行一个
 short 序列进程，显式传入 `--perf none --timing complete-call`。逐行检查顺序、时间窗和提交长度，从五次正式
 重复的纳秒区间重算 p50、min、max。演练表标 `SYNTHETIC`。真正的 Q0 采集仍需冻结性能档并启用真机入口。
 机器可读草案登记了 Android 候选、SDK 库、short 图、演练采集器与宿主参考候选的哈希。
@@ -143,8 +146,8 @@ hidden、K、V 各有 0 行超限。历史 K3-D 的 9 行来自另一参考及�
 - [ ] `baseline_ms` 填归档中五次正式重复的 p50，不使用最小值、单次值或 kernel 时间；
 - [ ] 冻结该性能档的 `allowed_gap`；固定路线验收契约就绪后运行其 formal 判定，确认
   `targets.tsv` 输出 `TARGET_MET` 或 `TARGET_MISSED`；
-- [ ] 复跑 `tests/run_all.sh`，复验当前回归验收归档 `ee5770b-formal.tar.gz`，确认回归验收
-  证据未失效；
+- [ ] 复跑 `tests/run_all.sh`，用登记该归档的提交 `32927db` 复验固定路线的
+  `a8fb1ed-fixed-formal.tar.gz`。该归档记录目录迁移前的源码路径，当前校验器会拒绝构建身份项；
 - [ ] 三场景全部晋级后评审是否把 QNN 目标从独立目标升级为硬门线。
 
 ## 完成定义

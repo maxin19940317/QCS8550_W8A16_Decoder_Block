@@ -29,6 +29,7 @@
     "runner_options": {"timing": "complete-call", "perf": "none", "rpcmem": "libcdsprpc.so"},
     "runner_source_commit": "1792da0046e8120d202f5428c71ba8dd8f76e5c1",
     "runner_sha256": "359da534f33cfe24921fb1e92eca90f4052fec7f71d6dbcd1666141285730812",
+    "rehearsal_collector_source_commit": "17cb6343e56aa76263c2fd58553d4af3d0c38d79",
     "rehearsal_collector_sha256": "e4aedfe3f8d1327dfdc51c1adc984ababa4db7b339a9914839d7182534a936b3",
     "sdk_version": "2.34.0.250424",
     "sdk_files_sha256": {

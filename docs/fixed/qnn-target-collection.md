@@ -11,10 +11,11 @@ QNN 图修改在兄弟工程 `QCS8550_Decoder_Quant` 完成，本仓库不增加
 ## 当前状态
 
 2026-12-10 已签核首轮 `short / balanced` 协议，机器状态为 `FROZEN`，范围限于该组合。
-同一候选二进制的步骤 C smoke 已通过，short 正式入口的就绪范围限于 `balanced`。long、prefill 和
-`latency` 未签核，Q1–Q5 尚无正式资格结果。
+同一候选二进制已通过步骤 C smoke。`short / balanced` 的正式归档通过数值和计时复验，整场 p50 为
+2181.915 ms。long、prefill 和 `latency` 尚无正式资格结果。
 
-两个性能档的基线和 `allowed_gap` 均为 `null`。历史候选 `legacy_burst_no_polling`
+首轮 `short / balanced` 的合格 p50 已登记；其余基线及两个性能档的 `allowed_gap` 仍为 `null`。
+历史候选 `legacy_burst_no_polling`
 不属于任一正式性能档：
 
 | 场景 | 历史 QNN p50 | 缺口 |
@@ -113,10 +114,10 @@ python3 tools/fixed/check_qnn_short_candidate.py \
 ### Q1：修复并重采 short
 
 - [ ] 定位现有 9 个超限位置，确认是量化编码、内部饱和、attention、KV 读取还是提交路径；
-- [ ] 用固定编码路线的独立参考对 512 步逐行复算；
-- [ ] 要求全部输出通过已冻结的固定路线数值门；
+- [x] 用固定编码路线的独立参考对 512 步逐行复算；
+- [x] 全部输出通过已冻结的固定路线数值门；
 - [ ] 要求新增编码 K/V 通过已冻结的固定路线 KV 门，失败调用不提交输出或 KV 长度；
-- [ ] 按 Q0 协议采集 1+5 次，得到完整 short 0→512 wall p50、min、max。
+- [x] 按 Q0 协议采集 1+5 次，得到完整 short 0→512 wall p50、min、max。
 
 历史 K3-D 超限位置为 83、92、109、206、207、208、464、487、498，仅作定位线索。Q1 先冻结独立参考的
 源码、输入、输出及编码身份，再用同一阈值和逐行统计判 QNN 的 `hidden_out`、`k_out`、`v_out`。当前固定路线
@@ -133,6 +134,18 @@ hidden、K、V 各有 0 行超限。历史 K3-D 的 9 行来自另一参考及�
 
 ```bash
 python3 tools/fixed/check_qnn_short_numeric.py "$qnn_graph_inputs_archive" build/q0-short-reference-candidate
+```
+
+**首轮正式结果。** `short / balanced` 在 transport 1 完成 1 次预热和 5 次正式重复。整场 wall 的 p50、
+min、max 分别为 2181.915、2102.979、2213.515 ms。hidden、K、V 各有 0 行超限，六次重复的输出和末态
+K/V 逐字节一致。时钟未锁定，耗时为 ADVISORY。结果适用于本协议登记的 short 输入。
+
+原始包 `qnn-evidence/qnn-balanced-short-formal-20261210.tar.gz` 已登记，并在 `D:\QCS8550_evidence_backup`
+保存一份哈希相同的副本。两份归档复算结果一致：
+
+```bash
+python3 tools/fixed/check_qnn_short_numeric.py --formal \
+  "$qnn_balanced_short_archive" build/q0-short-reference-candidate
 ```
 
 完成物：数值表、逐步计时、原始输出、环境记录和 short 合格 p50。

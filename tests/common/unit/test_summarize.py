@@ -334,13 +334,22 @@ class QnnTargetTest(unittest.TestCase):
         self.assertEqual(self.status(observed=105.0), "TARGET_MET")
         self.assertEqual(self.status(observed=105.001), "TARGET_MISSED")
 
-    def test_checked_in_contract_has_no_frozen_target(self):
+    def test_checked_in_contract_keeps_unfrozen_gaps_pending(self):
         contract = json.loads(summarize.TARGET_CONTRACT.read_text())
         self.assertNotIn("allowed_gap", contract)
+        evidence = summarize.manifest_group(summarize.ROOT / "artifacts/manifest.sha256", "qnn-evidence")
         for profile in ("balanced", "latency"):
             self.assertIsNone(contract["profiles"][profile]["allowed_gap"])
             for entry in contract["profiles"][profile]["scenes"].values():
-                self.assertEqual((entry["baseline_ms"], entry["qualified"]), (None, False))
+                if entry["qualified"]:
+                    self.assertGreater(entry["baseline_ms"], 0)
+                    self.assertEqual(set(entry["qualification"].values()), {"PASS"})
+                    self.assertTrue(entry["evidence"].startswith("qnn-evidence/"))
+                    self.assertIn(entry["evidence"].split("/", 1)[1], evidence)
+                else:
+                    self.assertIsNone(entry["baseline_ms"])
+            rows = summarize.judge_qnn_targets(self.FIXED, profile, {s: 1.0 for s in summarize.SCENES}, contract, evidence)
+            self.assertEqual({row[1] for row in rows}, {"TARGET_PENDING"})
         legacy = contract["legacy_candidates"]["legacy_burst_no_polling"]["scenes"]
         self.assertEqual(legacy["short"], {"baseline_ms": 679.945, "status": "NUMERIC_REJECTED"})
 

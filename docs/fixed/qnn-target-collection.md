@@ -82,6 +82,18 @@ short 序列进程，显式传入 `--perf none --timing complete-call`。逐行�
 重复的纳秒区间重算 p50、min、max。演练表标 `SYNTHETIC`。真正的 Q0 采集仍需冻结性能档并启用真机入口。
 机器可读草案登记了 Android 候选、SDK 库、short 图、演练采集器与宿主参考候选的哈希。
 
+**签核前预检。** 在本仓库核对 Android 构建清单与兄弟工程的 runner 源码提交，并复算候选文件哈希。
+`--contexts` 指 short 的 `manifest_sequence_512` 目录。输出 `OFFLINE_VERIFIED` 表示本机候选文件已核对，
+设备身份、实际装载库、正式采集入口和性能档签核仍须在 Q0 关闭前确认。
+
+```bash
+python3 tools/fixed/check_qnn_short_candidate.py \
+  --qnn-worktree "$qnn_worktree" --android "$qnn_android_build" \
+  --sdk "$qnn_sdk" --contexts "$qnn_short_contexts" \
+  --model "$qnn_source_model" --hidden build/device-inputs/hidden_short.f32 \
+  --archive "$qnn_graph_inputs_archive" --reference build/q0-short-reference-candidate
+```
+
 完成物：兄弟工程内一份中文采集协议和机器可读身份文件。Q0 未完成不得开始正式采集。
 
 ### Q1：修复并重采 short

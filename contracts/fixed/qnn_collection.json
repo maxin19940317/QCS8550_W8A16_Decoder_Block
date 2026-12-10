@@ -39,6 +39,8 @@
       "libQnnHtpV73Skel.so": "68664240ce331750b0841d62afbb21ff8db6ca723b9c23f3dad894078b481c27"
     },
     "graph_source_commit": "145aecfdeb3bb3213d3faf6e30e58717c8c51fdd",
+    "graph_manifest_sha256": "820447d8e9971e133fd8319df725a1a559be2e803922f9c21fb6f0d99e4f74a9",
+    "graph_identity_sha256": "2d5fc28467b95a3c5fd0a9d6fe801f5eff512b5b3f7d85546153a2d259889015",
     "graph_contexts_sha256": {
       "l0.ctx.bin": "3fa5e565331cc69365be29d06718aa6665437359721db21664b03ce2a58db42c",
       "stateful.ctx.bin": "13595c9444129d3493867cc14040619b606690f56169304e6e840ab3f4c4669e"

@@ -11,7 +11,8 @@ QNN 图修改在兄弟工程 `QCS8550_Decoder_Quant` 完成，本仓库不增加
 ## 当前状态
 
 2026-12-10 已签核首轮 `short / balanced` 协议，机器状态为 `FROZEN`，范围限于该组合。
-正式采集仍未放行。long、prefill 和 `latency` 未签核，Q1–Q5 尚无正式资格结果。
+同一候选二进制的步骤 C smoke 已通过，short 正式入口的就绪范围限于 `balanced`。long、prefill 和
+`latency` 未签核，Q1–Q5 尚无正式资格结果。
 
 两个性能档的基线和 `allowed_gap` 均为 `null`。历史候选 `legacy_burst_no_polling`
 不属于任一正式性能档：
@@ -36,6 +37,10 @@ QNN 图修改在兄弟工程 `QCS8550_Decoder_Quant` 完成，本仓库不增加
 [机器可读协议](../../contracts/fixed/qnn_collection.json)登记首轮签核范围、性能档、设备、输入和采集器身份。
 只读设备预检已通过，设备日历与 Host UTC 不一致。正式采样保存两端时间，用 Host 单调时钟计量调用间隔。
 正式开跑前须验证同一二进制的步骤 C smoke。合格 p50 由 Q1、Q2、Q3 按冻结协议取得。
+
+首轮候选二进制在 transport 1 通过步骤 C smoke，short 从空历史执行 4 步，long 从 3968 行初态执行 4 步。
+两场景的末态 K/V 均与初态及本轮写入的槽逐字节一致。步骤 C 使用历史 `burst` 配置，证据归档为
+`qnn-evidence/q0-step-c-smoke-1792da0-20261210.tar.gz`，用途是验证装载、执行和提交。
 
 - [ ] 固定与 `contracts/dynamic/acceptance.json` 相同的 device fingerprint 和序列号 SHA-256；
 - [ ] 核对 QNN 使用的 short、long hidden state、权重、常量和初始 KV 与

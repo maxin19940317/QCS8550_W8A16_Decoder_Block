@@ -1,7 +1,7 @@
 {
   "version": 1,
   "status": "FROZEN",
-  "formal_collection_ready": false,
+  "formal_collection_ready": true,
   "signoff": {"date": "2026-12-10", "profile": "balanced", "scenes": ["short"]},
   "subject": "model.layers.12",
   "device_contract": "contracts/dynamic/acceptance.json#device",
@@ -30,6 +30,12 @@
       "fixed_performance_policy": "no_client_vote",
       "rpc_polling": "not_configured",
       "collector_sha256": "0a2f300907f83c519e9d4314e34a0159b16614010ae27057f16be1f364e728bf",
+      "step_c_smoke": {
+        "status": "PASS",
+        "evidence": "qnn-evidence/q0-step-c-smoke-1792da0-20261210.tar.gz",
+        "identity_sha256": "4ee16f04adb595757c47ec8ffb3d887e5af73550e434df7d55619859382a2f25",
+        "events_sha256": "f0d2a217026a23f871323d41e211bab2b6f09a11dfa1337b4643fc928a48afe0"
+      },
       "device": {
         "product": "kalama",
         "arch": "aarch64",

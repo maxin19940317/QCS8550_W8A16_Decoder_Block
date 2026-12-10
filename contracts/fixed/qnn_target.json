@@ -7,7 +7,7 @@
       "allowed_gap": null,
       "scenes": {
         "short": {"baseline_ms": 2181.915213, "qualified": true, "qualification": {"identity": "PASS", "numeric": "PASS", "collection": "PASS"}, "evidence": "qnn-evidence/qnn-balanced-short-formal-20261210.tar.gz"},
-        "long": {"baseline_ms": null, "qualified": false, "qualification": {"identity": "PENDING", "numeric": "PENDING", "collection": "PENDING"}, "evidence": null},
+        "long": {"baseline_ms": 2679.736771, "qualified": true, "qualification": {"identity": "PASS", "numeric": "PASS", "collection": "PASS"}, "evidence": "qnn-evidence/qnn-balanced-long-formal-20261210.tar.gz"},
         "prefill": {"baseline_ms": null, "qualified": false, "qualification": {"identity": "PENDING", "numeric": "PENDING", "collection": "PENDING"}, "evidence": null}
       }
     },

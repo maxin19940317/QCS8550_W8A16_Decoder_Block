@@ -11,10 +11,10 @@ QNN 图修改在兄弟工程 `QCS8550_Decoder_Quant` 完成，本仓库不增加
 ## 当前状态
 
 2026-12-10 已签核首轮 `short / balanced` 协议，机器状态为 `FROZEN`，范围限于该组合。
-同一候选二进制已通过步骤 C smoke。`short / balanced` 的正式归档通过数值和计时复验，整场 p50 为
-2181.915 ms。long、prefill 和 `latency` 尚无正式资格结果。
+同一候选二进制已通过步骤 C smoke。`balanced` 的 short、long 正式归档均通过数值和计时复验，整场 p50
+分别为 2181.915 ms 和 2679.737 ms。prefill 和 `latency` 尚无正式资格结果。
 
-首轮 `short / balanced` 的合格 p50 已登记；其余基线及两个性能档的 `allowed_gap` 仍为 `null`。
+`balanced` 的 short、long 合格 p50 已登记。其余基线及两个性能档的 `allowed_gap` 仍为 `null`。
 历史候选 `legacy_burst_no_polling`
 不属于任一正式性能档：
 
@@ -159,10 +159,15 @@ python3 tools/fixed/check_qnn_short_numeric.py --formal \
 正式入口为兄弟工程提交 `f1b0532` 的 `run_formal.py --q0-long`。同一二进制已通过步骤 C long smoke，
 fake-adb 回归覆盖冻结前缀、128 步、1 次预热和 5 次正式重复。
 
-- [ ] 从冻结的 3968 行 KV 前缀开始执行到 4096；
-- [ ] 按已冻结的固定路线数值门和 KV 门重新验收，不能沿用旧 `0.05` 口径；
-- [ ] 按 Q0 协议采集 1+5 次，得到完整 long 3968→4096 wall p50、min、max；
-- [ ] 核对五次重复的末态 KV 和有效长度一致。
+- [x] 从冻结的 3968 行 KV 前缀开始执行到 4096；
+- [x] 按已冻结的固定路线数值门和 KV 门重新验收；
+- [x] 按 Q0 协议采集 1+5 次，得到完整 long 3968→4096 wall p50、min、max；
+- [x] 核对五次重复的末态 KV 和有效长度一致。
+
+**正式结果。** transport 1 上的 `long / balanced` 运行完成 1 次预热和 5 次正式重复。整场 wall 的 p50、min、
+max 为 2679.737、2645.838、2725.347 ms。hidden、K、V 各有 0 行超限，六次重复的输出和末态 K/V 逐字节
+一致。时钟未锁定，耗时为 ADVISORY。归档 `qnn-evidence/qnn-balanced-long-formal-20261210.tar.gz` 已登记，
+并在 `D:\QCS8550_evidence_backup` 保存了哈希相同的副本。两份归档按冻结参考复验结果一致。
 
 完成物：数值表、逐步计时、原始输出、环境记录和 long 合格 p50。
 
@@ -171,6 +176,10 @@ fake-adb 回归覆盖冻结前缀、128 步、1 次预热和 5 次正式重复�
 初态哈希，沿用现有阈值并分组报告。
 
 ### Q3：实现并采集 T512 完整调用
+
+设计前置核对：T512 后续一步需要至少 513 个槽，旧 C=512 图无法承接该步。现有 C=512 和 C=4096 的
+K/V scale 与 offset 不同。先选定一套覆盖位置 0–512 的缓存容量和编码，再让 T512 图的 K/V 输出与后续
+decode 的缓存输入共用这套契约。兄弟工程旧 T512 草案的采样安排也须与本协议的 1 次预热、5 次采样对齐。
 
 - [ ] QNN T512 图输出 hidden、K 和 V，不以仅输出 hidden 的旧 T128 slice 时间代替；
 - [ ] Host 一次提交 512 行 K/V，并把有效长度从 0 原子推进到 512；

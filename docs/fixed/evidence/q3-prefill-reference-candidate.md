@@ -51,3 +51,21 @@ OPENBLAS_NUM_THREADS=1 /usr/bin/python3 tools/fixed/run_qnn_prefill_candidate.py
 传入 `--calibration "$q6_hidden"` 可用 Q6 首窗口替换本次参考输入。该工具需要 NumPy。
 当前仍须核对中间张量饱和的影响，冻结 T512 激活编码与专用数值门后再采集。两条既有 decode 基线
 仍由各自归档和契约复验。
+
+## 2026-12-11 真机 smoke 与后续试构
+
+transport 1 用校准输入运行输出量程扩展版，T512 提交到长度 512，后续 decode 提交到 513。末态 K/V 的
+前 513 行与两次调用输出逐码一致。单次完整调用 wall 为 T512 **46.962 ms**、后续 decode **21.937 ms**。
+本轮未锁频，耗时为 ADVISORY。归档 `qnn-evidence/q3-prefill-device-smoke-20261211.tar.gz` 已登记。
+
+该校准样本的 T512 hidden 与宿主候选参考最大差 1 码，最大绝对误差 0.033512，最大逐行 relative L2
+0.021875。冻结输入只用于宿主反事实复算。分别去掉 `k_rope_sin`、`residual1`、`silu_product` 的裁剪时，
+独立参考的最终 K 或 hidden 最多变化 104、32、8 码。
+
+以 Q6 校准范围套用同一既有余量公式，重构三个中间张量后，冻结输入的宿主复算中 `k_rope_sin` 和
+`residual1` 无饱和，`silu_product` 剩 1 个高端饱和值。只去掉该裁剪时，hidden 最大变化 4 码。K/V
+编码仍通过 C4096 核对。两次 x86 校准试跑的输出和末态 KV 逐字节一致。
+
+兄弟工程 `64ddca1` 增加正式采集入口。锁定的协议、专用数值门、输入和同一 context 的 smoke 身份均在
+设备访问前校验；正式采集保留 1 次预热及 5 次采样，分别汇总 T512 和后续 decode。当前协议仍为
+`Q3_PENDING`，正式入口已验证会在 adb 前拒绝。

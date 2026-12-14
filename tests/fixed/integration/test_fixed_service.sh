@@ -9,6 +9,11 @@ out=$root/build/test_fixed
 mkdir -p "$out"
 python3 "$root/tests/fixed/integration/fixed_images.py" "$out"
 "$sdk/ipc/fastrpc/qaic/Ubuntu/qaic" -I "$sdk/incs" -o "$out" "$root/src/common/qcs_decoder_block.idl"
+# Keep the standalone fixed arithmetic driver in the same compile regression as the RPC route.
+gcc -std=gnu99 -O2 -ffp-contract=off -Wall -Wextra -Werror -I"$root/src/fixed/dsp" -I"$root/src/common" \
+    "$root/src/fixed/dsp/fixed_kernels.c" "$root/src/fixed/dsp/fixed_block.c" \
+    "$root/src/fixed/dsp/fixed_project.c" "$root/src/fixed/dsp/fixed_attention.c" \
+    "$root/tools/fixed/fixed_host.c" -lm -o "$out/fixed_host"
 gcc -std=gnu99 -O2 -ffp-contract=off -Wall -Wextra -Werror -I"$root/src/fixed/dsp" -I"$root/src/common" -I"$out" \
     -isystem "$sdk/incs" -isystem "$sdk/incs/stddef" "$root/src/fixed/rpc/service_fixed.c" \
     "$root/src/fixed/dsp/fixed_block.c" "$root/src/fixed/dsp/fixed_kernels.c" "$root/src/fixed/dsp/fixed_project.c" "$root/src/fixed/dsp/fixed_attention.c" \

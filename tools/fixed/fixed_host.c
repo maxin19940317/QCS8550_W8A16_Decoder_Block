@@ -43,7 +43,7 @@ int main(int argc, char **argv) {
     uint16_t *output = malloc((size_t)steps * DECODER_BLOCK_HIDDEN * sizeof *output);
     if (!output) return 2;
     for (unsigned i = 0; i < steps; ++i)
-        if (fixed_block_run(block, first + i, hidden + (size_t)i * DECODER_BLOCK_HIDDEN,
+        if (fixed_block_run(block, first + i, 1, hidden + (size_t)i * DECODER_BLOCK_HIDDEN,
                             output + (size_t)i * DECODER_BLOCK_HIDDEN))
             return 5;
     const size_t kv = (size_t)fixed_block_length(block) * DECODER_BLOCK_KV;

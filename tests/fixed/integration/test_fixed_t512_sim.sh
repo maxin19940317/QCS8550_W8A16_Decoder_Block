@@ -35,14 +35,31 @@ PY
         "$root/src/fixed/dsp/fixed_prefill_softmax.c" "$root/src/fixed/dsp/fixed_kernels.c" \
         "$root/src/fixed/dsp/fixed_project.c" "$root/src/fixed/dsp/fixed_attention.c" \
         "$root/tests/fixed/integration/fixed_t512_sim.c" -lm -o "$out/contract-driver"
-    mkdir "$out/run"
-    "$out/contract-driver" "$out/run" "$out/images/fixed_weights.bin" "$out/images/fixed_t512.bin" \
-        "$out/hidden_short.f32" "$out/hidden_next.f32" > "$out/run/driver.txt"
-    grep -q '^FIXED_T512_SIM tensor=rms1 .* PASS$' "$out/run/driver.txt"
-    grep -q $'^prefill\t512$' "$out/run/lengths.tsv"
-    grep -q $'^next\t513$' "$out/run/lengths.tsv"
-    test "$(stat -c %s "$out/run/rep0.prefill.rms1.u16")" = $((512 * 896 * 2))
-    printf 'contract_ids\t17\n' > "$out/status.tsv"
+    gcc -std=gnu11 -O1 -g -ffp-contract=off -Wall -Wextra -Werror \
+        -DDECODER_BLOCK_FIXED_T512 -DFIXED_PREFILL_HMX_FAKE -DFIXED_PREFILL_FAKE_PIPELINE \
+        -DFIXED_PREFILL_SOFTMAX -I"$root/src/common" -I"$root/src/fixed/dsp" \
+        "$root/src/fixed/dsp/fixed_block.c" "$root/src/fixed/dsp/fixed_prefill.c" \
+        "$root/src/fixed/dsp/fixed_prefill_hmx.c" "$root/src/fixed/dsp/fixed_prefill_kernels.c" \
+        "$root/src/fixed/dsp/fixed_prefill_softmax.c" "$root/src/fixed/dsp/fixed_kernels.c" \
+        "$root/src/fixed/dsp/fixed_project.c" "$root/src/fixed/dsp/fixed_attention.c" \
+        "$root/tests/fixed/integration/fixed_t512_sim.c" -lm -o "$out/full-driver"
+    mkdir "$out/partial" "$out/full"
+    "$out/contract-driver" "$out/partial" "$out/images/fixed_weights.bin" "$out/images/fixed_t512.bin" \
+        "$out/hidden_short.f32" "$out/hidden_next.f32" > "$out/partial/driver.txt"
+    "$out/full-driver" "$out/full" "$out/images/fixed_weights.bin" "$out/images/fixed_t512.bin" \
+        "$out/hidden_short.f32" "$out/hidden_next.f32" > "$out/full/driver.txt"
+    grep -q '^FIXED_T512_SIM tensor=rms1 scope=partial .* PASS$' "$out/partial/driver.txt"
+    grep -q $'^scope\tpartial$' "$out/partial/identity.tsv"
+    grep -q $'^committed_length\t0$' "$out/partial/identity.tsv"
+    test ! -e "$out/partial/lengths.tsv"
+    ! compgen -G "$out/partial/rep0.final.*.u16" >/dev/null
+    test "$(stat -c %s "$out/partial/rep0.prefill.rms1.u16")" = $((512 * 896 * 2))
+    grep -q '^FIXED_T512_SIM scope=full lengths=512,513 PASS$' "$out/full/driver.txt"
+    grep -q $'^scope\tfull$' "$out/full/identity.tsv"
+    grep -q $'^committed_length\t513$' "$out/full/identity.tsv"
+    grep -q $'^prefill\t512$' "$out/full/lengths.tsv"
+    grep -q $'^next\t513$' "$out/full/lengths.tsv"
+    printf 'contract_ids\t17\nfull_runs\t1\n' > "$out/status.tsv"
     echo 'FIXED_T512_SIM_CONTRACT PASS'
     exit 0
 fi
@@ -118,68 +135,134 @@ printf '%s\n' \
     "$winsdk\\tools\\HEXAGON_Tools\\19.0.07\\Tools\\lib\\iss\\l2vic.dll 32 0xab010000" > "$out/q6ss.cfg"
 printf '%s\n' "$winsdk\\rtos\\qurt\\computev73\\debugger\\Win\\qurt_model.dll" > "$out/osam.cfg"
 
-mkdir "$out/actual"
-ids=${FIXED_T512_SIM_IDS:-"1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17"}
-if [[ ${FIXED_T512_CREATE_ONLY:-0} == 1 ]]; then ids=1; fi
-printf 'id\ttensor\tseconds\n' > "$out/timing.tsv"
-first=1
-first_compare=
-selected=0
-for id in $ids; do
-    [[ $id =~ ^([1-9]|1[0-7])$ ]] || { echo "invalid tensor id: $id" >&2; exit 2; }
-    name=${names[id-1]}
-    run=$out/run-$id-$name
-    mkdir "$run"
+build_image() {
+    local label=$1 dump_id=${2:-} source object
+    local defines=()
+    [[ -z $dump_id ]] || defines=(-DDECODER_BLOCK_FIXED_T512_DUMP="$dump_id")
     objects=()
     for source in "$root/src/fixed/dsp/fixed_block.c" "$root/src/fixed/dsp/fixed_prefill.c" \
                   "$root/src/fixed/dsp/fixed_prefill_hmx.c" "$root/tests/fixed/integration/fixed_t512_sim.c"; do
-        object=$out/$id-$(basename "$source" .c).o
+        object=$out/$label-$(basename "$source" .c).o
         extra=()
         [[ $(basename "$source") != fixed_prefill_hmx.c ]] || extra=(-mhmx)
-        "$tool/hexagon-clang.exe" "${base[@]}" -DDECODER_BLOCK_FIXED_T512_DUMP=$id "${extra[@]}" \
+        "$tool/hexagon-clang.exe" "${base[@]}" "${defines[@]}" "${extra[@]}" \
             "${includes[@]}" -c "$(w "$source")" -o "$(w "$object")"
         objects+=("$(w "$object")")
     done
     "$tool/hexagon-clang.exe" -mcpu=hexagonv73 -mhmx -fPIC -shared -Wl,-Bsymbolic -Wl,--no-threads \
-        -o "$(w "$out/libfixed_t512_$id.so")" "${objects[@]}" "${common_objects[@]}" "$(w "$library")" -lc -lm
-    start=$(date +%s)
-    (cd "$out" && timeout "${FIXED_T512_SIM_TIMEOUT:-3600}" "$tool/hexagon-sim.exe" -mv73na_1 \
+        -o "$(w "$out/libfixed_t512_$label.so")" "${objects[@]}" "${common_objects[@]}" "$(w "$library")" -lc -lm
+}
+
+run_image() {
+    local label=$1 run=$2
+    (cd "$out" && timeout "${FIXED_T512_SIM_TIMEOUT:-7200}" "$tool/hexagon-sim.exe" -mv73na_1 \
         --simulated_returnval --usefs "$(w "$out")" --cosim_file "$(w "$out/q6ss.cfg")" \
         --l2tcm_base 0xd800 --rtos "$(w "$out/osam.cfg")" \
         "$winsdk\\rtos\\qurt\\computev73\\sdksim_bin\\runelf.pbn" -- \
         "$winsdk\\libs\\run_main_on_hexagon\\ship\\hexagon_toolv19_v73\\run_main_on_hexagon_sim" \
-        "--./libfixed_t512_$id.so" "$(w "$run")" "$(w "$input/fixed_weights.bin")" \
+        "--./libfixed_t512_$label.so" "$(w "$run")" "$(w "$input/fixed_weights.bin")" \
         "$(w "$input/fixed_t512.bin")" "$(w "$input/hidden_short.f32")" "$(w "$input/hidden_next.f32")" \
         > "$run/simulator.txt" 2>&1)
-    seconds=$(($(date +%s)-start))
-    if [[ ${FIXED_T512_CREATE_ONLY:-0} == 1 ]]; then
-        tr -d '\r' < "$run/simulator.txt" | grep -q '^FIXED_T512_SIM create status=0 PASS$'
-        printf '%s\t%s\t%s\n' "$id" create "$seconds" >> "$out/timing.tsv"
-        echo "fixed T512 production create: PASS (${seconds}s)"
-        echo 'FIXED_T512_SIM PASS'
-        exit 0
+}
+
+mkdir "$out/actual"
+ids=${FIXED_T512_SIM_IDS:-"1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17"}
+for id in $ids; do
+    [[ $id =~ ^([1-9]|1[0-7])$ ]] || { echo "invalid tensor id: $id" >&2; exit 2; }
+done
+printf 'id\ttensor\tseconds\tscope\n' > "$out/timing.tsv"
+printf 'id\ttensor\tcompare_status\tfirst_failure\n' > "$out/failures.tsv"
+overall_start=$(date +%s)
+reuse_full=${FIXED_T512_REUSE_FULL:-}
+if [[ -n $reuse_full ]]; then
+    reuse_full=$(realpath "$reuse_full")
+    for file in fixed_weights.bin fixed_t512.bin hidden_short.f32 hidden_next.f32; do
+        cmp "$input/$file" "$reuse_full/input/$file"
+    done
+    full=$reuse_full/run-full
+    full_seconds=0
+else
+    build_image full
+    full=$out/run-full
+    mkdir "$full"
+    start=$(date +%s)
+    run_image full "$full"
+    full_seconds=$(($(date +%s)-start))
+fi
+if [[ ${FIXED_T512_CREATE_ONLY:-0} == 1 ]]; then
+    tr -d '\r' < "$full/simulator.txt" | grep -q '^FIXED_T512_SIM create status=0 PASS$'
+    printf '0\tcreate\t%s\tfull\n' "$full_seconds" >> "$out/timing.tsv"
+    echo "fixed T512 production create: PASS (${full_seconds}s)"
+    echo 'FIXED_T512_SIM PASS'
+    exit 0
+fi
+tr -d '\r' < "$full/simulator.txt" | grep -q '^FIXED_T512_SIM scope=full lengths=512,513 PASS$'
+grep -q $'^scope\tfull$' "$full/identity.tsv"
+grep -q $'^committed_length\t513$' "$full/identity.tsv"
+grep -q $'^prefill\t512$' "$full/lengths.tsv"
+grep -q $'^next\t513$' "$full/lengths.tsv"
+cp "$full"/rep0.final.*.u16 "$out/actual/"
+cp "$full/lengths.tsv" "$out/actual/"
+printf '0\tfinal+next\t%s\tfull\n' "$full_seconds" >> "$out/timing.tsv"
+echo "fixed T512 sim full prefill+next: PASS (${full_seconds}s)"
+
+first_compare=
+selected=0
+failed=0
+for id in $ids; do
+    name=${names[id-1]}
+    if [[ $id == 17 ]]; then
+        cp "$full/rep0.final.prefill.hidden_out.u16" "$out/actual/rep0.prefill.hidden_out.u16"
+        run=$full
+        seconds=0
+        scope=full-reuse
+    else
+        run=$out/run-$id-$name
+        mkdir "$run"
+        build_image "$id" "$id"
+        start=$(date +%s)
+        run_image "$id" "$run"
+        seconds=$(($(date +%s)-start))
+        tr -d '\r' < "$run/simulator.txt" | grep -q "^FIXED_T512_SIM tensor=$name scope=partial .* PASS$"
+        grep -q $'^scope\tpartial$' "$run/identity.tsv"
+        grep -q $'^committed_length\t0$' "$run/identity.tsv"
+        grep -q $'^tensor\tprefill\.'"$name"'$' "$run/identity.tsv"
+        test ! -e "$run/lengths.tsv"
+        ! compgen -G "$run/rep0.final.*.u16" >/dev/null
+        cp "$run/rep0.prefill.$name.u16" "$out/actual/"
+        scope=partial
     fi
-    tr -d '\r' < "$run/simulator.txt" | grep -q "^FIXED_T512_SIM tensor=$name .* PASS$"
-    grep -q $'^prefill\t512$' "$run/lengths.tsv"
-    grep -q $'^next\t513$' "$run/lengths.tsv"
-    PYTHONPATH="$root/tools/common:$root/tools/dynamic:$root/tools/fixed" python3 -O \
-        "$root/tools/fixed/compare_fixed_t512.py" "$out/reference" "$run" --tensor "prefill.$name" \
-        > "$run/compare.tsv"
+    compare_status=0
+    if ! PYTHONPATH="$root/tools/common:$root/tools/dynamic:$root/tools/fixed" python3 -O \
+        "$root/tools/fixed/compare_fixed_t512.py" "$out/reference" "$out/actual" --tensor "prefill.$name" \
+        > "$run/compare.tsv"; then
+        compare_status=1
+        failed=$((failed + 1))
+    fi
+    first_failure=$(awk -F '\t' 'NR > 1 && $2 != 0 {print $1 ":" $5 ":" $6 ":" $7; exit}' "$run/compare.tsv")
+    printf '%s\t%s\t%s\t%s\n' "$id" "$name" "$compare_status" "${first_failure:--}" >> "$out/failures.tsv"
     selected=$((selected + 1))
     [[ $first_compare ]] || first_compare=$run/compare.tsv
-    cp "$run/rep0.prefill.$name.u16" "$out/actual/"
-    if [[ $first == 1 ]]; then
-        cp "$run"/rep0.final.*.u16 "$out/actual/"
-        cp "$run/lengths.tsv" "$out/actual/"
-        first=0
+    printf '%s\t%s\t%s\t%s\n' "$id" "$name" "$seconds" "$scope" >> "$out/timing.tsv"
+    if [[ $compare_status == 0 ]]; then
+        echo "fixed T512 sim node $id/17 $name: PASS (${seconds}s, $scope)"
+    else
+        echo "fixed T512 sim node $id/17 $name: MISMATCH (${seconds}s, $scope, first=$first_failure)"
     fi
-    printf '%s\t%s\t%s\n' "$id" "$name" "$seconds" >> "$out/timing.tsv"
-    echo "fixed T512 sim node $id/17 $name: PASS (${seconds}s)"
 done
 if [[ $selected == 17 ]]; then
-    PYTHONPATH="$root/tools/common:$root/tools/dynamic:$root/tools/fixed" python3 -O \
-        "$root/tools/fixed/compare_fixed_t512.py" "$out/reference" "$out/actual" > "$out/compare.tsv"
+    if ! PYTHONPATH="$root/tools/common:$root/tools/dynamic:$root/tools/fixed" python3 -O \
+        "$root/tools/fixed/compare_fixed_t512.py" "$out/reference" "$out/actual" > "$out/compare.tsv"; then
+        failed=$((failed + 1))
+    fi
 else
     cp "$first_compare" "$out/compare.tsv"
+fi
+overall_seconds=$(($(date +%s)-overall_start))
+printf 'scope\tfixed_t512_sim_exact_code_gate\nfull_runs\t1\nselected_nodes\t%s\ntotal_seconds\t%s\n' \
+    "$selected" "$overall_seconds" > "$out/status.tsv"
+if [[ $failed != 0 ]]; then
+    echo "FIXED_T512_SIM MISMATCH failures=$failed"
+    exit 1
 fi
 echo 'FIXED_T512_SIM PASS'

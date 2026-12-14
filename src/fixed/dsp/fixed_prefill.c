@@ -28,6 +28,7 @@ struct fixed_prefill {
     size_t exp_entries;
 #ifdef DECODER_BLOCK_FIXED_T512_DUMP
     uint16_t *dump;
+    int dump_ready;
 #endif
 };
 
@@ -224,6 +225,7 @@ static int run_tile(struct fixed_prefill *p, const float *input, size_t first) {
     STAGE(RMS1); rms_rows(p->hidden, t[FIXED_PREFILL_HIDDEN_IN], c->gamma1, c->bias1, c->epsilon, t[FIXED_PREFILL_RMS1], p->rms);
 #if defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == FIXED_T512_DUMP_RMS1
     dump_rows(p, first, p->rms, HIDDEN);
+    return DECODER_BLOCK_OK;
 #endif
     STAGE(QKV);
     if (project(p, FIXED_PREFILL_Q, p->rms, t[FIXED_PREFILL_RMS1], t[FIXED_PREFILL_Q_MATMUL_SPLIT], p->q) ||
@@ -235,12 +237,15 @@ static int run_tile(struct fixed_prefill *p, const float *input, size_t first) {
     fixed_add(p->v, t[FIXED_PREFILL_V_MATMUL_SPLIT], c->v_bias, c->v_bias_encoding, KV,
               (size_t)TILE * KV, t[FIXED_PREFILL_V_CODE], p->o);
     dump_rows(p, first, p->o, KV);
+    return DECODER_BLOCK_OK;
 #endif
     fixed_add(p->v, t[FIXED_PREFILL_V_MATMUL_SPLIT], c->v_bias, c->v_bias_encoding, KV, (size_t)TILE * KV, t[FIXED_PREFILL_V_OUT], p->v);
 #if defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == FIXED_T512_DUMP_Q
     dump_rows(p, first, p->q, HIDDEN);
+    return DECODER_BLOCK_OK;
 #elif defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == FIXED_T512_DUMP_K
     dump_rows(p, first, p->k, KV);
+    return DECODER_BLOCK_OK;
 #endif
     STAGE(ROPE);
     const struct fixed_rope_encodings qr = {t[FIXED_PREFILL_Q_CODE], t[FIXED_PREFILL_Q_ROPE_SWAP],
@@ -254,12 +259,14 @@ static int run_tile(struct fixed_prefill *p, const float *input, size_t first) {
     memcpy(p->q, p->o, (size_t)TILE * HIDDEN * sizeof(*p->q));
 #if defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == FIXED_T512_DUMP_Q_ROPE
     dump_head_major(p, first, p->q, HEADS);
+    return DECODER_BLOCK_OK;
 #endif
     if (fixed_prefill_rope_rows(p->k, TILE, 2, c->cos + first * 64, c->sin + first * 64, c->rope_sign, &kr, p->o))
         return DECODER_BLOCK_RESOURCE;
     memcpy(p->k, p->o, (size_t)TILE * KV * sizeof(*p->k));
 #if defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == FIXED_T512_DUMP_K_OUT
     dump_rows(p, first, p->k, KV);
+    return DECODER_BLOCK_OK;
 #endif
     if (
         fixed_prefill_narrow_kv_rows(p->k, p->v, TILE, t[FIXED_PREFILL_K_OUT], c->k8,
@@ -276,48 +283,56 @@ static int run_tile(struct fixed_prefill *p, const float *input, size_t first) {
     STAGE(QK);
     if (fixed_prefill_hmx_qk(p->hmx, p->q, TILE, first, p->key8, p->key_sum,
                              t[FIXED_PREFILL_Q_ROPE], c->k8, t[FIXED_PREFILL_QK], p->qk)) return DECODER_BLOCK_RESOURCE;
+#if defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == FIXED_T512_DUMP_QK
+    dump_attention(p, first, p->qk);
+    return DECODER_BLOCK_OK;
+#endif
     const struct fixed_prefill_qk_postprocess_contract post = {
         t[FIXED_PREFILL_QK], t[FIXED_PREFILL_ATTENTION_SCALE], t[FIXED_PREFILL_SCALED_QK],
         t[FIXED_PREFILL_SCALED_QK_NFC], t[FIXED_PREFILL_MASK], t[FIXED_PREFILL_MASK_NFC],
         t[FIXED_PREFILL_MASKED_QK], t[FIXED_PREFILL_MASKED_QK_NCF], c->attention_scale_code};
     if (fixed_prefill_qk_postprocess(p->qk, TILE, first, &post, p->score)) return DECODER_BLOCK_RESOURCE;
-#if defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == FIXED_T512_DUMP_QK
-    dump_attention(p, first, p->qk);
-#endif
     STAGE(SOFTMAX);
     if (fixed_pool_prefill_softmax_tile(p->projector, p->score, TILE, first, p->exp,
                                         p->exp_entries, 1, p->probability)) return DECODER_BLOCK_RESOURCE;
 #if defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == FIXED_T512_DUMP_ATTENTION_PROBS
     dump_attention(p, first, p->probability);
+    return DECODER_BLOCK_OK;
 #endif
     STAGE(AV);
     if (fixed_prefill_hmx_av(p->hmx, p->probability, TILE, first, p->value8,
                              t[FIXED_PREFILL_ATTENTION_PROBS], c->v8, t[FIXED_PREFILL_AV], p->av)) return DECODER_BLOCK_RESOURCE;
 #if defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == FIXED_T512_DUMP_AV
     dump_head_major(p, first, p->av, HEADS);
+    return DECODER_BLOCK_OK;
 #endif
     STAGE(O);
     if (project(p, FIXED_PREFILL_O, p->av, t[FIXED_PREFILL_O_IN_2D], t[FIXED_PREFILL_O_CODE], p->o)) return DECODER_BLOCK_RESOURCE;
 #if defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == FIXED_T512_DUMP_O
     dump_rows(p, first, p->o, HIDDEN);
+    return DECODER_BLOCK_OK;
 #endif
     STAGE(RESIDUAL1);
     fixed_add(p->o, t[FIXED_PREFILL_O_CODE], p->hidden, t[FIXED_PREFILL_HIDDEN_IN], (size_t)TILE * HIDDEN,
               (size_t)TILE * HIDDEN, t[FIXED_PREFILL_RESIDUAL1], p->residual);
 #if defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == FIXED_T512_DUMP_RESIDUAL1
     dump_rows(p, first, p->residual, HIDDEN);
+    return DECODER_BLOCK_OK;
 #endif
     STAGE(RMS2); rms_rows(p->residual, t[FIXED_PREFILL_RESIDUAL1], c->gamma2, c->bias2, c->epsilon, t[FIXED_PREFILL_RMS2], p->rms);
 #if defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == FIXED_T512_DUMP_RMS2
     dump_rows(p, first, p->rms, HIDDEN);
+    return DECODER_BLOCK_OK;
 #endif
     STAGE(GATE_UP);
     if (project(p, FIXED_PREFILL_GATE, p->rms, t[FIXED_PREFILL_RMS2], t[FIXED_PREFILL_GATE_CODE], p->gate) ||
         project(p, FIXED_PREFILL_UP, p->rms, t[FIXED_PREFILL_RMS2], t[FIXED_PREFILL_UP_CODE], p->up)) return DECODER_BLOCK_RESOURCE;
 #if defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == FIXED_T512_DUMP_GATE
     dump_rows(p, first, p->gate, FFN);
+    return DECODER_BLOCK_OK;
 #elif defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == FIXED_T512_DUMP_UP
     dump_rows(p, first, p->up, FFN);
+    return DECODER_BLOCK_OK;
 #endif
     STAGE(SWIGLU);
     if (fixed_prefill_swiglu_hvx(p->gate, p->up, (size_t)TILE * FFN, p->silu,
@@ -325,17 +340,20 @@ static int run_tile(struct fixed_prefill *p, const float *input, size_t first) {
                                  t[FIXED_PREFILL_SILU_PRODUCT], p->product)) return DECODER_BLOCK_RESOURCE;
 #if defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == FIXED_T512_DUMP_SILU_PRODUCT
     dump_rows(p, first, p->product, FFN);
+    return DECODER_BLOCK_OK;
 #endif
     STAGE(DOWN);
     if (project(p, FIXED_PREFILL_DOWN, p->product, t[FIXED_PREFILL_SILU_PRODUCT], t[FIXED_PREFILL_DOWN_CODE], p->o)) return DECODER_BLOCK_RESOURCE;
 #if defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == FIXED_T512_DUMP_DOWN
     dump_rows(p, first, p->o, HIDDEN);
+    return DECODER_BLOCK_OK;
 #endif
     STAGE(RESIDUAL2);
     fixed_add(p->o, t[FIXED_PREFILL_DOWN_CODE], p->residual, t[FIXED_PREFILL_RESIDUAL1], (size_t)TILE * HIDDEN,
               (size_t)TILE * HIDDEN, t[FIXED_PREFILL_HIDDEN_OUT], p->all_hidden + first * HIDDEN);
 #if defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == FIXED_T512_DUMP_HIDDEN_OUT
     dump_rows(p, first, p->all_hidden + first * HIDDEN, HIDDEN);
+    return DECODER_BLOCK_OK;
 #endif
 #undef STAGE
     return DECODER_BLOCK_OK;
@@ -344,7 +362,12 @@ static int run_tile(struct fixed_prefill *p, const float *input, size_t first) {
 static int run_tile(struct fixed_prefill *p, const float *input, size_t first) {
     (void)input;
     const int tile = (int)(first / TILE);
-    for (int stage = 0; stage < FIXED_PREFILL_STAGE_COUNT; ++stage) {
+#ifdef DECODER_BLOCK_FIXED_T512_DUMP
+    const int last_stage = FIXED_T512_DUMP_STAGE;
+#else
+    const int last_stage = FIXED_PREFILL_STAGE_COUNT - 1;
+#endif
+    for (int stage = 0; stage <= last_stage; ++stage) {
         const int status = stage_gate(tile, stage);
         if (status) return status;
     }
@@ -363,10 +386,17 @@ int fixed_prefill_run(struct fixed_prefill *p, const float *hidden,
 #ifdef FIXED_PREFILL_TEST_HOOKS
     trace_count = 0;
 #endif
+#ifdef DECODER_BLOCK_FIXED_T512_DUMP
+    p->dump_ready = 0;
+#endif
     for (size_t first = 0; first < ROWS; first += TILE) {
         const int status = run_tile(p, hidden + first * HIDDEN, first);
         if (status) return status;
     }
+#ifdef DECODER_BLOCK_FIXED_T512_DUMP
+    p->dump_ready = 1;
+    return DECODER_BLOCK_DIAGNOSTIC_STOP;
+#endif
     memcpy(hidden_stage, p->all_hidden, (size_t)ROWS * HIDDEN * sizeof(*hidden_stage));
     memcpy(key_stage, p->all_key, (size_t)ROWS * KV * sizeof(*key_stage));
     memcpy(value_stage, p->all_value, (size_t)ROWS * KV * sizeof(*value_stage));
@@ -375,7 +405,7 @@ int fixed_prefill_run(struct fixed_prefill *p, const float *hidden,
 
 #ifdef DECODER_BLOCK_FIXED_T512_DUMP
 const uint16_t *fixed_prefill_dump(const struct fixed_prefill *p, size_t *count) {
-    if (!p || !count) return NULL;
+    if (!p || !count || !p->dump_ready) return NULL;
     *count = FIXED_T512_DUMP_CODES;
     return p->dump;
 }

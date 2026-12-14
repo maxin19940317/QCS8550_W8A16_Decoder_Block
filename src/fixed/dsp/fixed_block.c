@@ -661,7 +661,7 @@ int fixed_block_run(struct fixed_block *b, unsigned expected, unsigned rows,
 
 #ifdef DECODER_BLOCK_FIXED_T512_DUMP
 int fixed_block_read_dump(const struct fixed_block *b, uint16_t *output, size_t count) {
-    if (!b || !b->prefill || !output || b->length < DECODER_BLOCK_BATCH) return DECODER_BLOCK_ARGUMENT;
+    if (!b || !b->prefill || !output) return DECODER_BLOCK_ARGUMENT;
     size_t available = 0;
     const uint16_t *dump = fixed_prefill_dump(b->prefill, &available);
     if (!dump || count != available) return DECODER_BLOCK_ARGUMENT;

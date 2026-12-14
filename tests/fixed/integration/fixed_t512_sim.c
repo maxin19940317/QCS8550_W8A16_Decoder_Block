@@ -31,6 +31,17 @@ static int write_codes(const char *root, const char *name, const uint16_t *codes
     return fclose(file) || bad ? -1 : 0;
 }
 
+static int write_identity(const char *root, const char *scope, const char *tensor, unsigned length) {
+    char path[512];
+    const int path_length = snprintf(path, sizeof(path), "%s/identity.tsv", root);
+    if (path_length <= 0 || (size_t)path_length >= sizeof(path)) return -1;
+    FILE *file = fopen(path, "wb");
+    if (!file) return -1;
+    int bad = fprintf(file, "scope\t%s\ncommitted_length\t%u\n", scope, length) < 0;
+    if (tensor) bad |= fprintf(file, "tensor\t%s\n", tensor) < 0;
+    return fclose(file) || bad ? -1 : 0;
+}
+
 int main(int argc, char **argv) {
     if (argc != 6) return 2;
     const char *output = argv[1];
@@ -61,8 +72,9 @@ int main(int argc, char **argv) {
     goto done;
 #endif
     status = fixed_block_run(block, 0, DECODER_BLOCK_BATCH, hidden, prefill);
-    if (status || fixed_block_length(block) != DECODER_BLOCK_BATCH) {
-        fprintf(stderr, "FIXED_T512_SIM prefill failed status=%d length=%u\n",
+#ifdef DECODER_BLOCK_FIXED_T512_DUMP
+    if (status != DECODER_BLOCK_DIAGNOSTIC_STOP || fixed_block_length(block) != 0) {
+        fprintf(stderr, "FIXED_T512_SIM partial failed status=%d length=%u\n",
                 status, fixed_block_length(block));
         goto done;
     }
@@ -76,9 +88,20 @@ int main(int argc, char **argv) {
         fprintf(stderr, "FIXED_T512_SIM dump failed status=%d\n", status);
         goto done;
     }
-    fixed_block_read_kv(block, key, value);
     if (write_codes(output, "prefill." FIXED_T512_DUMP_NAME, dump, FIXED_T512_DUMP_CODES) ||
-        write_codes(output, "final.prefill.hidden_out", prefill,
+        write_identity(output, "partial", "prefill." FIXED_T512_DUMP_NAME, 0)) goto done;
+    printf("FIXED_T512_SIM tensor=%s scope=partial codes=%u committed_length=0 PASS\n",
+           FIXED_T512_DUMP_NAME, (unsigned)FIXED_T512_DUMP_CODES);
+    rc = 0;
+    goto done;
+#else
+    if (status || fixed_block_length(block) != DECODER_BLOCK_BATCH) {
+        fprintf(stderr, "FIXED_T512_SIM prefill failed status=%d length=%u\n",
+                status, fixed_block_length(block));
+        goto done;
+    }
+    fixed_block_read_kv(block, key, value);
+    if (write_codes(output, "final.prefill.hidden_out", prefill,
                     (size_t)DECODER_BLOCK_BATCH * DECODER_BLOCK_HIDDEN) ||
         write_codes(output, "final.prefill.k", key, (size_t)DECODER_BLOCK_BATCH * DECODER_BLOCK_KV) ||
         write_codes(output, "final.prefill.v", value, (size_t)DECODER_BLOCK_BATCH * DECODER_BLOCK_KV)) goto done;
@@ -100,9 +123,10 @@ int main(int argc, char **argv) {
     if (!lengths) goto done;
     const int bad = fprintf(lengths, "phase\tlength\nprefill\t512\nnext\t513\n") < 0;
     if (fclose(lengths) || bad) goto done;
-    printf("FIXED_T512_SIM tensor=%s codes=%u lengths=512,513 PASS\n",
-           FIXED_T512_DUMP_NAME, (unsigned)FIXED_T512_DUMP_CODES);
+    if (write_identity(output, "full", NULL, DECODER_BLOCK_BATCH + 1)) goto done;
+    printf("FIXED_T512_SIM scope=full lengths=512,513 PASS\n");
     rc = 0;
+#endif
 done:
     fixed_block_destroy(block);
     free(dump); free(value); free(key); free(next_out); free(prefill);

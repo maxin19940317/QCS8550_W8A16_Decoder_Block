@@ -186,6 +186,11 @@ int qcs_decoder_block_read_kv(remote_handle64 handle, int length, unsigned char 
     return AEE_SUCCESS;
 }
 
+int qcs_decoder_block_read_dump(remote_handle64 handle, unsigned char *dump, int dump_n) {
+    (void)handle, (void)dump, (void)dump_n;
+    return AEE_EBADPARM;
+}
+
 int qcs_decoder_block_write_kv(remote_handle64 handle, int length, const unsigned char *key, int kn,
                     const unsigned char *value, int vn, int *status) {
     (void)handle, (void)length, (void)key, (void)kn, (void)value, (void)vn;

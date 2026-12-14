@@ -21,6 +21,9 @@ int fixed_block_truncate(struct fixed_block *block, unsigned length);
 unsigned fixed_block_length(const struct fixed_block *block);
 // Copies the first fixed_block_length() rows.
 void fixed_block_read_kv(const struct fixed_block *block, uint16_t *k, uint16_t *v);
+#ifdef DECODER_BLOCK_FIXED_T512_DUMP
+int fixed_block_read_dump(const struct fixed_block *block, uint16_t *output, size_t count);
+#endif
 #if defined(DECODER_BLOCK_FIXED_T512) && defined(FIXED_PREFILL_TEST_HOOKS)
 uint64_t fixed_block_test_state_digest(const struct fixed_block *block);
 #endif

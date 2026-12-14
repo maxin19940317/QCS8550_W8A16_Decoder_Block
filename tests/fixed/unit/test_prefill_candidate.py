@@ -1,4 +1,8 @@
+import hashlib
+import json
 import math
+from pathlib import Path
+import tempfile
 import unittest
 
 try:
@@ -9,11 +13,45 @@ except ModuleNotFoundError as error:
     np = None
 
 if np is not None:
-    from run_qnn_prefill_candidate import CAPACITY, DIM, HEADS, HIDDEN, ROWS, htp_product, mix_add, reference
+    from run_qnn_prefill_candidate import (CAPACITY, DIM, HEADS, HIDDEN, ROWS, DumpSink, Graph,
+                                           htp_product, mix_add, reference)
 
 
 @unittest.skipIf(np is None, "offline prefill reference requires NumPy")
 class PrefillReferenceTest(unittest.TestCase):
+    def test_dump_sink_writes_little_endian_identity_and_graph_put_is_unchanged_without_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "dump"
+            source = {
+                "manifest_sha256": "1" * 64,
+                "trial_identity_sha256": "2" * 64,
+                "decode_identity_sha256": "3" * 64,
+                "reference_source_sha256": "4" * 64,
+                "inputs": {"hidden_short.f32": "5" * 64, "hidden_next.f32": "6" * 64},
+            }
+            sink = DumpSink(root, source)
+            graph = Graph.__new__(Graph)
+            graph.tensors = {"rms1": {"data_type": 0x416, "dims": [1, 2],
+                                      "quant_params": {"scale_offset": {"scale": 0.25, "offset": -7}}}}
+            graph.values, graph.saturation, graph.dump_sink = {}, {}, sink
+            Graph.put(graph, "rms1", np.array([[1, 258]], dtype=np.float64))
+            sink.finish({})
+            payload = (root / "prefill.rms1.u16").read_bytes()
+            self.assertEqual(payload, b"\x01\x00\x02\x01")
+            identity = json.loads((root / "identity.json").read_text(encoding="utf-8"))
+            self.assertEqual(identity["lengths"], {"next": 513, "prefill": 512})
+            self.assertEqual(identity["source"], source)
+            self.assertEqual(identity["tensors"]["prefill.rms1"]["shape"], [1, 2])
+            self.assertEqual(identity["tensors"]["prefill.rms1"]["encoding"],
+                             {"offset": -7, "scale": 0.25})
+            self.assertEqual(identity["tensors"]["prefill.rms1"]["sha256"], hashlib.sha256(payload).hexdigest())
+
+            plain = Graph.__new__(Graph)
+            plain.tensors = graph.tensors
+            plain.values, plain.saturation, plain.dump_sink = {}, {}, None
+            Graph.put(plain, "rms1", np.array([[1, 258]], dtype=np.float64))
+            np.testing.assert_array_equal(plain.values["rms1"], [[1, 258]])
+
     def test_product_recovers_integer_blocks_and_offsets_per_row(self):
         input_channels = np.array([[0, 256, 65535], [255, 257, 12345]], np.uint16)
         weights = np.array([[-127, 1], [9, -63], [-11, 112]], np.float64)

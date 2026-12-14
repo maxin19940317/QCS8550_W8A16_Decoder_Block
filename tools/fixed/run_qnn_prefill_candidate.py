@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline T512 and follow-up reference. Uses trial graph metadata and constants, never QNN execution."""
 import argparse
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -17,6 +18,10 @@ ROWS, HIDDEN, HEADS, DIM, CAPACITY = 512, 896, 2, 64, 4096
 U16, U8, I8, I32, INDEX = 0x416, 0x408, 0x308, 0x332, 0x32
 DTYPE = {U16: "<u2", U8: "u1", I8: "i1", I32: "<i4", INDEX: "<i4"}
 OUTPUTS = ("hidden_out", "k_out", "v_out")
+DUMP_TENSORS = ("rms1", "q", "k", "v", "q_rope", "k_out", "qk",
+                "attention_probs", "av", "o", "residual1", "rms2",
+                "gate", "up", "silu_product", "down", "hidden_out")
+DUMP_SCOPE = "fixed_t512_cpu_exact_code_gate_v1"
 CALIBRATION_SHA = "0cf399a7f92be490b168047c99c3e0ef4af4c9c112e16307d3358d1ea1288fd7"
 DECODE_IDENTITY_SHA = "2d5fc28467b95a3c5fd0a9d6fe801f5eff512b5b3f7d85546153a2d259889015"
 
@@ -66,8 +71,41 @@ def htp_product(a, ea, weight, w_scale, out):
     return np.floor(np.floor(value * 256 + 0.5) / 256 + 0.5) - out[1]
 
 
+class DumpSink:
+    def __init__(self, root, source):
+        self.root = Path(root)
+        require(self.root.parent.is_dir() and not self.root.exists(), "dump directory must be new")
+        self.root.mkdir()
+        self.source = source
+        self.tensors = {}
+
+    def put(self, phase, name, codes, encoding):
+        canonical = phase + "." + name
+        require(canonical not in self.tensors, "duplicate dump tensor: " + canonical)
+        data = codes.astype("<u2", copy=False).tobytes(order="C")
+        path = self.root / (canonical + ".u16")
+        path.write_bytes(data)
+        self.tensors[canonical] = {
+            "file": canonical + ".u16",
+            "shape": list(codes.shape),
+            "encoding": {"scale": encoding[0], "offset": encoding[1]},
+            "sha256": hashlib.sha256(data).hexdigest(),
+        }
+
+    def finish(self, finals):
+        for canonical, item in finals.items():
+            codes, encoding = item
+            self.put(*canonical.split(".", 1), codes, encoding)
+        marker = self.root / "identity.json"
+        marker.write_text(json.dumps({"scope": DUMP_SCOPE,
+                                      "lengths": {"prefill": ROWS, "next": ROWS + 1},
+                                      "source": self.source,
+                                      "tensors": self.tensors},
+                                     indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
 class Graph:
-    def __init__(self, directory):
+    def __init__(self, directory, dump_sink=None):
         self.spec = json.loads((directory / "graph_net.json").read_text())["graph"]
         self.tensors = self.spec["tensors"]
         self.values, self.saturation = {}, {}
@@ -79,6 +117,7 @@ class Graph:
                     with raw:
                         self.values[name] = np.frombuffer(raw.read(), DTYPE[t["data_type"]]).reshape(t["dims"])
         self.direct_value = None
+        self.dump_sink = dump_sink
 
     def enc(self, name):
         t = self.tensors[name]["quant_params"]["scale_offset"]
@@ -96,6 +135,8 @@ class Graph:
         high = np.iinfo(DTYPE[t["data_type"]]).max
         self.saturation[name] = {"low": int(np.count_nonzero(codes < 0)), "high": int(np.count_nonzero(codes > high))}
         self.values[name] = np.clip(codes, 0, high).astype(DTYPE[t["data_type"]])
+        if self.dump_sink is not None and name in DUMP_TENSORS:
+            self.dump_sink.put("prefill", name, self.values[name], self.enc(name))
 
     def host_input(self, name, values):
         scale, offset = self.enc(name)
@@ -232,7 +273,20 @@ def run(args):
         input_identity = {name: verified(args.inputs / name, manifest[name]) for name in ("hidden_short.f32", "hidden_next.f32")}
         hidden = np.fromfile(args.inputs / "hidden_short.f32", "<f4").reshape(ROWS, HIDDEN)
         following = np.fromfile(args.inputs / "hidden_next.f32", "<f4").reshape(1, HIDDEN)
-    prefill, decode = Graph(args.trial), Graph(args.decode / "c4096_stateful")
+    dump_root = args.dump_dir.resolve() if args.dump_dir else None
+    if dump_root is not None:
+        require(is_within(dump_root, ROOT / "build") and dump_root.parent.is_dir() and not dump_root.exists(),
+                "dump-dir must be new and inside build/")
+        require(dump_root != ROOT / "build" and dump_root != root, "dump-dir must be separate from output")
+    source_identity = {
+        "manifest_sha256": digest(ROOT / "artifacts/manifest.sha256"),
+        "trial_identity_sha256": args.trial_identity_sha256,
+        "decode_identity_sha256": DECODE_IDENTITY_SHA,
+        "reference_source_sha256": digest(Path(__file__)),
+        "inputs": input_identity,
+    }
+    sink = DumpSink(dump_root, source_identity) if dump_root is not None else None
+    prefill, decode = Graph(args.trial, sink), Graph(args.decode / "c4096_stateful")
     prefill_out, next_out = reference(prefill, decode, hidden, following)
     outputs = {phase + "." + name + ".u16": data for phase, result in (("prefill", prefill_out), ("next", next_out))
                for name, data in result.items()}
@@ -251,10 +305,24 @@ def run(args):
         marker = root / "identity.json"
         created.append(marker)
         marker.write_text(json.dumps(identity, indent=2, sort_keys=True) + "\n")
-    except OSError:
+        if sink is not None:
+            sink.finish({
+                "final.prefill.hidden_out": (prefill_out["hidden_out"], prefill.enc("hidden_out")),
+                "final.prefill.k": (prefill_out["k_out"], prefill.enc("k_out")),
+                "final.prefill.v": (prefill_out["v_out"], prefill.enc("v_out")),
+                "final.next.hidden_out": (next_out["hidden_out"], decode.enc("hidden_out")),
+                "final.next.k": (next_out["k_out"], decode.enc("k_out")),
+                "final.next.v": (next_out["v_out"], decode.enc("v_out")),
+            })
+    except (OSError, ValueError):
         for path in reversed(created):
             path.unlink(missing_ok=True)
-        root.rmdir()
+        if root.exists():
+            root.rmdir()
+        if dump_root is not None and dump_root.exists():
+            for path in dump_root.iterdir():
+                path.unlink()
+            dump_root.rmdir()
         raise
 
 
@@ -263,6 +331,7 @@ def main():
     for name in ("trial", "decode", "output"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--trial-identity-sha256", required=True)
+    parser.add_argument("--dump-dir", type=Path)
     inputs = parser.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--inputs", type=Path)
     inputs.add_argument("--calibration", type=Path)

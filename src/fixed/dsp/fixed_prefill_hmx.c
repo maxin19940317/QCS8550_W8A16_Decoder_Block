@@ -708,6 +708,9 @@ int fixed_prefill_hmx_qk(struct fixed_prefill_hmx *h, const uint16_t *query,
     if (!stage) return -1;
     const int rc = qk_backend(h, query, first, key, key_sum, query_encoding, key_encoding, out, stage);
     if (!rc)
+#if defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == 7
+        memcpy(score, stage, bytes);
+#else
         for (size_t head = 0; head < ATTENTION_HEADS; ++head)
             for (size_t row = 0; row < ATTENTION_ROWS; ++row) {
                 const size_t visible = first + row + 1;
@@ -717,6 +720,7 @@ int fixed_prefill_hmx_qk(struct fixed_prefill_hmx *h, const uint16_t *query,
                 if (visible < ATTENTION_KEYS) score[at + visible] = 0;
 #endif
             }
+#endif
     free(stage);
     return rc;
 }

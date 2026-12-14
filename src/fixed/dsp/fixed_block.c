@@ -23,7 +23,7 @@ enum {
 };
 
 #define TENSORS(X) \
-    X(hidden_in) X(rms1) X(q_matmul_split) X(q) X(k_matmul_split) X(k) X(v_matmul_split) X(q_heads) X(k_heads) \
+    X(hidden_in) X(rms1) X(q_matmul_split) X(q) X(k_matmul_split) X(k) X(v_matmul_split) X(v) X(q_heads) X(k_heads) \
     X(q_rope_swap) X(k_rope_swap) X(q_rope_signed) X(q_rope_cos) X(q_rope_sin) X(q_rope) X(k_rope_signed) \
     X(k_rope_cos) X(k_rope_sin) X(k_out) X(v_out) X(k_expand) X(v_expand) X(qk) X(scaled_qk) \
     X(attention_probs) X(av) X(o_in_2d) X(o) X(residual1) X(rms2) X(gate) X(up) X(gate_sigmoid) X(silu) \
@@ -398,7 +398,8 @@ static int create_prefill(struct fixed_block *b, const uint8_t *table, uint32_t 
         [FIXED_PREFILL_HIDDEN_IN] = T_hidden_in, [FIXED_PREFILL_RMS1] = T_rms1,
         [FIXED_PREFILL_Q_MATMUL_SPLIT] = T_q_matmul_split, [FIXED_PREFILL_Q_CODE] = T_q,
         [FIXED_PREFILL_K_MATMUL_SPLIT] = T_k_matmul_split, [FIXED_PREFILL_K_CODE] = T_k,
-        [FIXED_PREFILL_V_MATMUL_SPLIT] = T_v_matmul_split, [FIXED_PREFILL_V_OUT] = T_v_out,
+        [FIXED_PREFILL_V_MATMUL_SPLIT] = T_v_matmul_split, [FIXED_PREFILL_V_CODE] = T_v,
+        [FIXED_PREFILL_V_OUT] = T_v_out,
         [FIXED_PREFILL_Q_ROPE_SWAP] = T_q_rope_swap, [FIXED_PREFILL_Q_ROPE_SIGNED] = T_q_rope_signed,
         [FIXED_PREFILL_Q_ROPE_COS] = T_q_rope_cos, [FIXED_PREFILL_Q_ROPE_SIN] = T_q_rope_sin,
         [FIXED_PREFILL_Q_ROPE] = T_q_rope, [FIXED_PREFILL_K_ROPE_SWAP] = T_k_rope_swap,
@@ -657,6 +658,17 @@ int fixed_block_run(struct fixed_block *b, unsigned expected, unsigned rows,
 #endif
     return DECODER_BLOCK_ARGUMENT;
 }
+
+#ifdef DECODER_BLOCK_FIXED_T512_DUMP
+int fixed_block_read_dump(const struct fixed_block *b, uint16_t *output, size_t count) {
+    if (!b || !b->prefill || !output || b->length < DECODER_BLOCK_BATCH) return DECODER_BLOCK_ARGUMENT;
+    size_t available = 0;
+    const uint16_t *dump = fixed_prefill_dump(b->prefill, &available);
+    if (!dump || count != available) return DECODER_BLOCK_ARGUMENT;
+    memcpy(output, dump, count * sizeof(*output));
+    return DECODER_BLOCK_OK;
+}
+#endif
 
 #if defined(DECODER_BLOCK_FIXED_T512) && defined(FIXED_PREFILL_TEST_HOOKS)
 uint64_t fixed_block_test_state_digest(const struct fixed_block *b) {

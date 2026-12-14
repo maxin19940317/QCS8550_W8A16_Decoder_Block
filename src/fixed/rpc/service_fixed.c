@@ -3,6 +3,9 @@
 #include "decoder_block.h"
 #include "fixed_block.h"
 #include "fixed_profile.h"
+#ifdef DECODER_BLOCK_FIXED_T512_DUMP
+#include "fixed_prefill.h"
+#endif
 #include "qcs_decoder_block.h"
 #include <AEEStdErr.h>
 #include <limits.h>
@@ -109,6 +112,18 @@ int qcs_decoder_block_read_kv(remote_handle64 handle, int length, unsigned char 
         return AEE_EBADPARM;
     fixed_block_read_kv(s->block, (uint16_t *)key, (uint16_t *)value);
     return AEE_SUCCESS;
+}
+
+int qcs_decoder_block_read_dump(remote_handle64 handle, unsigned char *dump, int dump_n) {
+#ifdef DECODER_BLOCK_FIXED_T512_DUMP
+    struct session *s = (void *)(uintptr_t)handle;
+    if (!s || !s->block || !dump || dump_n != (int)(FIXED_T512_DUMP_CODES * sizeof(uint16_t)) ||
+        ((uintptr_t)dump & 1)) return AEE_EBADPARM;
+    return fixed_block_read_dump(s->block, (uint16_t *)dump, FIXED_T512_DUMP_CODES) ? AEE_EBADPARM : AEE_SUCCESS;
+#else
+    (void)handle; (void)dump; (void)dump_n;
+    return AEE_EBADPARM;
+#endif
 }
 
 int qcs_decoder_block_write_kv(remote_handle64 handle, int length, const unsigned char *key, int kn,

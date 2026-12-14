@@ -4,6 +4,9 @@
 #include "decoder_block.h"
 #include "fixed_call.h"
 #include "fixed_profile.h"
+#ifdef DECODER_BLOCK_FIXED_T512_DUMP
+#include "fixed_prefill.h"
+#endif
 #include "qcs_decoder_block.h"
 #include <remote.h>
 #include <inttypes.h>
@@ -105,12 +108,21 @@ static int collect_prefill(remote_handle64 handle, const float *hidden, const fl
     const size_t total_kv_codes = (size_t)(DECODER_BLOCK_BATCH + 1) * DECODER_BLOCK_KV;
     uint16_t *stage = malloc(hidden_codes * sizeof(*stage));
     uint16_t *stage_next = malloc((size_t)DECODER_BLOCK_HIDDEN * sizeof(*stage_next));
-    if (!stage || !stage_next) { free(stage_next); free(stage); return -1; }
+#ifdef DECODER_BLOCK_FIXED_T512_DUMP
+    uint16_t *dump = malloc((size_t)FIXED_T512_DUMP_CODES * sizeof(*dump));
+#else
+    uint16_t *dump = NULL;
+#endif
+    if (!stage || !stage_next
+#ifdef DECODER_BLOCK_FIXED_T512_DUMP
+        || !dump
+#endif
+    ) { free(dump); free(stage_next); free(stage); return -1; }
     for (unsigned rep = 0; rep < repeats; ++rep) {
         int status = -1;
         if (qcs_decoder_block_truncate(handle, 0, &status) || status) {
             fprintf(stderr, "prefill reset failed rep=%u status=%d\n", rep, status);
-            free(stage_next); free(stage); return -1;
+            free(dump); free(stage_next); free(stage); return -1;
         }
         struct decoder_block_response reply;
         int transport = -1;
@@ -120,7 +132,7 @@ static int collect_prefill(remote_handle64 handle, const float *hidden, const fl
         int64_t stop = now();
         if (trace_call(trace, rep, 0, DECODER_BLOCK_BATCH, start, stop, transport, &reply, valid)) {
             fprintf(stderr, "prefill call failed rep=%u transport=%d business=%u\n", rep, transport, reply.status);
-            free(stage_next); free(stage); return -1;
+            free(dump); free(stage_next); free(stage); return -1;
         }
         transport = -1;
         start = now();
@@ -129,7 +141,7 @@ static int collect_prefill(remote_handle64 handle, const float *hidden, const fl
         stop = now();
         if (trace_call(trace, rep, DECODER_BLOCK_BATCH, 1, start, stop, transport, &reply, valid)) {
             fprintf(stderr, "next call failed rep=%u transport=%d business=%u\n", rep, transport, reply.status);
-            free(stage_next); free(stage); return -1;
+            free(dump); free(stage_next); free(stage); return -1;
         }
         memset(key, 0xff, total_kv_codes * sizeof(*key));
         memset(value, 0xff, total_kv_codes * sizeof(*value));
@@ -137,16 +149,32 @@ static int collect_prefill(remote_handle64 handle, const float *hidden, const fl
                                       (int)(total_kv_codes * sizeof(*key)), (unsigned char *)value,
                                       (int)(total_kv_codes * sizeof(*value)))) {
             fprintf(stderr, "prefill KV readback failed rep=%u\n", rep);
-            free(stage_next); free(stage); return -1;
+            free(dump); free(stage_next); free(stage); return -1;
         }
-        if (emit(rep, "prefill.hidden_out", output, hidden_codes) ||
-            emit(rep, "prefill.k", key, prefill_kv_codes) || emit(rep, "prefill.v", value, prefill_kv_codes) ||
-            emit(rep, "next.hidden_out", output_next, DECODER_BLOCK_HIDDEN) ||
-            emit(rep, "next.k", key + prefill_kv_codes, DECODER_BLOCK_KV) ||
-            emit(rep, "next.v", value + prefill_kv_codes, DECODER_BLOCK_KV)) {
-            free(stage_next); free(stage); return -1;
+#ifdef DECODER_BLOCK_FIXED_T512_DUMP
+        if (qcs_decoder_block_read_dump(handle, (unsigned char *)dump,
+                                        (int)((size_t)FIXED_T512_DUMP_CODES * sizeof(*dump))) ||
+            emit(rep, "prefill." FIXED_T512_DUMP_NAME, dump, FIXED_T512_DUMP_CODES)) {
+            fprintf(stderr, "prefill dump readback failed rep=%u tensor=%s\n", rep, FIXED_T512_DUMP_NAME);
+            free(dump); free(stage_next); free(stage); return -1;
         }
+#endif
+#ifdef DECODER_BLOCK_FIXED_T512_DUMP
+#define FINAL_NAME(name) "final." name
+#else
+#define FINAL_NAME(name) name
+#endif
+        if (emit(rep, FINAL_NAME("prefill.hidden_out"), output, hidden_codes) ||
+            emit(rep, FINAL_NAME("prefill.k"), key, prefill_kv_codes) ||
+            emit(rep, FINAL_NAME("prefill.v"), value, prefill_kv_codes) ||
+            emit(rep, FINAL_NAME("next.hidden_out"), output_next, DECODER_BLOCK_HIDDEN) ||
+            emit(rep, FINAL_NAME("next.k"), key + prefill_kv_codes, DECODER_BLOCK_KV) ||
+            emit(rep, FINAL_NAME("next.v"), value + prefill_kv_codes, DECODER_BLOCK_KV)) {
+            free(dump); free(stage_next); free(stage); return -1;
+        }
+#undef FINAL_NAME
     }
+    free(dump);
     free(stage_next);
     free(stage);
     return 0;

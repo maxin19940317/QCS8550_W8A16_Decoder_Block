@@ -15,6 +15,8 @@ bash tests/dynamic/unit/test_rope_par.sh
 bash tests/dynamic/unit/test_swiglu_hvx.sh
 bash tests/dynamic/unit/test_softmax_hvx_host.sh
 bash tests/fixed/integration/test_fixed_service.sh
+rm -rf build/test-fixed-t512-sim-contract
+bash tests/fixed/integration/test_fixed_t512_sim.sh --contract-only build/test-fixed-t512-sim-contract
 bash tests/fixed/unit/test_fixed_prefill_kernels.sh
 bash tests/fixed/unit/test_fixed_prefill_attention_clean_inputs.sh
 bash tests/fixed/unit/test_qnn_codec.sh

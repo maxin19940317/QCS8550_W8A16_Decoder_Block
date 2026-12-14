@@ -9,6 +9,8 @@ interface qcs_decoder_block : remote_handle64 {
     // Only an already committed prefix can be retained.
     long truncate(in long length, rout long status);
     long read_kv(in long length, rout bytes key, rout bytes value);
+    // Diagnostic fixed-T512 builds expose exactly one compile-time-selected intermediate tensor.
+    long read_dump(rout bytes dump);
     // Replaces the history with encoded rows. Only the fixed-encoding route supports it.
     long write_kv(in long length, in bytes key, in bytes value, rout long status);
 };

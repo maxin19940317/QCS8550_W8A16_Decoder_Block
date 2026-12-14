@@ -36,6 +36,11 @@ def route_of(build_identity):
     return found[0] if len(found) == 1 else "dynamic_a16_v1"
 
 
+def build_switch(build_identity, switch):
+    fields = re.findall(r"^(?:dsp_flags|host_flags) (.*)$", build_identity, re.M)
+    return len(fields) == 2 and all(switch in field.split() for field in fields)
+
+
 def write_call(path, result):
     path.write_text(result.stdout + result.stderr)
 
@@ -60,14 +65,26 @@ def run(args):
     fixed = route_of(identity) == FIXED_ROUTE
     if fixed != (args.fixed_inputs is not None):
         raise ValueError("--fixed-inputs is required by the fixed route and only by it")
+    scenes = tuple(args.scenes) if args.scenes else (("short", "long") if fixed else ("short", "long", "prefill"))
+    if len(set(scenes)) != len(scenes):
+        raise ValueError("scenes must not contain duplicates")
     if fixed:
-        scenes = ("short", "long")
-        inputs = {name: args.inputs / name for name in ("hidden_short.f32", "hidden_long.f32")}
-        inputs.update({name: args.fixed_inputs / name for name in
-                       ("fixed_weights.bin", "fixed_c512.bin", "fixed_c4096.bin", "fixed_prefix_k.u16",
-                        "fixed_prefix_v.u16")})
+        if "prefill" in scenes and not build_switch(identity, "-DDECODER_BLOCK_FIXED_T512"):
+            raise ValueError("fixed prefill requires a DECODER_BLOCK_FIXED_T512 build identity")
+        inputs = {"fixed_weights.bin": args.fixed_inputs / "fixed_weights.bin"}
+        if "short" in scenes:
+            inputs.update({"hidden_short.f32": args.inputs / "hidden_short.f32",
+                           "fixed_c512.bin": args.fixed_inputs / "fixed_c512.bin"})
+        if "long" in scenes:
+            inputs.update({"hidden_long.f32": args.inputs / "hidden_long.f32",
+                           "fixed_c4096.bin": args.fixed_inputs / "fixed_c4096.bin",
+                           "fixed_prefix_k.u16": args.fixed_inputs / "fixed_prefix_k.u16",
+                           "fixed_prefix_v.u16": args.fixed_inputs / "fixed_prefix_v.u16"})
+        if "prefill" in scenes:
+            inputs.update({"hidden_short.f32": args.inputs / "hidden_short.f32",
+                           "hidden_next.f32": args.inputs / "hidden_next.f32",
+                           "fixed_t512.bin": args.fixed_inputs / "fixed_t512.bin"})
     else:
-        scenes = ("short", "long", "prefill")
         inputs = {name: args.inputs / name for name in
                   ("weights.bin", "constants.bin", "hidden_short.f32", "hidden_long.f32", "hidden_next.f32")}
     files = {
@@ -144,7 +161,11 @@ def run(args):
         required = ["steps.tsv"]
         for rep in range(1 if args.mode == "smoke" else 6):
             if fixed:
-                required.extend(f"rep{rep}.{x}.u16" for x in ("hidden_out", "k", "v"))
+                if scene == "prefill":
+                    required.extend(f"rep{rep}.{prefix}.{x}.u16" for prefix in ("prefill", "next")
+                                    for x in ("hidden_out", "k", "v"))
+                else:
+                    required.extend(f"rep{rep}.{x}.u16" for x in ("hidden_out", "k", "v"))
                 continue
             required.extend(f"rep{rep}.{x}.f32" for x in ("y", "k", "v"))
             if scene == "prefill":
@@ -170,6 +191,7 @@ def main():
     parser.add_argument("--fixed-inputs", type=Path, help="images of the fixed route")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--mode", choices=("smoke", "formal"), required=True)
+    parser.add_argument("--scenes", nargs="+", choices=("short", "long", "prefill"))
     try:
         run(parser.parse_args())
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:

@@ -22,7 +22,10 @@ static unsigned char *load(const char *path, int *bytes) {
 }
 
 static float hidden[896];
-static uint16_t y[896], y_before[896], k[128], v[128], k_read[256], v_read[256];
+static uint16_t y[896];
+#ifndef DECODER_BLOCK_FIXED_T512
+static uint16_t y_before[896], k[128], v[128], k_read[256], v_read[256];
+#endif
 static float hidden512[512 * 896];
 static uint16_t y512[512 * 896], y512_before[512 * 896];
 static struct decoder_block_response reply;
@@ -44,6 +47,20 @@ int main(int argc, char **argv) {
     CHECK(qcs_decoder_block_load(h, weights, wn, profile, cn, &status) == AEE_SUCCESS && status);
 
     for (int i = 0; i < 896; ++i) hidden[i] = (float)(i % 13 - 6) / 7.0f;
+#ifdef DECODER_BLOCK_FIXED_T512
+    memset(y512, 0xa5, sizeof y512);
+    RUN(0, 512, hidden512, sizeof hidden512, y512, sizeof y512);
+    CHECK(reply.status == DECODER_BLOCK_OK && reply.length == 512 && reply.backend == DECODER_BLOCK_FIXED &&
+          reply.workers == DECODER_BLOCK_FIXED_WORKERS);
+    memcpy(y512_before, y512, sizeof y512);
+    RUN(512, 2, hidden512, 2 * 896 * (int)sizeof(float), y512, 2 * 896 * (int)sizeof(uint16_t));
+    CHECK(reply.status == DECODER_BLOCK_ARGUMENT && reply.length == 512 && !reply.backend && !reply.workers);
+    CHECK(!memcmp(y512, y512_before, sizeof y512));
+    RUN(512, 1, hidden, sizeof hidden, y, sizeof y);
+    CHECK(reply.status == DECODER_BLOCK_OK && reply.length == 513 && reply.backend == DECODER_BLOCK_FIXED &&
+          reply.workers == DECODER_BLOCK_FIXED_WORKERS);
+    CHECK(qcs_decoder_block_truncate(h, 0, &status) == AEE_SUCCESS && !status);
+#else
     RUN(0, 1, hidden, sizeof hidden, y, sizeof y);
     CHECK(reply.status == DECODER_BLOCK_OK && reply.length == 1 && reply.backend == DECODER_BLOCK_FIXED &&
           reply.workers == DECODER_BLOCK_FIXED_WORKERS && reply.magic == DECODER_BLOCK_MAGIC);
@@ -79,6 +96,7 @@ int main(int argc, char **argv) {
           AEE_SUCCESS && !memcmp(k_read, k, sizeof k));
     CHECK(qcs_decoder_block_truncate(h, 2, &status) == AEE_SUCCESS && status == DECODER_BLOCK_ARGUMENT);
     CHECK(qcs_decoder_block_truncate(h, 0, &status) == AEE_SUCCESS && !status);
+#endif
     CHECK(qcs_decoder_block_close(h) == AEE_SUCCESS);
     puts("fixed service: PASS");
     return 0;

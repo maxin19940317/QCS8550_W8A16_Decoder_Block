@@ -9,7 +9,7 @@ usage() {
 }
 [[ $# -ge 1 ]] || usage
 # --profile pairs the segment-timing DSP build with the attribution host.
-host_src=benchmark.c; profile=(); route=dynamic_a16_v1; hmx=1; linear_option=; swiglu_hvx=
+host_src=benchmark.c; profile=(); route=dynamic_a16_v1; hmx=1; linear_option=; swiglu_hvx=; fixed_t512=
 for arg in "${@:2}"; do
     case $arg in
         --profile) host_src=profile.c; profile+=(-DDECODER_BLOCK_PROFILE) ;;
@@ -35,15 +35,22 @@ for arg in "${@:2}"; do
         -DDECODER_BLOCK_T512_SOFTMAX_HVX) swiglu_hvx=1; profile+=("$arg") ;;
         -DDECODER_BLOCK_T512_PROJ_AB|-DDECODER_BLOCK_T512_PREFILL_64|-DDECODER_BLOCK_T512_PROJ_OPT=[12]|-DDECODER_BLOCK_T512_PREP|-DDECODER_BLOCK_T512_ROPE_PAR) profile+=("$arg") ;;
         -DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16) route=qnn_aligned_fixed_a16_v1; profile+=("$arg") ;;
+        -DDECODER_BLOCK_FIXED_T512) [[ ! $fixed_t512 ]] || usage; fixed_t512=1; profile+=("$arg") ;;
         *) usage ;;
     esac
 done
 # The fixed route is its own program: no other switch applies to it.
 # Only the attribution timing may be added to it.
 [[ $route == dynamic_a16_v1 || ! $linear_option ]] || usage
-[[ $route == dynamic_a16_v1 || " ${profile[*]} " == " -DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16 " ||
-   " ${profile[*]} " == " -DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16 -DDECODER_BLOCK_PROFILE " ||
-   " ${profile[*]} " == " -DDECODER_BLOCK_PROFILE -DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16 " ]] || usage
+[[ $route == qnn_aligned_fixed_a16_v1 || ! $fixed_t512 ]] || usage
+if [[ $route == qnn_aligned_fixed_a16_v1 ]]; then
+    for option in "${profile[@]}"; do
+        case $option in
+            -DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16|-DDECODER_BLOCK_PROFILE|-DDECODER_BLOCK_FIXED_T512) ;;
+            *) usage ;;
+        esac
+    done
+fi
 out=$(realpath -m "$1")
 [[ "$out" == "$root"/build/* ]] || { echo 'output must be under build/' >&2; exit 2; }
 mkdir -p "$(dirname "$out")"
@@ -76,18 +83,26 @@ else
              "$dsp/fixed_project.c" "$dsp/fixed_attention.c" "$common/linear_hvx.c")
     headers=("$common/decoder_block.h" "$common/linear_hvx.h" "$dsp/"{fixed_attention.h,fixed_block.h,fixed_kernels.h,fixed_profile.h,fixed_project.h})
     flags+=(-DFIXED_THREADS)  # Not a host switch: only the DSP has the worker threads.
+    if [[ $fixed_t512 ]]; then
+        sources+=("$dsp/fixed_prefill.c" "$dsp/fixed_prefill_kernels.c"
+                  "$dsp/fixed_prefill_softmax.c" "$dsp/fixed_prefill_hmx.c")
+        headers+=("$dsp/fixed_prefill.h" "$dsp/fixed_prefill_kernels.h"
+                  "$dsp/fixed_prefill_softmax.h" "$dsp/fixed_prefill_hmx.h")
+        flags+=(-DFIXED_PREFILL_SOFTMAX)
+    fi
 fi
 # The dynamic default adds the HexKL micro library, pinned by hash, and one source compiled with -mhmx.
 hexkl=/mnt/c/Qualcomm/HEXKL/hexkl-1.0-beta.2/hexkl_addon
 hexkl_lib=$hexkl/lib/6.6.0.0/hexagon_toolv19_v73/libhexkl_micro.a
 extra=(); libs=()
-if [[ $hmx ]]; then
+if [[ $hmx || $fixed_t512 ]]; then
     sha256sum --quiet -c - <<SUMS
 ca3dc5b2a68c78eb96a1316877847ac194a45d319d59cd98d19301f57da9e14c  $hexkl/include/hexkl_micro.h
 e7ffdccc39cb313b923f3ebd548407c99e546ec9dec798f590502e79ed1d3262  $hexkl_lib
 SUMS
-    sources+=("$dsp/linear_hmx.c")
-    extra=("$hexkl_lib"); libs=("$(win "$hexkl_lib")")
+    extra+=("$hexkl/include/hexkl_micro.h" "$hexkl_lib")
+    libs+=("$(win "$hexkl_lib")")
+    [[ ! $hmx ]] || sources+=("$dsp/linear_hmx.c")
 fi
 if [[ $swiglu_hvx ]]; then
     qh_hvx=$sdk/libs/qhl_hvx/prebuilt/hexagon_toolv19_v73/libqhmath_hvx.a
@@ -105,7 +120,7 @@ for file in "${sources[@]}"; do
     name=$(basename "$file" .c)
     objects+=("$(win "$out/$name.o")")
     only=()
-    [[ $name != linear_hmx ]] || only=(-mhmx "-I$(win "$hexkl/include")")
+    [[ $name != linear_hmx && $name != fixed_prefill_hmx ]] || only=(-mhmx "-I$(win "$hexkl/include")")
     "$tool/hexagon-clang.exe" "${flags[@]}" "${only[@]}" "${includes[@]}" -c "$(win "$file")" -o "${objects[-1]}"
 done
 skel=$(win "$out/skel.o")

@@ -97,6 +97,29 @@ class BuildContractTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertIn(expected, result.stdout)
 
+    def test_fixed_t512_is_explicit_and_fixed_only(self) -> None:
+        text = BUILD.read_text(encoding="utf-8")
+        flag = "-DDECODER_BLOCK_FIXED_T512"
+        self.assertIn(flag, text)
+        self.assertIn("fixed_prefill_hmx.c", text)
+        self.assertIn("libhexkl_micro.a", text)
+        self.assertRegex(text, r"route == qnn_aligned_fixed_a16_v1.*fixed_t512")
+
+        for switches in (
+            (flag,),
+            ("-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16", "-DDECODER_BLOCK_T512_SOFTMAX_HVX"),
+        ):
+            with self.subTest(switches=switches):
+                result = subprocess.run(
+                    ["bash", str(BUILD), str(ROOT / "outside-build"), *switches],
+                    text=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("usage", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

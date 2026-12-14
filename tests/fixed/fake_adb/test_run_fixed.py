@@ -39,9 +39,17 @@ elif verb == 'shell':
         print('kalama\\n%s\\naarch64' % device['fingerprint'])
     elif 'sha256sum ' in cmd:
         for name in cmd.partition('sha256sum ')[2].split():
-            print(hashlib.sha256((root/name).read_bytes()).hexdigest() + '  ' + name)
+            value = hashlib.sha256((root/name).read_bytes()).hexdigest()
+            if os.environ.get('DECODER_BLOCK_CORRUPT_HASH') == name:
+                value = '0' * 64
+            print(value + '  ' + name)
     elif 'timeout ' in cmd:
-        assert 'prefill' not in cmd
+        if ' prefill ' in cmd:
+            required = {'decoder_block_host', 'libqcs_decoder_block_skel.so', 'fixed_weights.bin',
+                        'fixed_t512.bin', 'hidden_short.f32', 'hidden_next.f32'}
+            forbidden = {'fixed_c4096.bin', 'fixed_prefix_k.u16', 'fixed_prefix_v.u16', 'hidden_long.f32'}
+            if not required.issubset({p.name for p in root.iterdir()}) or forbidden & {p.name for p in root.iterdir()}:
+                sys.exit(9)
         print('DECODER_BLOCK_RC=0')
     elif 'thermal_zone' in cmd:
         print('/sys/class/thermal/thermal_zone0 fake 30000')
@@ -64,6 +72,19 @@ def outputs(directory, first, end, total):
                 (array.array("H", [40000]) * ((end - first) * width)).tobytes())
 
 
+def prefill_outputs(directory, total):
+    directory.mkdir(parents=True, exist_ok=True)
+    lines = ["phase\trep\tL\tT\tstart_ns\tend_ns\ttransport\tstatus\tmagic\tbackend\tworkers\tlength\tok"]
+    for rep in range(total):
+        lines.append("measured\t{}\t0\t512\t1\t5\t0\t0\t{}\t2\t4\t512\t1".format(rep, 0x57374231))
+        lines.append("measured\t{}\t512\t1\t6\t9\t0\t0\t{}\t2\t4\t513\t1".format(rep, 0x57374231))
+        for prefix, rows in (("prefill", 512), ("next", 1)):
+            for name, width in (("hidden_out", 896), ("k", 128), ("v", 128)):
+                (directory / "rep{}.{}.{}.u16".format(rep, prefix, name)).write_bytes(
+                    (array.array("H", [40000]) * (rows * width)).tobytes())
+    (directory / "steps.tsv").write_text("\n".join(lines) + "\n")
+
+
 class Evidence:
     def codes(self, scene, tensor):
         first, end = SCENES[scene]
@@ -78,7 +99,7 @@ class FixedRouteRunTest(unittest.TestCase):
         fake = self.tmp / "adb"
         fake.write_text(FAKE)
         fake.chmod(0o755)
-        for name in PAIR + IMAGES + ("hidden_short.f32", "hidden_long.f32"):
+        for name in PAIR + IMAGES + ("fixed_t512.bin", "hidden_short.f32", "hidden_long.f32", "hidden_next.f32"):
             (self.tmp / name).write_text(name)
         commit = "0" * 40  # The judge reads "committed" sources from the working tree; see judge().
         flag = "-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16"
@@ -92,17 +113,29 @@ class FixedRouteRunTest(unittest.TestCase):
         (self.tmp / "build-identity.txt").write_text("\n".join(lines) + "\n")
         self.device = json.loads(summarize.CONTRACT.read_text())["device"]
 
-    def collect(self, mode="formal", extra=("--fixed-inputs",)):
+    def collect(self, mode="formal", extra=("--fixed-inputs",), scenes=None, optimize=False, corrupt=None):
         fake_root = self.tmp / "device"
-        for scene, (first, end) in SCENES.items():
-            outputs(fake_root / "outputs" / scene, first, end, 1 if mode == "smoke" else 6)
-        command = [sys.executable, str(ROOT / "tools/common/run_device.py"), "--adb", str(self.tmp / "adb"),
+        total = 1 if mode == "smoke" else 6
+        selected = tuple(scenes or SCENES)
+        for scene in selected:
+            if scene == "prefill":
+                prefill_outputs(fake_root / "outputs" / scene, total)
+            else:
+                first, end = SCENES[scene]
+                outputs(fake_root / "outputs" / scene, first, end, total)
+        command = [sys.executable]
+        if optimize:
+            command.append("-O")
+        command += [str(ROOT / "tools/common/run_device.py"), "--adb", str(self.tmp / "adb"),
                    "--transport", "7", "--build", str(self.tmp), "--inputs", str(self.tmp),
                    "--output", str(self.tmp / "run"), "--mode", mode]
+        if scenes:
+            command += ["--scenes", *scenes]
         command += [x for flag in extra for x in (flag, str(self.tmp))]
         return subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
                               env=dict(os.environ, DECODER_BLOCK_FAKE_ROOT=str(fake_root),
-                                       DECODER_BLOCK_DEVICE=json.dumps(self.device)))
+                                       DECODER_BLOCK_DEVICE=json.dumps(self.device),
+                                       DECODER_BLOCK_CORRUPT_HASH=corrupt or ""))
 
     def judge(self, status="READY", then=None):
         """Judge the collected bundle with the manifest and the device serial of this fixture."""
@@ -211,6 +244,42 @@ class FixedRouteRunTest(unittest.TestCase):
         self.assertNotEqual(run.returncode, 0)
         self.assertIn("--fixed-inputs", run.stderr)
         self.assertFalse((self.tmp / "run").exists())
+
+    def test_prefill_pushes_only_the_combined_profile_inputs(self):
+        identity = self.tmp / "build-identity.txt"
+        identity.write_text(identity.read_text().replace(
+            "-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16",
+            "-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16 -DDECODER_BLOCK_FIXED_T512"))
+        for optimize in (False, True):
+            with self.subTest(optimize=optimize):
+                if (self.tmp / "run").exists():
+                    import shutil
+                    shutil.rmtree(self.tmp / "run")
+                run = self.collect(mode="smoke", scenes=("prefill",), optimize=optimize)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual((self.tmp / "run/completed.txt").read_text(), "smoke prefill\n")
+                command = (self.tmp / "run/prefill/command.txt").read_text()
+                self.assertIn("timeout 3600", command)
+                self.assertIn("decoder_block_host prefill smoke", command)
+                raw = self.tmp / "run/prefill/raw"
+                self.assertTrue((raw / "rep0.prefill.hidden_out.u16").is_file())
+                self.assertTrue((raw / "rep0.next.v.u16").is_file())
+
+    def test_prefill_fails_closed_on_identity_and_device_hash(self):
+        identity = self.tmp / "build-identity.txt"
+        original = identity.read_text()
+        identity.write_text(original.replace(
+            "-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16",
+            "-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16 -DDECODER_BLOCK_FIXED_T512"))
+        run = self.collect(mode="smoke", scenes=("prefill",), corrupt="fixed_t512.bin")
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("hashes differ", run.stderr)
+        import shutil
+        shutil.rmtree(self.tmp / "run")
+        identity.unlink()
+        run = self.collect(mode="smoke", scenes=("prefill",))
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("build-identity", run.stderr)
 
 
 if __name__ == "__main__":

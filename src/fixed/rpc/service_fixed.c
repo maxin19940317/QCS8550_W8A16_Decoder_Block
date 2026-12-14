@@ -28,7 +28,12 @@ static int checked_mul_size(size_t a, size_t b, size_t *out) {
 }
 
 static int fixed_shape(int rows, int hidden_n, int y_n) {
-    if (rows != 1 || hidden_n < 0 || y_n < 0) return 0;
+    if (hidden_n < 0 || y_n < 0) return 0;
+#ifdef DECODER_BLOCK_FIXED_T512
+    if (rows != 1 && rows != DECODER_BLOCK_BATCH) return 0;
+#else
+    if (rows != 1) return 0;
+#endif
     size_t elements, hidden_bytes, y_bytes;
     if (!checked_mul_size((size_t)rows, DECODER_BLOCK_HIDDEN, &elements) ||
         !checked_mul_size(elements, sizeof(float), &hidden_bytes) ||

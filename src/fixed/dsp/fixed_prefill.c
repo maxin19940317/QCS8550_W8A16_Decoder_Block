@@ -103,6 +103,9 @@ static int validate_config(const struct fixed_prefill_config *c) {
     static const size_t widths[FIXED_PREFILL_OPS] = {HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, FFN};
     static const size_t outputs[FIXED_PREFILL_OPS] = {HIDDEN, KV, KV, HIDDEN, FFN, FFN, HIDDEN};
     for (int i = 0; i < FIXED_PREFILL_TENSOR_COUNT; ++i) if (!valid_encoding(c->tensor[i])) return 0;
+    for (size_t i = 0; i < HIDDEN; ++i)
+        if (!isfinite(c->gamma1[i]) || !isfinite(c->gamma2[i]) ||
+            !isfinite(c->bias1[i]) || !isfinite(c->bias2[i])) return 0;
     for (int i = 0; i < FIXED_PREFILL_OPS; ++i)
         if (!c->weights[i].codes || !c->weights[i].scales || !c->weights[i].row_sums ||
             c->weights[i].width != widths[i] || c->weights[i].rows != outputs[i]) return 0;
@@ -209,10 +212,11 @@ static int project(struct fixed_prefill *p, int op, const uint16_t *input,
                                        TILE, p->c.weights[op].rows, in, out, codes);
 }
 
-static void rms_rows(const uint16_t *x, struct fixed_encoding in, const float *gamma, const float *bias,
-                     float epsilon, struct fixed_encoding out, uint16_t *y) {
+static int rms_rows(const uint16_t *x, struct fixed_encoding in, const double *gamma, const double *bias,
+                    double epsilon, struct fixed_encoding out, uint16_t *y) {
     for (size_t row = 0; row < TILE; ++row)
-        fixed_rmsnorm(x + row * HIDDEN, in, gamma, bias, HIDDEN, epsilon, out, y + row * HIDDEN);
+        if (fixed_rmsnorm(x + row * HIDDEN, in, gamma, bias, HIDDEN, epsilon, out, y + row * HIDDEN)) return -1;
+    return 0;
 }
 
 static int run_tile(struct fixed_prefill *p, const float *input, size_t first) {
@@ -222,7 +226,9 @@ static int run_tile(struct fixed_prefill *p, const float *input, size_t first) {
 #define STAGE(name) do { int status_ = stage_gate(tile, FIXED_PREFILL_STAGE_##name); if (status_) return status_; } while (0)
     STAGE(ENCODE);
     if (fixed_prefill_encode_rows(input, TILE, HIDDEN, t[FIXED_PREFILL_HIDDEN_IN], p->hidden)) return DECODER_BLOCK_RESOURCE;
-    STAGE(RMS1); rms_rows(p->hidden, t[FIXED_PREFILL_HIDDEN_IN], c->gamma1, c->bias1, c->epsilon, t[FIXED_PREFILL_RMS1], p->rms);
+    STAGE(RMS1);
+    if (rms_rows(p->hidden, t[FIXED_PREFILL_HIDDEN_IN], c->gamma1, c->bias1,
+                 c->epsilon, t[FIXED_PREFILL_RMS1], p->rms)) return DECODER_BLOCK_FORMAT;
 #if defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == FIXED_T512_DUMP_RMS1
     dump_rows(p, first, p->rms, HIDDEN);
     return DECODER_BLOCK_OK;
@@ -319,7 +325,9 @@ static int run_tile(struct fixed_prefill *p, const float *input, size_t first) {
     dump_rows(p, first, p->residual, HIDDEN);
     return DECODER_BLOCK_OK;
 #endif
-    STAGE(RMS2); rms_rows(p->residual, t[FIXED_PREFILL_RESIDUAL1], c->gamma2, c->bias2, c->epsilon, t[FIXED_PREFILL_RMS2], p->rms);
+    STAGE(RMS2);
+    if (rms_rows(p->residual, t[FIXED_PREFILL_RESIDUAL1], c->gamma2, c->bias2,
+                 c->epsilon, t[FIXED_PREFILL_RMS2], p->rms)) return DECODER_BLOCK_FORMAT;
 #if defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == FIXED_T512_DUMP_RMS2
     dump_rows(p, first, p->rms, HIDDEN);
     return DECODER_BLOCK_OK;

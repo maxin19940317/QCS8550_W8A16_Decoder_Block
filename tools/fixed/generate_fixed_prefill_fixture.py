@@ -77,7 +77,8 @@ def generate(trial, hidden, output):
         scale, offset = encoding
         low = np.float32(offset * scale)
         high = (65535 + offset) * scale
-        return np.clip(np.floor(65535 * (real.astype(np.float64) - low) / (high - low) + 0.5),
+        span = np.float32(high) - low
+        return np.clip(np.floor(65535 * (real.astype(np.float64) - low) / span + 0.5),
                        0, 65535).astype("<u2")
 
     def node_codes(real, encoding):

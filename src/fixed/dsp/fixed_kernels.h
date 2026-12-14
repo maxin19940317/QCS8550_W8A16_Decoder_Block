@@ -28,9 +28,10 @@ void fixed_add(const uint16_t *a, struct fixed_encoding ea, const uint16_t *b, s
 // K/V U16 to U8; the two scales must differ by exactly 256.
 void fixed_narrow(const uint16_t *x, size_t n, struct fixed_encoding in, struct fixed_encoding out, uint8_t *y);
 
-// FP32 nodes.
-void fixed_rmsnorm(const uint16_t *x, struct fixed_encoding in, const float *gamma, const float *bias, size_t n,
-                   float epsilon, struct fixed_encoding out, uint16_t *y);
+// RmsNorm follows the independently adjudicated FP64 node expression and floors its output codes.
+int fixed_rmsnorm(const uint16_t *x, struct fixed_encoding in, const double *gamma, const double *bias, size_t n,
+                  double epsilon, struct fixed_encoding out, uint16_t *y);
+// Remaining floating-point nodes use FP32.
 void fixed_mul(const uint16_t *a, struct fixed_encoding ea, const float *b, size_t period, size_t n,
                struct fixed_encoding out, uint16_t *y);
 void fixed_softmax(const uint16_t *x, size_t n, struct fixed_encoding in, struct fixed_encoding out, float *scratch,

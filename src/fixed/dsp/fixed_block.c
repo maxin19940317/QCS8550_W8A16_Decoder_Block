@@ -62,13 +62,14 @@ struct scratch {
 
 struct fixed_block {
     unsigned capacity, rope_first, rope_rows, length;
-    float epsilon;
+    double epsilon;
     int has_first, has_prefill;
     struct graph graphs[GRAPHS];
     struct fixed_encoding masked_qk, mask, k8, v8;  // masked_qk and mask exist only with history.
     struct fixed_encoding bias_q, bias_k, bias_v;
     uint16_t q_bias[HIDDEN], k_bias[KV], v_bias[KV], mask_code;
-    float gamma1[HIDDEN], gamma2[HIDDEN], norm_bias1[HIDDEN], norm_bias2[HIDDEN], rope_sign[HEAD], attention_scale;
+    double gamma1[HIDDEN], gamma2[HIDDEN], norm_bias1[HIDDEN], norm_bias2[HIDDEN];
+    float rope_sign[HEAD], attention_scale;
     struct fixed_projection w[7];
     struct fixed_projector *projector;
     uint16_t *cos, *sin, *keys, *values;
@@ -195,6 +196,22 @@ static void real_values(const struct constant *c, float *out) {
     }
 }
 
+static void real_values_exact(const struct constant *c, double *out) {
+    for (uint32_t i = 0; i < c->count; ++i) {
+        int32_t code;
+        if (c->dtype == 1) {
+            code = c->codes[i];
+        } else if (c->dtype == 2) {
+            uint16_t value;
+            memcpy(&value, c->codes + 2 * i, 2);
+            code = value;
+        } else {
+            memcpy(&code, c->codes + 4 * i, 4);
+        }
+        out[i] = ((double)code + c->e.offset) * c->e.scale;
+    }
+}
+
 static int load_profile(struct fixed_block *b, const uint8_t *p, size_t bytes) {
     if (bytes < HEADER_BYTES || memcmp(p, "QFX1", 4) || get32(p + 4) != 1) return DECODER_BLOCK_FORMAT;
     b->capacity = get32(p + 8);
@@ -203,7 +220,7 @@ static int load_profile(struct fixed_block *b, const uint8_t *p, size_t bytes) {
     const uint32_t encodings = get32(p + 20), constants = get32(p + 24);
     double epsilon;
     memcpy(&epsilon, p + 32, 8);
-    b->epsilon = (float)epsilon;
+    b->epsilon = epsilon;
     if ((b->capacity != 512 && b->capacity != DECODER_BLOCK_CAPACITY) || !b->rope_rows ||
         b->rope_rows > b->capacity || b->rope_first > b->capacity - b->rope_rows || !(b->epsilon > 0) ||
         encodings > 256 || constants > 32 || (bytes - HEADER_BYTES) / ENCODING_BYTES < encodings)
@@ -270,13 +287,13 @@ static int load_profile(struct fixed_block *b, const uint8_t *p, size_t bytes) {
 #define CONSTANT(name, dtype, count) \
     if (find_constant(data, span, constants, name, dtype, count, &c)) return DECODER_BLOCK_FORMAT
     CONSTANT("rms1_gamma", 1, HIDDEN);
-    real_values(&c, b->gamma1);
+    real_values_exact(&c, b->gamma1);
     CONSTANT("rms2_gamma", 1, HIDDEN);
-    real_values(&c, b->gamma2);
+    real_values_exact(&c, b->gamma2);
     CONSTANT("rms1_bias_reshape", 3, HIDDEN);
-    real_values(&c, b->norm_bias1);
+    real_values_exact(&c, b->norm_bias1);
     CONSTANT("rms2_bias_reshape", 3, HIDDEN);
-    real_values(&c, b->norm_bias2);
+    real_values_exact(&c, b->norm_bias2);
     CONSTANT("rope_sign", 2, HEAD);
     real_values(&c, b->rope_sign);
     CONSTANT("attention_scale", 2, 1);
@@ -568,7 +585,8 @@ static int run_one(struct fixed_block *b, unsigned expected, const float *hidden
         const double code = round((double)hidden[i] / t[T_hidden_in].scale - t[T_hidden_in].offset);
         s->hidden[i] = (uint16_t)(code < 0 ? 0 : code > 65535 ? 65535 : code);
     }
-    fixed_rmsnorm(s->hidden, t[T_hidden_in], b->gamma1, b->norm_bias1, HIDDEN, b->epsilon, t[T_rms1], s->rms);
+    if (fixed_rmsnorm(s->hidden, t[T_hidden_in], b->gamma1, b->norm_bias1,
+                      HIDDEN, b->epsilon, t[T_rms1], s->rms)) return DECODER_BLOCK_FORMAT;
     FIXED_LAP(PREP);
     project(b, W_q, s->rms, t[T_rms1], t[T_q_matmul_split], s->q_split);
     fixed_add(s->q_split, t[T_q_matmul_split], b->q_bias, b->bias_q, HIDDEN, HIDDEN, t[T_q], s->q);
@@ -600,7 +618,8 @@ static int run_one(struct fixed_block *b, unsigned expected, const float *hidden
 
     project(b, W_o, s->av, t[T_o_in_2d], t[T_o], s->o);
     fixed_add(s->o, t[T_o], s->hidden, t[T_hidden_in], HIDDEN, HIDDEN, t[T_residual1], s->residual);
-    fixed_rmsnorm(s->residual, t[T_residual1], b->gamma2, b->norm_bias2, HIDDEN, b->epsilon, t[T_rms2], s->rms);
+    if (fixed_rmsnorm(s->residual, t[T_residual1], b->gamma2, b->norm_bias2,
+                      HIDDEN, b->epsilon, t[T_rms2], s->rms)) return DECODER_BLOCK_FORMAT;
     project(b, W_gate, s->rms, t[T_rms2], t[T_gate], s->gate);
     project(b, W_up, s->rms, t[T_rms2], t[T_up], s->up);
     FIXED_LAP(MIDDLE);

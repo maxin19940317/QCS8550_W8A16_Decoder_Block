@@ -12,7 +12,9 @@ enum { HIDDEN = 896, KV = 128, FFN = 4864, ROWS = 512 };
 
 static struct fixed_projection projection[FIXED_PREFILL_OPS];
 static int8_t weight_byte[FIXED_PREFILL_OPS];
-static float gamma1[HIDDEN], gamma2[HIDDEN], bias1[HIDDEN], bias2[HIDDEN], sign[64];
+static double gamma1[HIDDEN], gamma2[HIDDEN], bias1[HIDDEN], bias2[HIDDEN];
+static float projection_scale[FFN], sign[64];
+static int32_t projection_sum[FFN];
 static uint16_t q_bias[HIDDEN], k_bias[KV], v_bias[KV], cos_codes[513 * 64], sin_codes[513 * 64];
 
 static struct fixed_encoding encoding(void) {
@@ -24,8 +26,8 @@ static void fixture(struct fixed_prefill_config *config) {
     memset(config, 0, sizeof(*config));
     for (int op = 0; op < FIXED_PREFILL_OPS; ++op) {
         projection[op].codes = &weight_byte[op];
-        projection[op].scales = gamma1;
-        projection[op].row_sums = (int32_t *)bias1;
+        projection[op].scales = projection_scale;
+        projection[op].row_sums = projection_sum;
         projection[op].rows = op == FIXED_PREFILL_K || op == FIXED_PREFILL_V ? KV :
                               op == FIXED_PREFILL_GATE || op == FIXED_PREFILL_UP ? FFN : HIDDEN;
         projection[op].width = op == FIXED_PREFILL_DOWN ? FFN : HIDDEN;
@@ -39,7 +41,7 @@ static void fixture(struct fixed_prefill_config *config) {
     config->q_bias_encoding = encoding(); config->k_bias_encoding = encoding();
     config->v_bias_encoding = encoding(); config->k8 = encoding(); config->v8 = encoding();
     config->attention_scale_code = 32768;
-    config->epsilon = 1e-5f;
+    config->epsilon = 1e-5;
 }
 
 int main(void) {

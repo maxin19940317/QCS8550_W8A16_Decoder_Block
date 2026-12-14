@@ -31,7 +31,12 @@ int fixed_prefill_encode_rows(const float *input, size_t rows, size_t width,
     const size_t count = rows * width;
     const float low = (float)(out.offset * out.scale);
     const double high = ((int64_t)65535 + out.offset) * out.scale;
+#if defined(FIXED_RMSNORM_INPUT_MUTATION) && FIXED_RMSNORM_INPUT_MUTATION == 1
     const double span = high - (double)low;
+#else
+    // Match Graph.host_input: NumPy evaluates the scalar high-low subtraction in FP32 because low is FP32.
+    const float span = (float)high - low;
+#endif
     if (!isfinite(low) || !isfinite(high) || !isfinite(span) || !(span > 0.0)) return -1;
     for (size_t i = 0; i < count; ++i)
         if (!isfinite(input[i])) return -1;

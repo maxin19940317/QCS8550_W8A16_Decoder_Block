@@ -158,12 +158,13 @@ enum fixed_prefill_tensor {
 struct fixed_prefill_config {
     const struct fixed_projection *weights;
     struct fixed_encoding tensor[FIXED_PREFILL_TENSOR_COUNT];
-    const float *gamma1, *gamma2, *bias1, *bias2, *rope_sign;
+    const double *gamma1, *gamma2, *bias1, *bias2;
+    const float *rope_sign;
     const uint16_t *q_bias, *k_bias, *v_bias, *cos, *sin;
     struct fixed_encoding q_bias_encoding, k_bias_encoding, v_bias_encoding;
     struct fixed_encoding k8, v8;
     uint16_t attention_scale_code;
-    float epsilon;
+    double epsilon;
 };
 
 struct fixed_prefill;

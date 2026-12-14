@@ -68,16 +68,37 @@ void fixed_narrow(const uint16_t *x, size_t n, struct fixed_encoding in, struct 
     }
 }
 
-void fixed_rmsnorm(const uint16_t *x, struct fixed_encoding in, const float *gamma, const float *bias, size_t n,
-                   float epsilon, struct fixed_encoding out, uint16_t *y) {
+int fixed_rmsnorm(const uint16_t *x, struct fixed_encoding in, const double *gamma, const double *bias, size_t n,
+                  double epsilon, struct fixed_encoding out, uint16_t *y) {
+    if (!x || !gamma || !bias || !y || !n || !isfinite(in.scale) || !(in.scale > 0) ||
+        !isfinite(out.scale) || !(out.scale > 0) || !isfinite(epsilon) || !(epsilon > 0)) return -1;
+    for (size_t i = 0; i < n; ++i)
+        if (!isfinite(gamma[i]) || !isfinite(bias[i])) return -1;
+#if defined(FIXED_RMSNORM_MUTATION) && FIXED_RMSNORM_MUTATION == 1
     float sum = 0;
     for (size_t i = 0; i < n; ++i) sum += fixed_real(x[i], in) * fixed_real(x[i], in);
-    const float root = sqrtf(sum / (float)n + epsilon);
+    const float root = sqrtf(sum / (float)n + (float)epsilon);
     for (size_t i = 0; i < n; ++i) {
-        const float value = fixed_real(x[i], in) / root * gamma[i] + bias[i];
-        const float code = floorf(value / (float)out.scale - (float)out.offset);  // Toward minus infinity.
+        const float value = fixed_real(x[i], in) / root * (float)gamma[i] + (float)bias[i];
+        const float code = floorf(value / (float)out.scale - (float)out.offset);
         y[i] = (uint16_t)(code < 0 ? 0 : code > 65535 ? 65535 : code);
     }
+#else
+    double sum = 0;
+    for (size_t i = 0; i < n; ++i) {
+        const double value = ((double)x[i] + in.offset) * in.scale;
+        sum += value * value;
+    }
+    const double root = sqrt(sum / (double)n + epsilon);
+    if (!isfinite(root) || !(root > 0)) return -1;
+    for (size_t i = 0; i < n; ++i) {
+        const double input = ((double)x[i] + in.offset) * in.scale;
+        const double value = input / root * gamma[i] + bias[i];
+        const double code = floor(value / out.scale - out.offset);  // Toward minus infinity.
+        y[i] = (uint16_t)(code < 0 ? 0 : code > 65535 ? 65535 : code);
+    }
+#endif
+    return 0;
 }
 
 void fixed_mul(const uint16_t *a, struct fixed_encoding ea, const float *b, size_t period, size_t n,

@@ -148,7 +148,9 @@ class Graph:
         scale, offset = self.enc(name)
         low = np.float32(offset * scale)
         high = (65535 + offset) * scale
-        self.put(name, np.floor(65535 * (values.astype(np.float64) - low) / (high - low) + 0.5))
+        # Keep the QNN host-input mapping independent of NumPy scalar-promotion changes.
+        span = np.float32(high) - low
+        self.put(name, np.floor(65535 * (values.astype(np.float64) - low) / span + 0.5))
 
     def node(self, n):
         op = n["type"]

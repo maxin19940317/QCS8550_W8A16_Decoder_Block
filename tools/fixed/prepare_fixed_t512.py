@@ -27,7 +27,11 @@ ROPE_ROWS = 513
 HEAD_DIM = 64
 U8, U16, I8, I32 = 0x408, 0x416, 0x308, 0x332
 QNN_DTYPES = {U8: (1, "B"), U16: (2, "H"), I32: (3, "i")}
-TRIAL_IDENTITY = "q3-prefill-smoke-graph-identity.txt"
+TRIAL_IDENTITY = "q3-t512-reset-range-trial-identity.txt"
+TRIAL_ENCODING_ALIASES = {
+    "k_kv8": "k_expand_converted_UFIXED_POINT_8",
+    "v_kv8": "v_expand_converted_UFIXED_POINT_8",
+}
 _LIBM = ctypes.CDLL(None)
 _COSF, _SINF = _LIBM.cosf, _LIBM.sinf
 for _function in (_COSF, _SINF):
@@ -75,6 +79,9 @@ def collect_prefill_encodings(spec):
             continue
         require(name not in result, "duplicate trial tensor: " + name)
         result[name] = _encoding(tensor, name)
+    for canonical, trial_name in TRIAL_ENCODING_ALIASES.items():
+        require(trial_name in result, "missing T512 encoding: " + canonical)
+        result[canonical] = result.pop(trial_name)
     for name in ("hidden_in", "hidden_out", "cos", "sin", "mask", "k_out", "v_out", "k_kv8", "v_kv8"):
         require(name in result, "missing T512 encoding: " + name)
     return result
@@ -86,7 +93,8 @@ def verify_dimensions(spec):
         "hidden_in": [ROWS, 896], "hidden_out": [ROWS, 896],
         "cos": [ROWS, HEAD_DIM], "sin": [ROWS, HEAD_DIM], "mask": [1, ROWS, ROWS],
         "k_out": [ROWS, 2, HEAD_DIM], "v_out": [ROWS, 2, HEAD_DIM],
-        "k_kv8": [ROWS, 2, HEAD_DIM], "v_kv8": [ROWS, 2, HEAD_DIM],
+        TRIAL_ENCODING_ALIASES["k_kv8"]: [14, HEAD_DIM, ROWS],
+        TRIAL_ENCODING_ALIASES["v_kv8"]: [14, ROWS, HEAD_DIM],
     }
     for name, dims in expected.items():
         require(tensors[name].get("dims") == dims, "unexpected T512 dimensions: " + name)
@@ -140,12 +148,25 @@ def collect_verified_constants(payloads, spec):
         tensor = spec["tensors"].get(name)
         require(isinstance(tensor, dict) and tensor.get("type") == 4, "missing trial constant: " + name)
         dtype = tensor.get("data_type")
-        require(dtype in QNN_DTYPES and tensor.get("dims") == [count], "bad trial constant: " + name)
+        dims = tensor.get("dims")
+        require(dtype in QNN_DTYPES and isinstance(dims, list) and dims and
+                all(type(value) is int and value > 0 for value in dims), "bad trial constant: " + name)
+        values = math.prod(dims)
+        if name == "o_in_zero":
+            require(dims == [ROWS, count], "bad trial constant: " + name)
+        else:
+            require(values == count, "bad trial constant: " + name)
         profile_dtype, typecode = QNN_DTYPES[dtype]
         raw = payloads.get(name + ".raw")
         codes = array.array(typecode)
-        require(raw is not None and len(raw) == count * codes.itemsize, "bad trial constant bytes: " + name)
+        require(raw is not None and len(raw) == values * codes.itemsize,
+                "bad trial constant bytes: " + name)
         codes.frombytes(raw)
+        if name == "o_in_zero":
+            first = codes[:count]
+            require(all(codes[start:start + count] == first for start in range(0, len(codes), count)),
+                    "trial o_in_zero broadcast differs")
+            codes = first
         scale, offset = _encoding(tensor, name)
         result[name] = (codes, scale, offset, profile_dtype)
     return result
@@ -304,10 +325,8 @@ def known_graph_ids(image):
     return {graph for graph, _ in _encoding_keys(image)}
 
 
-def build_profile(trial: Path, decode_profile: bytes, fixed_weights: bytes, identity_sha256: str) -> bytes:
-    registered = registered_trial_identity()
-    require(identity_sha256 == registered, "trial identity is not registered")
-    graph_files(trial, trial / "identity.txt", registered)
+def _build_profile(trial: Path, decode_profile: bytes, fixed_weights: bytes, identity_sha256: str) -> bytes:
+    graph_files(trial, trial / "identity.txt", identity_sha256)
     decode = prepare_fixed_inputs.read_profile(decode_profile)
     require(decode["capacity"] == 4096, "decode profile is not C4096")
     spec = json.loads((trial / "graph_net.json").read_text(encoding="utf-8"))["graph"]
@@ -322,6 +341,10 @@ def build_profile(trial: Path, decode_profile: bytes, fixed_weights: bytes, iden
     image = pack_combined_profile(decode, prefill, make_rope_codes(prefill, ROPE_ROWS))
     validate_profile(image)
     return image
+
+
+def build_profile(trial: Path, decode_profile: bytes, fixed_weights: bytes) -> bytes:
+    return _build_profile(trial, decode_profile, fixed_weights, registered_trial_identity())
 
 
 def main():
@@ -339,8 +362,7 @@ def main():
         require(is_within(output, ROOT / "build") and output.name == "fixed_t512.bin" and not output.exists(),
                 "output must be a new build/.../fixed_t512.bin")
         output.parent.mkdir(parents=True, exist_ok=True)
-        image = build_profile(args.trial, args.decode_profile.read_bytes(), args.fixed_weights.read_bytes(),
-                              registered_trial_identity())
+        image = build_profile(args.trial, args.decode_profile.read_bytes(), args.fixed_weights.read_bytes())
         output.write_bytes(image)
         print("{}  fixed/fixed_t512.bin".format(digest(output)))
     except (OSError, ValueError, KeyError, TypeError, tarfile.TarError, json.JSONDecodeError) as error:

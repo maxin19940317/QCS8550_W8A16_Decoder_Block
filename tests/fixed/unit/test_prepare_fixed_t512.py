@@ -28,6 +28,8 @@ class PrepareFixedT512Test(unittest.TestCase):
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()
         cls.root = Path(cls.temp.name)
+        cls.original_tool_root = fixed_t512.ROOT
+        fixed_t512.ROOT = cls.root
         contract = json.loads(CONTRACT.read_text())
         cls.encodings = {name: {"scale": entry["scale"], "offset": entry["offset"]}
                          for name, entry in contract["activation_encodings"]["long_stateful"]["tensors"].items()}
@@ -55,6 +57,7 @@ class PrepareFixedT512Test(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        fixed_t512.ROOT = cls.original_tool_root
         cls.temp.cleanup()
 
     @classmethod
@@ -87,7 +90,7 @@ class PrepareFixedT512Test(unittest.TestCase):
         return {"type": 0, "data_type": dtype, "dims": dims or [1],
                 "quant_params": {"scale_offset": dict(encoding)}}
 
-    def write_trial(self, mutate_spec=None, mutate_payload=None):
+    def write_trial(self, mutate_spec=None, mutate_payload=None, register=True):
         tensors = {name: self.tensor(name, entry, dtype=U8 if name.endswith("_kv8") else U16)
                    for name, entry in self.encodings.items()}
         tensors["hidden_in"]["dims"] = [512, 896]
@@ -114,7 +117,9 @@ class PrepareFixedT512Test(unittest.TestCase):
                     {"scale": value, "offset": 0} for value in self.weight_scales[name]]}}}
             payloads[name + "_weight.raw"] = self.weight_raw[name]
 
-        spec = {"graph": {"tensors": tensors, "nodes": {}}}
+        nodes = {name: {"type": "RmsNorm", "scalar_params": {
+            "epsilon": {"float_value": 1e-6}}} for name in ("rms1", "rms2")}
+        spec = {"graph": {"tensors": tensors, "nodes": nodes}}
         if mutate_spec:
             mutate_spec(spec)
         if mutate_payload:
@@ -130,6 +135,11 @@ class PrepareFixedT512Test(unittest.TestCase):
         identity = "{}  graph_net.json\n{}  graph.bin\n".format(sha(net), sha(graph_bin.read_bytes())).encode()
         (self.trial / "identity.txt").write_bytes(identity)
         self.identity_sha = sha(identity)
+        if register:
+            artifacts = self.root / "artifacts"
+            artifacts.mkdir(exist_ok=True)
+            (artifacts / "manifest.sha256").write_text(
+                "{}  source/q3-prefill-smoke-graph-identity.txt\n".format(self.identity_sha))
 
     def rewrite_trial_encoding(self, name, **changes):
         def mutate(spec):
@@ -158,6 +168,15 @@ class PrepareFixedT512Test(unittest.TestCase):
         self.assertTrue(any(graph == 2 for graph, _ in parsed["encodings"]))
         self.assertTrue(any(graph == 0 for graph, _ in parsed["encodings"]))
 
+    def test_rope_codes_match_independent_fp32_cpu_reference(self):
+        encodings = {name: (self.encodings[name]["scale"], self.encodings[name]["offset"])
+                     for name in ("cos", "sin")}
+        cos, sin = fixed_t512.make_rope_codes(encodings, 513)
+        self.assertEqual(hashlib.sha256(cos).hexdigest(),
+                         "0b66435125ad71c943ff892fc25911350085a6d576bbe38de38981a2c360f980")
+        self.assertEqual(hashlib.sha256(sin).hexdigest(),
+                         "7a01348a0ccf65169f64d036e430c97c6a014367950729cb4a4cd0b471ecfa14")
+
     def test_rejects_kv_encoding_mismatch(self):
         self.rewrite_trial_encoding("k_out", scale=0.5)
         with self.assertRaisesRegex(ValueError, "T512 and C4096 k_out differ"):
@@ -168,6 +187,28 @@ class PrepareFixedT512Test(unittest.TestCase):
         path.write_bytes(path.read_bytes() + b" ")
         with self.assertRaisesRegex(ValueError, "SHA-256 differs"):
             fixed_t512.build_profile(self.trial, self.c4096, self.weights, self.identity_sha)
+
+    def test_rejects_self_declared_unregistered_trial_identity(self):
+        def mutate(spec):
+            spec["graph"]["unregistered_variant"] = True
+        self.write_trial(mutate_spec=mutate, register=False)
+        with self.assertRaisesRegex(ValueError, "trial identity is not registered"):
+            fixed_t512.build_profile(self.trial, self.c4096, self.weights, self.identity_sha)
+
+    def test_rejects_nonunique_or_decode_mismatched_rmsnorm_epsilon(self):
+        def nonunique(spec):
+            spec["graph"]["nodes"]["rms2"]["scalar_params"]["epsilon"]["float_value"] = 2e-6
+
+        def decode_mismatch(spec):
+            for node in spec["graph"]["nodes"].values():
+                node["scalar_params"]["epsilon"]["float_value"] = 2e-6
+
+        for change, message in ((nonunique, "RmsNorm epsilon differs within trial"),
+                                (decode_mismatch, "trial and decode RmsNorm epsilon differ")):
+            with self.subTest(change=change.__name__):
+                self.write_trial(mutate_spec=change)
+                with self.assertRaisesRegex(ValueError, message):
+                    fixed_t512.build_profile(self.trial, self.c4096, self.weights, self.identity_sha)
 
     def test_rejects_constant_or_weight_mismatch(self):
         for change in (self.rewrite_trial_q_bias, self.rewrite_trial_q_weight):
@@ -194,6 +235,28 @@ class PrepareFixedT512Test(unittest.TestCase):
         unknown = bytearray(image)
         struct.pack_into("<I", unknown, first + 44, 7)
         for kind, damaged in (("duplicate", duplicate), ("unknown", unknown)):
+            with self.subTest(kind=kind):
+                with self.assertRaises(ValueError):
+                    fixed_t512.validate_profile(bytes(damaged))
+
+    def test_validate_rejects_duplicate_or_noncanonical_constants(self):
+        image = fixed_t512.build_profile(self.trial, self.c4096, self.weights, self.identity_sha)
+        fields = prepare_fixed_inputs.HEADER.unpack_from(image)
+        at = prepare_fixed_inputs.HEADER.size + fields[5] * prepare_fixed_inputs.ENCODING.size
+        offsets = []
+        for _ in range(fields[6]):
+            offsets.append(at)
+            _, dtype, count, _, _, _ = prepare_fixed_inputs.CONSTANT.unpack_from(image, at)
+            size = count << (dtype - 1)
+            at += prepare_fixed_inputs.CONSTANT.size + size + (-size % 8)
+
+        duplicate = bytearray(image)
+        duplicate[offsets[1]:offsets[1] + 32] = duplicate[offsets[0]:offsets[0] + 32]
+        unknown = bytearray(image)
+        unknown[offsets[0]:offsets[0] + 32] = b"unknown\0" + bytes(24)
+        wrong_count = bytearray(image)
+        struct.pack_into("<I", wrong_count, 24, fields[6] - 1)
+        for kind, damaged in (("duplicate", duplicate), ("unknown", unknown), ("count", wrong_count)):
             with self.subTest(kind=kind):
                 with self.assertRaises(ValueError):
                     fixed_t512.validate_profile(bytes(damaged))

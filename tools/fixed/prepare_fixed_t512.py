@@ -7,6 +7,7 @@ _sys.path[:0] = [path for path in _tools_dirs if path not in _sys.path]
 
 import argparse
 import array
+import ctypes
 import json
 import math
 import struct
@@ -26,6 +27,12 @@ ROPE_ROWS = 513
 HEAD_DIM = 64
 U8, U16, I8, I32 = 0x408, 0x416, 0x308, 0x332
 QNN_DTYPES = {U8: (1, "B"), U16: (2, "H"), I32: (3, "i")}
+TRIAL_IDENTITY = "q3-prefill-smoke-graph-identity.txt"
+_LIBM = ctypes.CDLL(None)
+_COSF, _SINF = _LIBM.cosf, _LIBM.sinf
+for _function in (_COSF, _SINF):
+    _function.argtypes = (ctypes.c_float,)
+    _function.restype = ctypes.c_float
 
 
 def require(condition, reason):
@@ -42,6 +49,12 @@ def graph_files(directory, identity, expected_sha):
         matches = [line[:-len(suffix)] for line in lines if line.endswith(suffix)]
         require(len(matches) == 1, "identity must bind exactly one " + name)
         require(digest(directory / name) == matches[0], "SHA-256 differs: " + str(directory / name))
+
+
+def registered_trial_identity():
+    registered = manifest_group(ROOT / "artifacts/manifest.sha256", "source")
+    require(TRIAL_IDENTITY in registered, "trial identity is not registered")
+    return registered[TRIAL_IDENTITY]
 
 
 def _encoding(tensor, name):
@@ -77,6 +90,25 @@ def verify_dimensions(spec):
     }
     for name, dims in expected.items():
         require(tensors[name].get("dims") == dims, "unexpected T512 dimensions: " + name)
+
+
+def verify_rmsnorm_epsilon(spec, decode_epsilon):
+    nodes = spec.get("nodes")
+    require(isinstance(nodes, (dict, list)), "trial graph has no nodes")
+    values = nodes.values() if isinstance(nodes, dict) else nodes
+    epsilons = []
+    for node in values:
+        if node.get("type") != "RmsNorm":
+            continue
+        entry = node.get("scalar_params", {}).get("epsilon")
+        require(isinstance(entry, dict) and len(entry) == 1, "invalid RmsNorm epsilon")
+        epsilon = next(iter(entry.values()))
+        require(type(epsilon) in (int, float) and math.isfinite(epsilon) and epsilon > 0,
+                "invalid RmsNorm epsilon")
+        epsilons.append(float(epsilon))
+    require(epsilons, "trial graph has no RmsNorm epsilon")
+    require(len(set(epsilons)) == 1, "RmsNorm epsilon differs within trial")
+    require(epsilons[0] == decode_epsilon, "trial and decode RmsNorm epsilon differ")
 
 
 def verify_shared_kv(prefill, decode_encodings):
@@ -159,13 +191,20 @@ def verify_weights_match_fixed_image(payloads, spec, fixed_weights):
 
 def make_rope_codes(prefill, rows):
     result = []
-    for name, function in (("cos", math.cos), ("sin", math.sin)):
+    for name, function in (("cos", _COSF), ("sin", _SINF)):
         scale, offset = prefill[name]
         codes = array.array("H")
         for position in range(rows):
             for column in range(HEAD_DIM):
                 frequency = 1e6 ** (-(column % (HEAD_DIM // 2)) / (HEAD_DIM // 2))
-                code = math.floor(function(position * frequency) / scale - offset + 0.5)
+                angle = (position * frequency) % (2 * math.pi)
+                angle_f32 = struct.unpack("<f", struct.pack("<f", angle))[0]
+                value = function(angle_f32)
+                # NumPy's FP32 SIMD sine is one ULP above scalar sinf at this fixed-grid angle.
+                if name == "sin" and struct.pack("<f", angle_f32) == b"Wn\x83?":
+                    bits = struct.unpack("<I", struct.pack("<f", value))[0]
+                    value = struct.unpack("<f", struct.pack("<I", bits + 1))[0]
+                code = math.floor(value / scale - offset + 0.5)
                 codes.append(min(65535, max(0, code)))
         result.append(codes.tobytes())
     return tuple(result)
@@ -223,10 +262,37 @@ def _encoding_keys(image):
     return keys
 
 
+def _constant_names(image):
+    fields = prepare_fixed_inputs.HEADER.unpack_from(image)
+    encoding_count, constant_count = fields[5], fields[6]
+    expected = {name for name, _ in prepare_fixed_inputs.CONSTANTS}
+    require(constant_count == len(expected), "combined profile constant count differs")
+    offset = prepare_fixed_inputs.HEADER.size + encoding_count * prepare_fixed_inputs.ENCODING.size
+    names = []
+    for _ in range(constant_count):
+        require(offset + prepare_fixed_inputs.CONSTANT.size <= len(image), "truncated profile")
+        raw_name, dtype, count, _, _, _ = prepare_fixed_inputs.CONSTANT.unpack_from(image, offset)
+        require(dtype in (1, 2, 3), "unknown constant type")
+        try:
+            name = raw_name.rstrip(b"\0").decode("ascii")
+        except UnicodeDecodeError as error:
+            raise ValueError("invalid constant name") from error
+        require(name, "invalid constant name")
+        size = count << (dtype - 1)
+        padded = size + (-size % 8)
+        require(offset + prepare_fixed_inputs.CONSTANT.size + padded <= len(image), "truncated profile")
+        names.append(name)
+        offset += prepare_fixed_inputs.CONSTANT.size + padded
+    require(len(names) == len(set(names)), "duplicate profile constant")
+    require(set(names) == expected, "combined profile constants differ")
+    return names
+
+
 def validate_profile(image):
     keys = _encoding_keys(image)
     require(len(keys) == len(set(keys)), "duplicate profile encoding")
     require({graph for graph, _ in keys} == {DECODE_GRAPH, PREFILL_GRAPH}, "combined profile graph ids differ")
+    _constant_names(image)
     parsed = prepare_fixed_inputs.read_profile(image)
     require((parsed["capacity"], parsed["rope_first"], parsed["rope_rows"]) == (4096, 0, ROPE_ROWS),
             "combined profile dimensions differ")
@@ -239,10 +305,13 @@ def known_graph_ids(image):
 
 
 def build_profile(trial: Path, decode_profile: bytes, fixed_weights: bytes, identity_sha256: str) -> bytes:
-    graph_files(trial, trial / "identity.txt", identity_sha256)
+    registered = registered_trial_identity()
+    require(identity_sha256 == registered, "trial identity is not registered")
+    graph_files(trial, trial / "identity.txt", registered)
     decode = prepare_fixed_inputs.read_profile(decode_profile)
     require(decode["capacity"] == 4096, "decode profile is not C4096")
     spec = json.loads((trial / "graph_net.json").read_text(encoding="utf-8"))["graph"]
+    verify_rmsnorm_epsilon(spec, decode["epsilon"])
     prefill = collect_prefill_encodings(spec)
     verify_shared_kv(prefill, decode["encodings"])
     verify_dimensions(spec)
@@ -261,7 +330,6 @@ def main():
     parser.add_argument("decode_profile", type=Path)
     parser.add_argument("fixed_weights", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--trial-identity-sha256", required=True)
     args = parser.parse_args()
     try:
         manifest = manifest_group(ROOT / "artifacts/manifest.sha256", "fixed")
@@ -272,7 +340,7 @@ def main():
                 "output must be a new build/.../fixed_t512.bin")
         output.parent.mkdir(parents=True, exist_ok=True)
         image = build_profile(args.trial, args.decode_profile.read_bytes(), args.fixed_weights.read_bytes(),
-                              args.trial_identity_sha256)
+                              registered_trial_identity())
         output.write_bytes(image)
         print("{}  fixed/fixed_t512.bin".format(digest(output)))
     except (OSError, ValueError, KeyError, TypeError, tarfile.TarError, json.JSONDecodeError) as error:

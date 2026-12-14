@@ -13,4 +13,10 @@ size_t fixed_prefill_exp_table(double scale, uint16_t *table, size_t capacity);
 int fixed_prefill_softmax(const uint16_t *scores, size_t visible, const uint16_t *table,
                           size_t entries, int allow_hvx, uint16_t *probability);
 
+// Dense [14 heads][rows queries][512 codes]. rows may cover one complete 64-row T512 tile.
+// Each row consumes only first + row + 1 scores and writes zero to every invisible probability.
+int fixed_prefill_softmax_tile(const uint16_t *scores, size_t rows, size_t first,
+                               const uint16_t *table, size_t entries, int allow_hvx,
+                               uint16_t *probability);
+
 #endif

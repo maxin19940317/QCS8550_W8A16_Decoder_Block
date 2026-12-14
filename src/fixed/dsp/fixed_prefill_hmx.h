@@ -2,6 +2,7 @@
 #ifndef DECODER_BLOCK_FIXED_PREFILL_HMX_H
 #define DECODER_BLOCK_FIXED_PREFILL_HMX_H
 
+#include "fixed_kernels.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -31,6 +32,16 @@ int fixed_prefill_hmx_project(struct fixed_prefill_hmx *h, int op,
 const int32_t *fixed_prefill_hmx_row_sums(const struct fixed_prefill_hmx *h, int op);
 int fixed_prefill_hmx_width(const struct fixed_prefill_hmx *h, int op);
 int fixed_prefill_hmx_outputs(const struct fixed_prefill_hmx *h, int op);
+int fixed_prefill_hmx_qk(struct fixed_prefill_hmx *h, const uint16_t *query,
+                         size_t rows, size_t first, const uint8_t *key,
+                         const int32_t *key_sum, struct fixed_encoding query_encoding,
+                         struct fixed_encoding key_encoding, struct fixed_encoding out,
+                         uint16_t *score);
+int fixed_prefill_hmx_av(struct fixed_prefill_hmx *h, const uint16_t *probability,
+                         size_t rows, size_t first, const uint8_t *value,
+                         struct fixed_encoding probability_encoding,
+                         struct fixed_encoding value_encoding, struct fixed_encoding out,
+                         uint16_t *attention);
 
 #ifdef FIXED_PREFILL_HMX_FAKE
 void fixed_prefill_hmx_fake_reset(void);

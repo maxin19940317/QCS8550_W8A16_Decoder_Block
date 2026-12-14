@@ -1,5 +1,6 @@
 #include "fixed_prefill_softmax.h"
 #include <math.h>
+#include <string.h>
 #ifdef __HVX__
 #include <hexagon_types.h>
 #include <hvx_hexagon_protos.h>
@@ -109,5 +110,23 @@ int fixed_prefill_softmax(const uint16_t *scores, size_t visible, const uint16_t
     const uint32_t reciprocal = UINT32_MAX / sum;
     for (size_t i = 0; i < visible; ++i)
         probability[i] = probability_code(probability[i], sum, reciprocal);
+    return 0;
+}
+
+int fixed_prefill_softmax_tile(const uint16_t *scores, size_t rows, size_t first,
+                               const uint16_t *table, size_t entries, int allow_hvx,
+                               uint16_t *probability) {
+    enum { HEADS = 14, COLUMNS = 512 };
+    if (!scores || !table || !probability || !rows || rows > COLUMNS || first > COLUMNS - rows ||
+        !entries || entries > MAX_DELTA + 1u || table[0] != FIRST_WEIGHT ||
+        (entries <= MAX_DELTA && table[entries - 1])) return -1;
+    for (size_t head = 0; head < HEADS; ++head)
+        for (size_t row = 0; row < rows; ++row) {
+            const size_t at = (head * rows + row) * COLUMNS;
+            const size_t visible = first + row + 1;
+            if (fixed_prefill_softmax(scores + at, visible, table, entries, allow_hvx,
+                                      probability + at)) return -1;
+            memset(probability + at + visible, 0, (COLUMNS - visible) * sizeof(*probability));
+        }
     return 0;
 }

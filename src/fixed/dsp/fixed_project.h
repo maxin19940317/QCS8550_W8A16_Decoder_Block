@@ -36,5 +36,8 @@ void fixed_pool_attend(struct fixed_projector *p, const struct fixed_attention *
 // Dense [14 heads][512 queries][512 codes], with a causal prefix written for each query.
 int fixed_pool_prefill_softmax(struct fixed_projector *p, const uint16_t *scores, const uint16_t *table,
                                size_t entries, int allow_hvx, uint16_t *probability);
+int fixed_pool_prefill_softmax_tile(struct fixed_projector *p, const uint16_t *scores,
+                                    size_t rows, size_t first, const uint16_t *table,
+                                    size_t entries, int allow_hvx, uint16_t *probability);
 #endif
 #endif

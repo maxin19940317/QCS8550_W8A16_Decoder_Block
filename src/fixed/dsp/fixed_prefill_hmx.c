@@ -1,11 +1,14 @@
 #include "fixed_prefill_hmx.h"
 
 #include <limits.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
 enum { TILE = 32, ALIGN = 128, MAX_WIDTH = 4864, MAX_OUTPUTS = 4864 };
+enum { ATTENTION_ROWS = 64, ATTENTION_HEADS = 14, ATTENTION_GROUPS = 2,
+       ATTENTION_HEAD = 64, ATTENTION_HIDDEN = 896, ATTENTION_KEYS = 512 };
 #ifdef FIXED_PREFILL_HMX_PROBE_CROP
 static const int required_widths[FIXED_PREFILL_OPS] = {128, 128, 128, 128, 128, 128, 128};
 static const int required_outputs[FIXED_PREFILL_OPS] = {32, 32, 32, 32, 32, 32, 32};
@@ -27,6 +30,19 @@ static int valid_shape(const int *widths, const int *outputs, size_t ops) {
             widths[i] <= 0 || outputs[i] <= 0 || widths[i] % 128 || outputs[i] % TILE)
             return 0;
     return 1;
+}
+
+static int valid_encoding(struct fixed_encoding e) {
+    return isfinite(e.scale) && e.scale > 0;
+}
+
+static uint16_t attention_product_code(int64_t product, int64_t weight_sum,
+                                       int32_t input_offset, double multiplier,
+                                       struct fixed_encoding out) {
+    const int64_t acc = ((product >> 8) + ((weight_sum * input_offset + 127) >> 8)) * 256;
+    const double value = (double)acc * multiplier;
+    const double code = floor(floor(value * 256 + 0.5) / 256 + 0.5) - out.offset;
+    return (uint16_t)(code < 0 ? 0 : code > UINT16_MAX ? UINT16_MAX : code);
 }
 
 #ifdef FIXED_PREFILL_HMX_FAKE
@@ -184,6 +200,78 @@ int fixed_prefill_hmx_project(struct fixed_prefill_hmx *h, int op,
             h->sum[row * (size_t)p->outputs + n] = value;
         }
     *sums = h->sum;
+    return 0;
+}
+
+static int qk_backend(struct fixed_prefill_hmx *h, const uint16_t *query,
+                      size_t first, const uint8_t *key, const int32_t *key_sum,
+                      struct fixed_encoding qe, struct fixed_encoding ke,
+                      struct fixed_encoding out, uint16_t *stage) {
+    (void)h;
+    const double multiplier = qe.scale * ke.scale / out.scale;
+    for (size_t head = 0; head < ATTENTION_HEADS; ++head) {
+#ifdef FIXED_PREFILL_ATTENTION_LAYOUT_MUTATION
+        const size_t group = (head / 7) ^ 1u;
+#else
+        const size_t group = head / 7;
+#endif
+        for (size_t row = 0; row < ATTENTION_ROWS; ++row) {
+            const uint16_t *q = query + row * ATTENTION_HIDDEN + head * ATTENTION_HEAD;
+            int64_t q_total = 0;
+            for (size_t d = 0; d < ATTENTION_HEAD; ++d) q_total += q[d];
+            const size_t visible = first + row + 1;
+            for (size_t col = 0; col < visible; ++col) {
+                int64_t product = 0;
+                for (size_t d = 0; d < ATTENTION_HEAD; ++d)
+                    product += (int64_t)key[col * ATTENTION_GROUPS * ATTENTION_HEAD +
+                                           group * ATTENTION_HEAD + d] * q[d];
+#ifndef FIXED_PREFILL_ATTENTION_CORRECTION_MUTATION
+                product += (int64_t)ke.offset * q_total;
+#endif
+                const int64_t sum = key_sum[col * ATTENTION_GROUPS + group] +
+                                    (int64_t)ATTENTION_HEAD * ke.offset;
+                stage[(head * ATTENTION_ROWS + row) * ATTENTION_KEYS + col] =
+                    attention_product_code(product, sum, qe.offset, multiplier, out);
+            }
+        }
+    }
+    return 0;
+}
+
+static int av_backend(struct fixed_prefill_hmx *h, const uint16_t *probability,
+                      size_t first, const uint8_t *value, struct fixed_encoding pe,
+                      struct fixed_encoding ve, struct fixed_encoding out,
+                      uint16_t *stage) {
+    (void)h;
+    const double multiplier = pe.scale * ve.scale / out.scale;
+    for (size_t head = 0; head < ATTENTION_HEADS; ++head) {
+#ifdef FIXED_PREFILL_ATTENTION_LAYOUT_MUTATION
+        const size_t group = (head / 7) ^ 1u;
+#else
+        const size_t group = head / 7;
+#endif
+        for (size_t row = 0; row < ATTENTION_ROWS; ++row) {
+            const size_t visible = first + row + 1;
+            const uint16_t *p = probability + (head * ATTENTION_ROWS + row) * ATTENTION_KEYS;
+            int64_t p_total = 0;
+            for (size_t col = 0; col < visible; ++col) p_total += p[col];
+            for (size_t d = 0; d < ATTENTION_HEAD; ++d) {
+                int64_t product = 0, column = 0;
+                for (size_t col = 0; col < visible; ++col) {
+                    const uint8_t v = value[col * ATTENTION_GROUPS * ATTENTION_HEAD +
+                                            group * ATTENTION_HEAD + d];
+                    product += (int64_t)v * p[col];
+                    column += v;
+                }
+#ifndef FIXED_PREFILL_ATTENTION_CORRECTION_MUTATION
+                product += (int64_t)ve.offset * p_total;
+#endif
+                const int64_t sum = column + (int64_t)visible * ve.offset;
+                stage[row * ATTENTION_HIDDEN + head * ATTENTION_HEAD + d] =
+                    attention_product_code(product, sum, pe.offset, multiplier, out);
+            }
+        }
+    }
     return 0;
 }
 
@@ -401,7 +489,218 @@ int fixed_prefill_hmx_project(struct fixed_prefill_hmx *h, int op,
     return 0;
 }
 
+static void load_attention(uint8_t *vtcm, const uint16_t *input, size_t stride,
+                           size_t rows, size_t width) {
+    for (size_t tile = 0; tile < width / TILE; ++tile)
+        for (size_t row = 0; row < ATTENTION_ROWS; ++row)
+            for (size_t d = 0; d < TILE; ++d) {
+                const uint16_t code = row < rows ? input[row * stride + tile * TILE + d] : 0;
+                vtcm[LO_AT + tile * ACT_TILE + row * TILE + d] = (uint8_t)code;
+                vtcm[HI_AT + tile * ACT_TILE + row * TILE + d] = (uint8_t)(code >> 8);
+            }
+}
+
+static int run_attention_tile(struct fixed_prefill_hmx *h, const uint8_t *packed,
+                              size_t inner_tiles, size_t output_tile) {
+    const size_t chunk = inner_tiles * WEIGHT_TILE;
+    const uint8_t *weights = packed + output_tile * chunk;
+    for (size_t i = 0; i < chunk / sizeof(HVX_Vector); ++i)
+        ((HVX_Vector *)(h->vtcm + WEIGHT_AT))[i] = ((const HVX_Vector *)weights)[i];
+    for (int plane = 0; plane < 2; ++plane) {
+        hexkl_micro_hmx_acc_clear_int32();
+        const int activation = plane ? HI_AT : LO_AT;
+        for (size_t k = 0; k < inner_tiles; ++k)
+            if (hexkl_micro_hmx_mm_u8i8(h->vtcm, activation + k * ACT_TILE,
+                                        WEIGHT_AT + k * WEIGHT_TILE)) return -1;
+        if (hexkl_micro_hmx_acc_read_int32(h->vtcm, CONFIG_AT,
+                                           RESULT_AT + plane * RESULT_BYTES)) return -1;
+    }
+    return 0;
+}
+
+static int pack_attention_weights(const int8_t *matrix, size_t width, size_t outputs,
+                                  uint8_t *packed) {
+    for (size_t n = 0; n < outputs / TILE; ++n)
+        for (size_t k = 0; k < width / TILE; ++k)
+            if (hexkl_micro_hmx_rm_to_wh_i8(packed,
+                    (n * (width / TILE) + k) * WEIGHT_TILE, matrix, (int)k, (int)n,
+                    (int)outputs)) return -1;
+    return 0;
+}
+
+static int qk_backend(struct fixed_prefill_hmx *h, const uint16_t *query,
+                      size_t first, const uint8_t *key, const int32_t *key_sum,
+                      struct fixed_encoding qe, struct fixed_encoding ke,
+                      struct fixed_encoding out, uint16_t *stage) {
+    const size_t visible_max = first + ATTENTION_ROWS;
+    const size_t outputs = (visible_max + TILE - 1) / TILE * TILE;
+    const size_t matrix_bytes = ATTENTION_HEAD * outputs;
+    int8_t *matrix = aligned_allocate(ALIGN, matrix_bytes);
+    uint8_t *packed = aligned_allocate(2048, matrix_bytes);
+    uint16_t *qrows = aligned_allocate(ALIGN, ATTENTION_ROWS * ATTENTION_HEAD * sizeof(*qrows));
+    if (!matrix || !packed || !qrows) { free(qrows); free(packed); free(matrix); return -1; }
+    const double multiplier = qe.scale * ke.scale / out.scale;
+    int rc = 0;
+    for (size_t group = 0; !rc && group < ATTENTION_GROUPS; ++group) {
+#ifdef FIXED_PREFILL_ATTENTION_LAYOUT_MUTATION
+        const size_t source_group = group ^ 1u;
+#else
+        const size_t source_group = group;
 #endif
+        memset(matrix, 0, matrix_bytes);
+        for (size_t d = 0; d < ATTENTION_HEAD; ++d)
+            for (size_t col = 0; col < visible_max; ++col)
+                matrix[d * outputs + col] = (int8_t)(key[col * ATTENTION_GROUPS * ATTENTION_HEAD +
+                                                        source_group * ATTENTION_HEAD + d] - 128);
+        rc = pack_attention_weights(matrix, ATTENTION_HEAD, outputs, packed);
+        for (size_t qh = 0; !rc && qh < 7; ++qh) {
+            int64_t q_total[ATTENTION_ROWS] = {0};
+            for (size_t row = 0; row < ATTENTION_ROWS; ++row) {
+                memcpy(qrows + row * ATTENTION_HEAD,
+                       query + row * ATTENTION_HIDDEN + (group * 7 + qh) * ATTENTION_HEAD,
+                       ATTENTION_HEAD * sizeof(*qrows));
+                for (size_t d = 0; d < ATTENTION_HEAD; ++d)
+                    q_total[row] += qrows[row * ATTENTION_HEAD + d];
+            }
+            load_attention(h->vtcm, qrows, ATTENTION_HEAD, ATTENTION_ROWS, ATTENTION_HEAD);
+            for (size_t tile = 0; !rc && tile < outputs / TILE; ++tile) {
+                rc = run_attention_tile(h, packed, ATTENTION_HEAD / TILE, tile);
+                const int32_t *low = (const int32_t *)(h->vtcm + RESULT_AT);
+                const int32_t *high = (const int32_t *)(h->vtcm + RESULT_AT + RESULT_BYTES);
+                for (size_t row = 0; !rc && row < ATTENTION_ROWS; ++row) {
+                    const size_t visible = first + row + 1;
+                    for (size_t lane = 0; lane < TILE && tile * TILE + lane < visible; ++lane) {
+                        const size_t col = tile * TILE + lane;
+                        int64_t product = low[row * TILE + lane] +
+                                          256ll * high[row * TILE + lane];
+#ifndef FIXED_PREFILL_ATTENTION_CORRECTION_MUTATION
+                        product += 128ll * q_total[row] + (int64_t)ke.offset * q_total[row];
+#endif
+                        const int64_t sum = key_sum[col * ATTENTION_GROUPS + source_group] +
+                                            (int64_t)ATTENTION_HEAD * ke.offset;
+                        stage[((group * 7 + qh) * ATTENTION_ROWS + row) * ATTENTION_KEYS + col] =
+                            attention_product_code(product, sum, qe.offset, multiplier, out);
+                    }
+                }
+            }
+        }
+    }
+    free(qrows); free(packed); free(matrix);
+    return rc;
+}
+
+static int av_backend(struct fixed_prefill_hmx *h, const uint16_t *probability,
+                      size_t first, const uint8_t *value, struct fixed_encoding pe,
+                      struct fixed_encoding ve, struct fixed_encoding out,
+                      uint16_t *stage) {
+    const size_t width = first + ATTENTION_ROWS;
+    const size_t matrix_bytes = width * ATTENTION_HEAD;
+    int8_t *matrix = aligned_allocate(ALIGN, matrix_bytes);
+    uint8_t *packed = aligned_allocate(2048, matrix_bytes);
+    uint16_t *activation = aligned_allocate(ALIGN, ATTENTION_ROWS * width * sizeof(*activation));
+    if (!matrix || !packed || !activation) { free(activation); free(packed); free(matrix); return -1; }
+    const double multiplier = pe.scale * ve.scale / out.scale;
+    int rc = 0;
+    for (size_t group = 0; !rc && group < ATTENTION_GROUPS; ++group) {
+#ifdef FIXED_PREFILL_ATTENTION_LAYOUT_MUTATION
+        const size_t source_group = group ^ 1u;
+#else
+        const size_t source_group = group;
+#endif
+        for (size_t col = 0; col < width; ++col)
+            for (size_t d = 0; d < ATTENTION_HEAD; ++d)
+                matrix[col * ATTENTION_HEAD + d] = (int8_t)(value[col * ATTENTION_GROUPS * ATTENTION_HEAD +
+                                                              source_group * ATTENTION_HEAD + d] - 128);
+        rc = pack_attention_weights(matrix, width, ATTENTION_HEAD, packed);
+        for (size_t qh = 0; !rc && qh < 7; ++qh) {
+            const size_t head = group * 7 + qh;
+            memset(activation, 0, ATTENTION_ROWS * width * sizeof(*activation));
+            int64_t p_total[ATTENTION_ROWS] = {0};
+            for (size_t row = 0; row < ATTENTION_ROWS; ++row) {
+                const size_t visible = first + row + 1;
+                const uint16_t *p = probability + (head * ATTENTION_ROWS + row) * ATTENTION_KEYS;
+                memcpy(activation + row * width, p, visible * sizeof(*p));
+                for (size_t col = 0; col < visible; ++col) p_total[row] += p[col];
+            }
+            load_attention(h->vtcm, activation, width, ATTENTION_ROWS, width);
+            for (size_t tile = 0; !rc && tile < ATTENTION_HEAD / TILE; ++tile) {
+                rc = run_attention_tile(h, packed, width / TILE, tile);
+                const int32_t *low = (const int32_t *)(h->vtcm + RESULT_AT);
+                const int32_t *high = (const int32_t *)(h->vtcm + RESULT_AT + RESULT_BYTES);
+                for (size_t row = 0; !rc && row < ATTENTION_ROWS; ++row) {
+                    const size_t visible = first + row + 1;
+                    for (size_t lane = 0; lane < TILE; ++lane) {
+                        const size_t d = tile * TILE + lane;
+                        int64_t product = low[row * TILE + lane] + 256ll * high[row * TILE + lane];
+#ifndef FIXED_PREFILL_ATTENTION_CORRECTION_MUTATION
+                        product += 128ll * p_total[row] + (int64_t)ve.offset * p_total[row];
+#endif
+                        int64_t column = 0;
+                        for (size_t col = 0; col < visible; ++col)
+                            column += value[col * ATTENTION_GROUPS * ATTENTION_HEAD +
+                                            source_group * ATTENTION_HEAD + d];
+                        stage[row * ATTENTION_HIDDEN + head * ATTENTION_HEAD + d] =
+                            attention_product_code(product, column + (int64_t)visible * ve.offset,
+                                                   pe.offset, multiplier, out);
+                    }
+                }
+            }
+        }
+    }
+    free(activation); free(packed); free(matrix);
+    return rc;
+}
+
+#endif
+
+int fixed_prefill_hmx_qk(struct fixed_prefill_hmx *h, const uint16_t *query,
+                         size_t rows, size_t first, const uint8_t *key,
+                         const int32_t *key_sum, struct fixed_encoding query_encoding,
+                         struct fixed_encoding key_encoding, struct fixed_encoding out,
+                         uint16_t *score) {
+    if (!h || !h->locked || !query || !key || !key_sum || !score || rows != ATTENTION_ROWS ||
+        first % ATTENTION_ROWS || first > ATTENTION_KEYS - ATTENTION_ROWS ||
+        !valid_encoding(query_encoding) || !valid_encoding(key_encoding) || !valid_encoding(out)) return -1;
+    size_t count, bytes;
+    if (multiply_size(ATTENTION_HEADS * ATTENTION_ROWS, ATTENTION_KEYS, &count) ||
+        multiply_size(count, sizeof(uint16_t), &bytes)) return -1;
+    uint16_t *stage = malloc(bytes);
+    if (!stage) return -1;
+    const int rc = qk_backend(h, query, first, key, key_sum, query_encoding, key_encoding, out, stage);
+    if (!rc)
+        for (size_t head = 0; head < ATTENTION_HEADS; ++head)
+            for (size_t row = 0; row < ATTENTION_ROWS; ++row) {
+                const size_t visible = first + row + 1;
+                const size_t at = (head * ATTENTION_ROWS + row) * ATTENTION_KEYS;
+                memcpy(score + at, stage + at, visible * sizeof(*score));
+#ifdef FIXED_PREFILL_ATTENTION_CAUSAL_MUTATION
+                if (visible < ATTENTION_KEYS) score[at + visible] = 0;
+#endif
+            }
+    free(stage);
+    return rc;
+}
+
+int fixed_prefill_hmx_av(struct fixed_prefill_hmx *h, const uint16_t *probability,
+                         size_t rows, size_t first, const uint8_t *value,
+                         struct fixed_encoding probability_encoding,
+                         struct fixed_encoding value_encoding, struct fixed_encoding out,
+                         uint16_t *attention) {
+    if (!h || !h->locked || !probability || !value || !attention || rows != ATTENTION_ROWS ||
+        first % ATTENTION_ROWS || first > ATTENTION_KEYS - ATTENTION_ROWS ||
+        !valid_encoding(probability_encoding) || !valid_encoding(value_encoding) ||
+        !valid_encoding(out)) return -1;
+    size_t count, bytes;
+    if (multiply_size(ATTENTION_ROWS, ATTENTION_HIDDEN, &count) ||
+        multiply_size(count, sizeof(uint16_t), &bytes)) return -1;
+    uint16_t *stage = malloc(bytes);
+    if (!stage) return -1;
+    const int rc = av_backend(h, probability, first, value, probability_encoding,
+                              value_encoding, out, stage);
+    if (!rc) memcpy(attention, stage, bytes);
+    free(stage);
+    return rc;
+}
 
 const int32_t *fixed_prefill_hmx_row_sums(const struct fixed_prefill_hmx *h, int op) {
     return h && op >= 0 && op < FIXED_PREFILL_OPS ? h->op[op].row_sums : NULL;

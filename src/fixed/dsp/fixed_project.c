@@ -4,6 +4,7 @@
 #include <malloc.h>  // memalign; the Hexagon library declares it in stdlib.h.
 #endif
 #include <stdlib.h>
+#include <string.h>
 #ifdef __HVX__
 #include "linear_hvx.h"
 #endif
@@ -21,6 +22,7 @@ struct prefill_softmax_job {
     const uint16_t *scores, *table;
     uint16_t *probability;
     size_t entries;
+    size_t rows, first;
     int allow_hvx;
     int *status;
 };
@@ -65,15 +67,20 @@ static void run_part(const struct job *j, int index, struct part *scratch) {
 #ifdef FIXED_PREFILL_SOFTMAX
     if (j->prefill_softmax) {
         const struct prefill_softmax_job *a = j->prefill_softmax;
-        const size_t rows = DECODER_BLOCK_BATCH;
+        const size_t rows = a->rows;
         const size_t jobs = DECODER_BLOCK_HIDDEN / DECODER_BLOCK_HEAD * rows;
         a->status[index] = 0;
-        for (size_t i = index; i < jobs; i += PARTS)
-            if (fixed_prefill_softmax(a->scores + i * rows, i % rows + 1, a->table, a->entries,
-                                      a->allow_hvx, a->probability + i * rows)) {
+        for (size_t i = index; i < jobs; i += PARTS) {
+            const size_t row = i % rows, at = i * DECODER_BLOCK_BATCH;
+            const size_t visible = a->first + row + 1;
+            if (fixed_prefill_softmax(a->scores + at, visible, a->table, a->entries,
+                                      a->allow_hvx, a->probability + at)) {
                 a->status[index] = -1;
                 break;
             }
+            memset(a->probability + at + visible, 0,
+                   (DECODER_BLOCK_BATCH - visible) * sizeof(*a->probability));
+        }
         return;
     }
 #endif
@@ -226,8 +233,20 @@ void fixed_pool_swiglu(struct fixed_projector *p, const struct fixed_ffn *f) {
 #ifdef FIXED_PREFILL_SOFTMAX
 int fixed_pool_prefill_softmax(struct fixed_projector *p, const uint16_t *scores, const uint16_t *table,
                                size_t entries, int allow_hvx, uint16_t *probability) {
+    return fixed_pool_prefill_softmax_tile(p, scores, DECODER_BLOCK_BATCH, 0, table,
+                                           entries, allow_hvx, probability);
+}
+
+int fixed_pool_prefill_softmax_tile(struct fixed_projector *p, const uint16_t *scores,
+                                    size_t rows, size_t first, const uint16_t *table,
+                                    size_t entries, int allow_hvx, uint16_t *probability) {
+    if (!p || !scores || !table || !probability || !rows || rows > DECODER_BLOCK_BATCH ||
+        first > DECODER_BLOCK_BATCH - rows || !entries || entries > 65536 ||
+        table[0] != 32768 || (entries <= 65535 && table[entries - 1])) return -1;
     int status[PARTS];
-    const struct prefill_softmax_job softmax = {scores, table, probability, entries, allow_hvx, status};
+    const struct prefill_softmax_job softmax = {
+        scores, table, probability, entries, rows, first, allow_hvx, status
+    };
     const struct job j = {.prefill_softmax = &softmax};
     dispatch(p, &j);
     for (int part = 0; part < PARTS; ++part)

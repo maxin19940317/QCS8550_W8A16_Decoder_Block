@@ -26,10 +26,14 @@ int fixed_prefill_encode_rows(const float *input, size_t rows, size_t width,
                               struct fixed_encoding out, uint16_t *codes) {
     if (!input || !codes || !rows || !width || rows > SIZE_MAX / width || !valid_u16_encoding(out)) return -1;
     const size_t count = rows * width;
+    const float low = (float)(out.offset * out.scale);
+    const double high = ((int64_t)65535 + out.offset) * out.scale;
+    const double span = high - (double)low;
+    if (!isfinite(low) || !isfinite(high) || !isfinite(span) || !(span > 0.0)) return -1;
     for (size_t i = 0; i < count; ++i)
         if (!isfinite(input[i])) return -1;
     for (size_t i = 0; i < count; ++i)
-        codes[i] = clamp_u16(round((double)input[i] / out.scale - out.offset));
+        codes[i] = clamp_u16(floor(65535.0 * ((double)input[i] - (double)low) / span + 0.5));
     return 0;
 }
 
@@ -104,7 +108,8 @@ int fixed_prefill_rope_rows(const uint16_t *x, size_t rows, size_t heads,
                             uint16_t *output) {
     enum { DIM = 64, HALF = 32 };
     if (!x || !cos || !sin || !sign || !e || !output || !rows || !heads ||
-        heads > SIZE_MAX / DIM || rows > SIZE_MAX / (heads * DIM)) return -1;
+        heads > SIZE_MAX / DIM || rows > SIZE_MAX / (heads * DIM) ||
+        (e->output_layout != FIXED_ROPE_ROW_MAJOR && e->output_layout != FIXED_ROPE_HEAD_MAJOR)) return -1;
     const struct fixed_encoding encodings[] = {
         e->input, e->swap, e->signed_value, e->cos, e->sin, e->by_cos, e->by_sin, e->output};
     for (size_t i = 0; i < sizeof encodings / sizeof encodings[0]; ++i)
@@ -117,6 +122,14 @@ int fixed_prefill_rope_rows(const uint16_t *x, size_t rows, size_t heads,
     for (size_t row = 0; row < rows; ++row) {
         for (size_t head = 0; head < heads; ++head) {
             const size_t base = (row * heads + head) * DIM;
+#if defined(FIXED_PREFILL_MUTATION) && FIXED_PREFILL_MUTATION == 4
+            const size_t output_base = base;
+#elif defined(FIXED_PREFILL_MUTATION) && FIXED_PREFILL_MUTATION == 5
+            const size_t output_base = (head * rows + row) * DIM;
+#else
+            const size_t output_base = e->output_layout == FIXED_ROPE_HEAD_MAJOR
+                ? (head * rows + row) * DIM : base;
+#endif
             for (size_t i = 0; i < DIM; ++i) {
                 const size_t swapped_i = i < HALF ? i + HALF : i - HALF;
                 const uint16_t swapped = node_code(code_real(x[base + swapped_i], e->input), e->swap);
@@ -125,7 +138,7 @@ int fixed_prefill_rope_rows(const uint16_t *x, size_t rows, size_t heads,
                                                   code_real(cos[row * DIM + i], e->cos), e->by_cos);
                 const uint16_t by_sin = node_code(code_real(signed_code, e->signed_value) *
                                                   code_real(sin[row * DIM + i], e->sin), e->by_sin);
-                output[base + i] = add_code(by_cos, e->by_cos, by_sin, e->by_sin, e->output, &add);
+                output[output_base + i] = add_code(by_cos, e->by_cos, by_sin, e->by_sin, e->output, &add);
             }
         }
     }
@@ -191,7 +204,8 @@ int fixed_prefill_swiglu_codes(const uint16_t *gate, const uint16_t *up, size_t 
                                const uint16_t *table, struct fixed_encoding silu,
                                struct fixed_encoding up_encoding, struct fixed_encoding out,
                                uint16_t *product) {
-    if (!gate || !up || !table || !product || !count || !valid_u16_encoding(silu) ||
+    if (!gate || !up || !table || !product || !count || count > SIZE_MAX / sizeof *product ||
+        !valid_u16_encoding(silu) ||
         !valid_u16_encoding(up_encoding) || !valid_u16_encoding(out)) return -1;
     for (size_t i = 0; i < count; ++i) {
         const double silu_real = silu.scale * ((int64_t)table[gate[i]] + silu.offset);

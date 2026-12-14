@@ -14,8 +14,14 @@ int fixed_prefill_project_codes(const int64_t *sum, const int32_t *row_sum,
                                 struct fixed_encoding in, struct fixed_encoding out,
                                 uint16_t *codes);
 
+enum fixed_rope_layout {
+    FIXED_ROPE_ROW_MAJOR = 0,
+    FIXED_ROPE_HEAD_MAJOR = 1,
+};
+
 struct fixed_rope_encodings {
     struct fixed_encoding input, swap, signed_value, cos, sin, by_cos, by_sin, output;
+    enum fixed_rope_layout output_layout;
 };
 
 int fixed_prefill_rope_rows(const uint16_t *x, size_t rows, size_t heads,

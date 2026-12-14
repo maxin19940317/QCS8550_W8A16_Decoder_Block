@@ -50,6 +50,22 @@ class FixedT512G3FixtureTests(unittest.TestCase):
                 self.assertIn("fixed T512 G3 fixture:", result.stderr)
                 self.assertFalse(output.exists())
 
+    def test_deterministic_cli_fails_closed_in_normal_and_optimized_modes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            missing_contract = root / "missing-contract.json"
+            for optimized in (False, True):
+                output = root / ("deterministic-optimized" if optimized else "deterministic-normal")
+                command = [sys.executable]
+                if optimized:
+                    command.append("-O")
+                command.extend((str(MODULE_PATH), "--deterministic", str(missing_contract), str(output)))
+                result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                        text=True, check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("fixed T512 G3 fixture:", result.stderr)
+                self.assertFalse(output.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

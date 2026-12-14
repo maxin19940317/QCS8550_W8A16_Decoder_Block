@@ -8,10 +8,9 @@ case "$out" in "$root"/build/*) ;; *) echo "output must be under build/" >&2; ex
 test ! -e "$out" || { echo "output must be new" >&2; exit 2; }
 mkdir "$out"
 fixture=$out/fixture
-trial=${FIXED_T512_TRIAL:-"$root/../QCS8550_Decoder_Quant/build/wt-qnn-q3-batch-kv/build/q3-t512-reset-range-trial"}
 OPENBLAS_NUM_THREADS=1 PYTHONPATH="$root/tools/fixed:$root/tools/common" /usr/bin/python3 \
-    "$root/tools/fixed/generate_fixed_t512_g3_fixture.py" "$trial" \
-    "$root/build/device-inputs/hidden_short.f32" "$fixture"
+    "$root/tools/fixed/generate_fixed_t512_g3_fixture.py" \
+    --deterministic "$root/tests/fixed/source/fixed-t512-g3-contract.json" "$fixture"
 
 verify_fixture='from hashlib import sha256
 import json, sys
@@ -24,10 +23,10 @@ for line in manifest.read_text().splitlines():
     entries[name] = value
 identity_path = fixture / "identity.json"
 identity = identity_path.read_bytes()
-if sha256(identity).hexdigest() != entries.get("source/fixed-t512-g3-fixture-identity.json"):
-    raise SystemExit("G3 fixture external identity mismatch")
+if sha256(identity).hexdigest() != entries.get("source/fixed-t512-g3-deterministic-identity.json"):
+    raise SystemExit("G3 deterministic fixture identity mismatch")
 data = json.loads(identity)
-if data.get("scope") != "full-shape fixed T512 G3 exact-code fixture":
+if data.get("scope") != "manifest-bound deterministic fixed T512 G3 exact-code fixture":
     raise SystemExit("G3 fixture scope mismatch")
 products = data.get("products")
 if not isinstance(products, dict) or set(products) != {p.name for p in fixture.iterdir() if p.is_file()} - {"identity.json"}:
@@ -83,8 +82,8 @@ run_case() {
 }
 
 run_case g3
-tr -d '\r' < "$out/g3.txt" | grep -q '^FIXED_PREFILL_ATTENTION qk_codes=546112 p16_codes=1376256 av_codes=172032 failed=0$'
-for mutation in layout causal correction; do
+tr -d '\r' < "$out/g3.txt" | grep -q '^FIXED_PREFILL_ATTENTION qk_codes=1838592 score_codes=1838592 p16_codes=1838592 av_codes=458752 failed=0$'
+for mutation in layout causal correction scale reorder bypass; do
     macro=$(printf '%s' "$mutation" | tr '[:lower:]' '[:upper:]')
     run_case "g3-$mutation" "-DFIXED_PREFILL_ATTENTION_${macro}_MUTATION"
     if tr -d '\r' < "$out/g3-$mutation.txt" | grep -q '^FIXED_PREFILL_ATTENTION .*failed=0$'; then
@@ -93,5 +92,5 @@ for mutation in layout causal correction; do
     fi
     grep -q 'CHECK failed' "$out/g3-$mutation.txt"
 done
-echo 'G3 cases=3 failed=0 mutations=3'
+echo 'G3 cases=7 failed=0 mutations=6'
 echo 'FIXED_T512_G3_SIM PASS'

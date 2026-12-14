@@ -36,6 +36,46 @@ static int valid_encoding(struct fixed_encoding e) {
     return isfinite(e.scale) && e.scale > 0;
 }
 
+static uint16_t requantize(double real, struct fixed_encoding out) {
+    const double code = floor(real / out.scale - out.offset + 0.5);
+    return (uint16_t)(code < 0 ? 0 : code > UINT16_MAX ? UINT16_MAX : code);
+}
+
+static int mix_add_parameters(struct fixed_encoding ea, struct fixed_encoding eb,
+                              struct fixed_encoding out, int64_t *ia, int64_t *ib,
+                              int *shift) {
+    const double ma = ea.scale / out.scale, mb = eb.scale / out.scale;
+    if (!isfinite(ma) || !isfinite(mb) || ma <= 0 || mb <= 0 || !ia || !ib || !shift) return -1;
+    int exponent = 0;
+    frexp(ma > mb ? ma : mb, &exponent);
+    *shift = 15 - exponent;
+    if (*shift <= 0 || *shift >= 63) return -1;
+    const double da = floor(ldexp(ma, *shift) + 0.5);
+    const double db = floor(ldexp(mb, *shift) + 0.5);
+    if (!isfinite(da) || !isfinite(db) || da < 0 || db < 0 ||
+        da >= 0x1p63 || db >= 0x1p63) return -1;
+    *ia = (int64_t)da;
+    *ib = (int64_t)db;
+    const int64_t max_a = llabs((int64_t)ea.offset) > llabs((int64_t)UINT16_MAX + ea.offset)
+                              ? llabs((int64_t)ea.offset)
+                              : llabs((int64_t)UINT16_MAX + ea.offset);
+    const int64_t max_b = llabs((int64_t)eb.offset) > llabs((int64_t)UINT16_MAX + eb.offset)
+                              ? llabs((int64_t)eb.offset)
+                              : llabs((int64_t)UINT16_MAX + eb.offset);
+    if ((*ia && max_a > INT64_MAX / *ia) || (*ib && max_b > INT64_MAX / *ib)) return -1;
+    const int64_t bound_a = max_a * *ia, bound_b = max_b * *ib;
+    return bound_a > INT64_MAX - bound_b ? -1 : 0;
+}
+
+static uint16_t mix_add_code(uint16_t a, struct fixed_encoding ea, int64_t ia,
+                             uint16_t b, struct fixed_encoding eb, int64_t ib,
+                             int shift, struct fixed_encoding out) {
+    const int64_t sum = ((int64_t)a + ea.offset) * ia + ((int64_t)b + eb.offset) * ib;
+    const int64_t mixed = (sum + ((int64_t)1 << (shift - 1))) >> shift;
+    const int64_t code = mixed - out.offset;
+    return (uint16_t)(code < 0 ? 0 : code > UINT16_MAX ? UINT16_MAX : code);
+}
+
 static uint16_t attention_product_code(int64_t product, int64_t weight_sum,
                                        int32_t input_offset, double multiplier,
                                        struct fixed_encoding out) {
@@ -679,6 +719,97 @@ int fixed_prefill_hmx_qk(struct fixed_prefill_hmx *h, const uint16_t *query,
             }
     free(stage);
     return rc;
+}
+
+int fixed_prefill_qk_postprocess(const uint16_t *qk, size_t rows, size_t first,
+                                 const struct fixed_prefill_qk_postprocess_contract *contract,
+                                 uint16_t *score) {
+    if (!qk || !contract || !score || rows != ATTENTION_ROWS || first % ATTENTION_ROWS ||
+        first > ATTENTION_KEYS - ATTENTION_ROWS || !valid_encoding(contract->qk) ||
+        !valid_encoding(contract->attention_scale) || !valid_encoding(contract->scaled_qk) ||
+        !valid_encoding(contract->scaled_qk_nfc) || !valid_encoding(contract->mask) ||
+        !valid_encoding(contract->mask_nfc) || !valid_encoding(contract->masked_qk) ||
+        !valid_encoding(contract->masked_qk_ncf)) return -1;
+    int64_t scaled_multiplier, mask_multiplier;
+    int mix_shift;
+    if (mix_add_parameters(contract->scaled_qk_nfc, contract->mask_nfc,
+                           contract->masked_qk, &scaled_multiplier,
+                           &mask_multiplier, &mix_shift)) return -1;
+    size_t count, bytes;
+    if (multiply_size(ATTENTION_HEADS * rows, ATTENTION_KEYS, &count) ||
+        multiply_size(count, sizeof(uint16_t), &bytes)) return -1;
+    uint16_t *scaled_ncf = calloc(count, sizeof(*scaled_ncf));
+    uint16_t *scaled_nfc = calloc(count, sizeof(*scaled_nfc));
+    uint16_t *masked_nfc = calloc(count, sizeof(*masked_nfc));
+    uint16_t *stage = malloc(bytes);
+    if (!scaled_ncf || !scaled_nfc || !masked_nfc || !stage) {
+        free(stage); free(masked_nfc); free(scaled_nfc); free(scaled_ncf);
+        return -1;
+    }
+#ifndef FIXED_PREFILL_ATTENTION_SCALE_MUTATION
+    const double scale = ((double)contract->attention_scale_code + contract->attention_scale.offset) *
+                         contract->attention_scale.scale;
+#endif
+    const uint16_t mask = requantize(0.0, contract->mask);
+    const uint16_t mask_nfc = requantize(((double)mask + contract->mask.offset) * contract->mask.scale,
+                                         contract->mask_nfc);
+    for (size_t head = 0; head < ATTENTION_HEADS; ++head)
+        for (size_t row = 0; row < rows; ++row) {
+            const size_t visible = first + row + 1;
+            for (size_t col = 0; col < visible; ++col) {
+                const size_t ncf = (head * rows + row) * ATTENTION_KEYS + col;
+                const double real = ((double)qk[ncf] + contract->qk.offset) * contract->qk.scale;
+#ifdef FIXED_PREFILL_ATTENTION_SCALE_MUTATION
+                scaled_ncf[ncf] = requantize(real, contract->scaled_qk);
+#else
+                scaled_ncf[ncf] = requantize(real * scale, contract->scaled_qk);
+#endif
+            }
+        }
+    for (size_t head = 0; head < ATTENTION_HEADS; ++head)
+        for (size_t row = 0; row < rows; ++row) {
+            const size_t visible = first + row + 1;
+            for (size_t col = 0; col < visible; ++col) {
+                const size_t ncf = (head * rows + row) * ATTENTION_KEYS + col;
+                const double real = ((double)scaled_ncf[ncf] + contract->scaled_qk.offset) *
+                                    contract->scaled_qk.scale;
+#ifdef FIXED_PREFILL_ATTENTION_REORDER_MUTATION
+                scaled_nfc[ncf] = requantize(real, contract->scaled_qk_nfc);
+#else
+                const size_t nfc = (head * ATTENTION_KEYS + col) * rows + row;
+                scaled_nfc[nfc] = requantize(real, contract->scaled_qk_nfc);
+#endif
+            }
+        }
+    for (size_t head = 0; head < ATTENTION_HEADS; ++head)
+        for (size_t row = 0; row < rows; ++row) {
+            const size_t visible = first + row + 1;
+            for (size_t col = 0; col < visible; ++col) {
+                const size_t nfc = (head * ATTENTION_KEYS + col) * rows + row;
+                masked_nfc[nfc] = mix_add_code(scaled_nfc[nfc], contract->scaled_qk_nfc,
+                                               scaled_multiplier, mask_nfc, contract->mask_nfc,
+                                               mask_multiplier, mix_shift, contract->masked_qk);
+            }
+        }
+    for (size_t head = 0; head < ATTENTION_HEADS; ++head)
+        for (size_t row = 0; row < rows; ++row) {
+            const size_t visible = first + row + 1;
+            for (size_t col = 0; col < visible; ++col) {
+                const size_t ncf = (head * rows + row) * ATTENTION_KEYS + col;
+                const size_t nfc = (head * ATTENTION_KEYS + col) * rows + row;
+                const double real = ((double)masked_nfc[nfc] + contract->masked_qk.offset) *
+                                    contract->masked_qk.scale;
+                stage[ncf] = requantize(real, contract->masked_qk_ncf);
+            }
+        }
+    for (size_t head = 0; head < ATTENTION_HEADS; ++head)
+        for (size_t row = 0; row < rows; ++row) {
+            const size_t visible = first + row + 1;
+            const size_t at = (head * rows + row) * ATTENTION_KEYS;
+            memcpy(score + at, stage + at, visible * sizeof(*score));
+        }
+    free(stage); free(masked_nfc); free(scaled_nfc); free(scaled_ncf);
+    return 0;
 }
 
 int fixed_prefill_hmx_av(struct fixed_prefill_hmx *h, const uint16_t *probability,

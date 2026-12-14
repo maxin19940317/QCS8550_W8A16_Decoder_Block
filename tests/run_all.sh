@@ -16,5 +16,5 @@ bash tests/dynamic/unit/test_swiglu_hvx.sh
 bash tests/dynamic/unit/test_softmax_hvx_host.sh
 bash tests/fixed/integration/test_fixed_service.sh
 bash tests/fixed/unit/test_fixed_prefill_kernels.sh
-bash tests/fixed/unit/test_fixed_prefill_attention.sh
+bash tests/fixed/unit/test_fixed_prefill_attention_clean_inputs.sh
 bash tests/fixed/unit/test_qnn_codec.sh

@@ -19,6 +19,18 @@ enum fixed_prefill_op {
 
 struct fixed_prefill_hmx;
 
+struct fixed_prefill_qk_postprocess_contract {
+    struct fixed_encoding qk;
+    struct fixed_encoding attention_scale;
+    struct fixed_encoding scaled_qk;
+    struct fixed_encoding scaled_qk_nfc;
+    struct fixed_encoding mask;
+    struct fixed_encoding mask_nfc;
+    struct fixed_encoding masked_qk;
+    struct fixed_encoding masked_qk_ncf;
+    uint16_t attention_scale_code;
+};
+
 int fixed_prefill_hmx_create(const int8_t *const weights[FIXED_PREFILL_OPS],
                              const int widths[FIXED_PREFILL_OPS],
                              const int outputs[FIXED_PREFILL_OPS], size_t ops,
@@ -37,6 +49,9 @@ int fixed_prefill_hmx_qk(struct fixed_prefill_hmx *h, const uint16_t *query,
                          const int32_t *key_sum, struct fixed_encoding query_encoding,
                          struct fixed_encoding key_encoding, struct fixed_encoding out,
                          uint16_t *score);
+int fixed_prefill_qk_postprocess(const uint16_t *qk, size_t rows, size_t first,
+                                 const struct fixed_prefill_qk_postprocess_contract *contract,
+                                 uint16_t *score);
 int fixed_prefill_hmx_av(struct fixed_prefill_hmx *h, const uint16_t *probability,
                          size_t rows, size_t first, const uint8_t *value,
                          struct fixed_encoding probability_encoding,

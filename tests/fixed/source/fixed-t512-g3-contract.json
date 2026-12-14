@@ -1,0 +1,24 @@
+{
+  "attention_scale_code": 65535,
+  "encodings": {
+    "attention_scale": {"offset": 0, "scale": 1.9073777366429567e-06},
+    "av": {"offset": -34090, "scale": 0.00011635835835477337},
+    "key": {"offset": -119, "scale": 0.12299872934818268},
+    "mask": {"offset": -65535, "scale": 0.0015259021893143654},
+    "mask_nfc": {"offset": -65535, "scale": 0.0015259021893143654},
+    "masked_qk": {"offset": -56569, "scale": 0.002315133111551404},
+    "probability": {"offset": 0, "scale": 1.52587890625e-05},
+    "qk": {"offset": -36830, "scale": 0.006726051680743694},
+    "query": {"offset": -31007, "scale": 0.0007360749295912683},
+    "scaled_qk": {"offset": -36830, "scale": 0.0008407564600929618},
+    "scaled_qk_nfc": {"offset": -36830, "scale": 0.0008407564600929618},
+    "score": {"offset": -56569, "scale": 0.002315133111551404},
+    "value": {"offset": -134, "scale": 0.043617505580186844}
+  },
+  "head_dim": 64,
+  "heads": 14,
+  "kv_heads": 2,
+  "rows": 512,
+  "schema": 1,
+  "seed": 20261215
+}

@@ -2,6 +2,7 @@
 #include "fixed_prefill_softmax.h"
 #include "fixed_project.h"
 
+#include <float.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -12,9 +13,20 @@
 
 enum { ALIGN = 128, ROWS = 64, ALL_ROWS = 512, HEADS = 14, GROUPS = 2, DIM = 64, HIDDEN = 896 };
 enum { SCORE_CODES = HEADS * ROWS * ALL_ROWS, ATTENTION_CODES = ROWS * HIDDEN };
+enum fixture_encoding {
+    E_QUERY, E_KEY, E_QK, E_ATTENTION_SCALE, E_SCALED_QK, E_SCALED_QK_NFC,
+    E_MASK, E_MASK_NFC, E_MASKED_QK, E_SCORE, E_PROBABILITY, E_VALUE, E_AV,
+    FIXTURE_ENCODINGS
+};
 
 struct meta_encoding { double scale; int32_t offset; uint32_t reserved; };
-struct meta { char magic[4]; uint32_t version, count, reserved; struct meta_encoding e[7]; };
+struct meta {
+    char magic[4];
+    uint32_t version, count, reserved;
+    struct meta_encoding e[FIXTURE_ENCODINGS];
+    uint16_t attention_scale_code, tail_reserved;
+    uint32_t tail_reserved2;
+};
 
 static void *aligned_zero(size_t bytes) {
     void *p = NULL;
@@ -63,8 +75,10 @@ static struct fixed_prefill_hmx *make_hmx(void) {
 static void test_fixture(const char *directory) {
     struct meta meta;
     read_exact(directory, "meta.bin", &meta, sizeof meta);
-    CHECK(!memcmp(meta.magic, "G3FX", 4) && meta.version == 1 && meta.count == 7 && !meta.reserved);
-    for (int i = 0; i < 7; ++i) CHECK(meta.e[i].reserved == 0 && isfinite(meta.e[i].scale) && meta.e[i].scale > 0);
+    CHECK(!memcmp(meta.magic, "G3FX", 4) && meta.version == 2 &&
+          meta.count == FIXTURE_ENCODINGS && !meta.reserved && !meta.tail_reserved && !meta.tail_reserved2);
+    for (int i = 0; i < FIXTURE_ENCODINGS; ++i)
+        CHECK(meta.e[i].reserved == 0 && isfinite(meta.e[i].scale) && meta.e[i].scale > 0);
     uint16_t *query = aligned_zero((size_t)ALL_ROWS * HIDDEN * 2);
     uint8_t *key = aligned_zero((size_t)ALL_ROWS * GROUPS * DIM);
     int32_t *key_sum = aligned_zero((size_t)ALL_ROWS * GROUPS * 4);
@@ -85,71 +99,137 @@ static void test_fixture(const char *directory) {
     struct fixed_prefill_hmx *hmx = make_hmx();
     struct fixed_projector *projector = NULL;
     CHECK(fixed_projector_create(&projector) == 0);
+    uint16_t *actual_qk = aligned_zero((size_t)SCORE_CODES * 2);
     uint16_t *actual_score = aligned_zero((size_t)SCORE_CODES * 2);
-    uint16_t *tile_score = aligned_zero((size_t)SCORE_CODES * 2);
+    uint16_t *linked_qk = aligned_zero((size_t)SCORE_CODES * 2);
+    uint16_t *linked_score = aligned_zero((size_t)SCORE_CODES * 2);
     uint16_t *probability = aligned_zero((size_t)SCORE_CODES * 2);
     uint16_t *probability_again = aligned_zero((size_t)SCORE_CODES * 2);
     uint16_t *attention = aligned_zero((size_t)ATTENTION_CODES * 2);
-    const size_t firsts[] = {0, 64, 448};
-    size_t qk_checked = 0, p_checked = 0, av_checked = 0;
+    const size_t firsts[] = {0, 64, 128, 192, 256, 320, 384, 448};
+    const struct fixed_prefill_qk_postprocess_contract post = {
+        encoding(&meta, E_QK), encoding(&meta, E_ATTENTION_SCALE),
+        encoding(&meta, E_SCALED_QK), encoding(&meta, E_SCALED_QK_NFC),
+        encoding(&meta, E_MASK), encoding(&meta, E_MASK_NFC),
+        encoding(&meta, E_MASKED_QK), encoding(&meta, E_SCORE),
+        meta.attention_scale_code
+    };
+    size_t qk_checked = 0, qk_score_different = 0, score_checked = 0, p_checked = 0, av_checked = 0;
     for (size_t c = 0; c < sizeof firsts / sizeof firsts[0]; ++c) {
         const size_t first = firsts[c];
-        memset(actual_score, 0x5a, (size_t)SCORE_CODES * 2);
+        memset(actual_qk, 0x5a, (size_t)SCORE_CODES * 2);
         CHECK(fixed_prefill_hmx_qk(hmx, query + first * HIDDEN, ROWS, first, key, key_sum,
-                                   encoding(&meta, 0), encoding(&meta, 1), encoding(&meta, 2), actual_score) == 0);
+                                   encoding(&meta, E_QUERY), encoding(&meta, E_KEY),
+                                   encoding(&meta, E_QK), actual_qk) == 0);
         for (size_t head = 0; head < HEADS; ++head)
             for (size_t row = 0; row < ROWS; ++row) {
                 const size_t visible = first + row + 1;
                 const uint16_t *want = qk + (head * ALL_ROWS + first + row) * ALL_ROWS;
+                const uint16_t *score_want = score_fixture + (head * ALL_ROWS + first + row) * ALL_ROWS;
+                const uint16_t *got = actual_qk + (head * ROWS + row) * ALL_ROWS;
+                CHECK(!memcmp(got, want, visible * 2));
+                for (size_t col = 0; col < visible; ++col) qk_score_different += got[col] != score_want[col];
+                for (size_t col = visible; col < ALL_ROWS; ++col) CHECK(got[col] == 0x5a5a);
+                qk_checked += visible;
+            }
+        memset(actual_score, 0x5a, (size_t)SCORE_CODES * 2);
+#ifdef FIXED_PREFILL_ATTENTION_BYPASS_MUTATION
+        for (size_t head = 0; head < HEADS; ++head)
+            for (size_t row = 0; row < ROWS; ++row) {
+                const size_t visible = first + row + 1;
+                memcpy(actual_score + (head * ROWS + row) * ALL_ROWS,
+                       score_fixture + (head * ALL_ROWS + first + row) * ALL_ROWS,
+                       visible * sizeof(*actual_score));
+            }
+#else
+        CHECK(fixed_prefill_qk_postprocess(actual_qk, ROWS, first, &post, actual_score) == 0);
+#endif
+        for (size_t head = 0; head < HEADS; ++head)
+            for (size_t row = 0; row < ROWS; ++row) {
+                const size_t visible = first + row + 1;
+                const uint16_t *want = score_fixture + (head * ALL_ROWS + first + row) * ALL_ROWS;
                 const uint16_t *got = actual_score + (head * ROWS + row) * ALL_ROWS;
                 CHECK(!memcmp(got, want, visible * 2));
                 for (size_t col = visible; col < ALL_ROWS; ++col) CHECK(got[col] == 0x5a5a);
-                qk_checked += visible;
-                memcpy(tile_score + (head * ROWS + row) * ALL_ROWS,
-                       score_fixture + (head * ALL_ROWS + first + row) * ALL_ROWS, ALL_ROWS * 2);
+                score_checked += visible;
             }
-        memset(probability, 0x5a, (size_t)SCORE_CODES * 2);
-        CHECK(fixed_pool_prefill_softmax_tile(projector, tile_score, ROWS, first, NULL, 0, 1, probability) != 0);
-        for (size_t i = 0; i < (size_t)SCORE_CODES; ++i) CHECK(probability[i] == 0x5a5a);
-        uint16_t *table = aligned_zero(65536 * 2);
-        const size_t entries = fixed_prefill_exp_table(encoding(&meta, 3).scale, table, 65536);
-        CHECK(entries != 0);
-        CHECK(fixed_pool_prefill_softmax_tile(projector, tile_score, ROWS, first, table, entries, 1, probability) == 0);
+        memcpy(linked_qk, actual_qk, (size_t)SCORE_CODES * sizeof(*linked_qk));
         for (size_t head = 0; head < HEADS; ++head)
             for (size_t row = 0; row < ROWS; ++row) {
+                const size_t visible = first + row + 1;
+                uint16_t *linked = linked_qk + (head * ROWS + row) * ALL_ROWS;
+                for (size_t col = 0; col < visible; ++col) linked[col] ^= UINT16_MAX;
+            }
+        memset(linked_score, 0x5a, (size_t)SCORE_CODES * 2);
+#ifdef FIXED_PREFILL_ATTENTION_BYPASS_MUTATION
+        for (size_t head = 0; head < HEADS; ++head)
+            for (size_t row = 0; row < ROWS; ++row) {
+                const size_t visible = first + row + 1;
+                memcpy(linked_score + (head * ROWS + row) * ALL_ROWS,
+                       score_fixture + (head * ALL_ROWS + first + row) * ALL_ROWS,
+                       visible * sizeof(*linked_score));
+            }
+#else
+        CHECK(fixed_prefill_qk_postprocess(linked_qk, ROWS, first, &post, linked_score) == 0);
+#endif
+        CHECK(memcmp(linked_score, actual_score, (size_t)SCORE_CODES * 2) != 0);
+        memset(probability, 0x5a, (size_t)SCORE_CODES * 2);
+        CHECK(fixed_pool_prefill_softmax_tile(projector, actual_score, ROWS, first, NULL, 0, 1, probability) != 0);
+        for (size_t i = 0; i < (size_t)SCORE_CODES; ++i) CHECK(probability[i] == 0x5a5a);
+        uint16_t *table = aligned_zero(65536 * 2);
+        const size_t entries = fixed_prefill_exp_table(encoding(&meta, E_SCORE).scale, table, 65536);
+        CHECK(entries != 0);
+        CHECK(fixed_pool_prefill_softmax_tile(projector, actual_score, ROWS, first, table, entries, 1, probability) == 0);
+        for (size_t head = 0; head < HEADS; ++head)
+            for (size_t row = 0; row < ROWS; ++row) {
+                const size_t visible = first + row + 1;
                 const uint16_t *want = probability_fixture + (head * ALL_ROWS + first + row) * ALL_ROWS;
                 const uint16_t *got = probability + (head * ROWS + row) * ALL_ROWS;
-                CHECK(!memcmp(got, want, ALL_ROWS * 2));
-                for (size_t col = first + row + 1; col < ALL_ROWS; ++col) CHECK(got[col] == 0);
-                p_checked += ALL_ROWS;
+                CHECK(!memcmp(got, want, visible * 2));
+                for (size_t col = visible; col < ALL_ROWS; ++col) CHECK(got[col] == 0);
+                p_checked += visible;
             }
         if (first < 448) {
             for (size_t head = 0; head < HEADS; ++head)
                 for (size_t row = 0; row < ROWS; ++row)
                     for (size_t col = first + row + 1; col < ALL_ROWS; ++col)
-                        tile_score[(head * ROWS + row) * ALL_ROWS + col] ^= 0xffffu;
+                        actual_score[(head * ROWS + row) * ALL_ROWS + col] ^= 0xffffu;
             memset(probability_again, 0x5a, (size_t)SCORE_CODES * 2);
-            CHECK(fixed_pool_prefill_softmax_tile(projector, tile_score, ROWS, first, table, entries,
+            CHECK(fixed_pool_prefill_softmax_tile(projector, actual_score, ROWS, first, table, entries,
                                                   1, probability_again) == 0);
             CHECK(!memcmp(probability_again, probability, (size_t)SCORE_CODES * 2));
         }
         free(table);
         memset(attention, 0x5a, (size_t)ATTENTION_CODES * 2);
         CHECK(fixed_prefill_hmx_av(hmx, probability, ROWS, first, value,
-                                   encoding(&meta, 4), encoding(&meta, 5), encoding(&meta, 6), attention) == 0);
+                                   encoding(&meta, E_PROBABILITY), encoding(&meta, E_VALUE),
+                                   encoding(&meta, E_AV), attention) == 0);
         CHECK(!memcmp(attention, av + first * HIDDEN, (size_t)ATTENTION_CODES * 2));
         av_checked += ATTENTION_CODES;
     }
+    CHECK(qk_score_different != 0);
 
-    memset(actual_score, 0x5a, (size_t)SCORE_CODES * 2);
+    memset(actual_qk, 0x5a, (size_t)SCORE_CODES * 2);
     CHECK(fixed_prefill_hmx_qk(hmx, query, 63, 0, key, key_sum, encoding(&meta, 0),
-                               encoding(&meta, 1), encoding(&meta, 2), actual_score) != 0);
+                               encoding(&meta, 1), encoding(&meta, 2), actual_qk) != 0);
     CHECK(fixed_prefill_hmx_qk(hmx, query, ROWS, 1, key, key_sum, encoding(&meta, 0),
-                               encoding(&meta, 1), encoding(&meta, 2), actual_score) != 0);
+                               encoding(&meta, 1), encoding(&meta, 2), actual_qk) != 0);
     struct fixed_encoding invalid = encoding(&meta, 0);
     invalid.scale = NAN;
     CHECK(fixed_prefill_hmx_qk(hmx, query, ROWS, 0, key, key_sum, invalid,
-                               encoding(&meta, 1), encoding(&meta, 2), actual_score) != 0);
+                               encoding(&meta, 1), encoding(&meta, 2), actual_qk) != 0);
+    for (size_t i = 0; i < (size_t)SCORE_CODES; ++i) CHECK(actual_qk[i] == 0x5a5a);
+    memset(actual_score, 0x5a, (size_t)SCORE_CODES * 2);
+    struct fixed_prefill_qk_postprocess_contract invalid_post = post;
+    invalid_post.masked_qk.scale = 0;
+    CHECK(fixed_prefill_qk_postprocess(actual_qk, ROWS, 0, &invalid_post, actual_score) != 0);
+    CHECK(fixed_prefill_qk_postprocess(NULL, ROWS, 0, &post, actual_score) != 0);
+    CHECK(fixed_prefill_qk_postprocess(actual_qk, ROWS - 1, 0, &post, actual_score) != 0);
+    CHECK(fixed_prefill_qk_postprocess(actual_qk, ROWS, 1, &post, actual_score) != 0);
+    invalid_post = post;
+    invalid_post.scaled_qk_nfc.scale = DBL_MAX;
+    invalid_post.masked_qk.scale = DBL_MIN;
+    CHECK(fixed_prefill_qk_postprocess(actual_qk, ROWS, 0, &invalid_post, actual_score) != 0);
     for (size_t i = 0; i < (size_t)SCORE_CODES; ++i) CHECK(actual_score[i] == 0x5a5a);
     memset(attention, 0x5a, (size_t)ATTENTION_CODES * 2);
     CHECK(fixed_prefill_hmx_av(hmx, probability, ROWS, 449, value, encoding(&meta, 4),
@@ -167,7 +247,8 @@ static void test_fixture(const char *directory) {
     probability[(1 * ROWS + 63) * ALL_ROWS + 1] = 32768;
     probability[(2 * ROWS + 63) * ALL_ROWS + 0] = 123;
     CHECK(fixed_prefill_hmx_av(hmx, probability, ROWS, 0, value,
-                               encoding(&meta, 4), encoding(&meta, 5), encoding(&meta, 6), attention) == 0);
+                               encoding(&meta, E_PROBABILITY), encoding(&meta, E_VALUE),
+                               encoding(&meta, E_AV), attention) == 0);
     for (int head = 0; head < 3; ++head)
         for (int d = 0; d < DIM; ++d) {
             const size_t visible = 64, row = 63, group = head / 7;
@@ -179,19 +260,22 @@ static void test_fixture(const char *directory) {
                 column += v;
                 total += code;
             }
-            const uint16_t want = reference_product(product + encoding(&meta, 5).offset * total,
-                column + (int64_t)visible * encoding(&meta, 5).offset, encoding(&meta, 4).offset,
-                encoding(&meta, 5).scale * encoding(&meta, 4).scale / encoding(&meta, 6).scale,
-                encoding(&meta, 6));
+            const uint16_t want = reference_product(product + encoding(&meta, E_VALUE).offset * total,
+                column + (int64_t)visible * encoding(&meta, E_VALUE).offset,
+                encoding(&meta, E_PROBABILITY).offset,
+                encoding(&meta, E_VALUE).scale * encoding(&meta, E_PROBABILITY).scale /
+                    encoding(&meta, E_AV).scale,
+                encoding(&meta, E_AV));
             CHECK(attention[row * HIDDEN + head * DIM + d] == want);
         }
 
-    printf("FIXED_PREFILL_ATTENTION qk_codes=%zu p16_codes=%zu av_codes=%zu failed=0\n",
-           qk_checked, p_checked, av_checked);
+    printf("FIXED_PREFILL_ATTENTION qk_codes=%zu score_codes=%zu p16_codes=%zu av_codes=%zu failed=0\n",
+           qk_checked, score_checked, p_checked, av_checked);
     fixed_projector_destroy(projector);
     fixed_prefill_hmx_unlock(hmx);
     fixed_prefill_hmx_destroy(hmx);
-    free(attention); free(probability_again); free(probability); free(tile_score); free(actual_score);
+    free(attention); free(probability_again); free(probability); free(linked_score); free(linked_qk);
+    free(actual_score); free(actual_qk);
     free(av); free(value); free(probability_fixture); free(score_fixture); free(qk); free(key_sum); free(key); free(query);
 }
 

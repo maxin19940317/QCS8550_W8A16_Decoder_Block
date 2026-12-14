@@ -11,6 +11,7 @@
 
 enum { OPS = FIXED_PREFILL_OPS, ROWS = FIXED_PREFILL_ROWS, WORKERS = 4,
        STACK = 8192, REPS_DEFAULT = 5 };
+#define FIXED_G2_SCOPE "cropped 128x32, one 64-row tile G2 microprobe"
 #ifndef FIXED_G2_REPS
 #define FIXED_G2_REPS REPS_DEFAULT
 #endif
@@ -249,16 +250,17 @@ int main(int argc, char **argv) {
     if (vote_turbo(&power_client) || fixed_prefill_hmx_create(weight_ptrs, widths, outputs, OPS, &hmx) ||
         fixed_prefill_hmx_lock(hmx)) goto done;
     locked = 1;
-    rc = 0;
+    int overall_status = 0;
+    fprintf(report, "scope=%s\n", FIXED_G2_SCOPE);
     for (int arm = 0; arm < 2; ++arm) {
         const int workers = arm ? WORKERS : 1;
-        unsigned sum_bad = 0, code_bad = 0, swiglu_bad = 0;
-        size_t sum_checked = 0, code_checked = 0;
-        uint64_t samples[FIXED_G2_REPS];
+        int arm_status = 0;
         for (int pass = 0; pass <= FIXED_G2_REPS; ++pass) {
-            const uint64_t started = HAP_perf_get_qtimer_count();
+            unsigned sum_bad = 0, code_bad = 0, swiglu_bad = 0;
+            uint64_t elapsed = 0;
             for (int op = 0; op < OPS; ++op) {
                 const int64_t *sums = NULL;
+                const uint64_t started = HAP_perf_get_qtimer_count();
                 if (fixed_prefill_hmx_project(hmx, op, inputs[op], ROWS, &sums)) goto done;
                 const struct fixed_encoding in = {meta.op[op].input_scale, meta.op[op].input_offset};
                 const struct fixed_encoding out = {meta.op[op].output_scale, meta.op[op].output_offset};
@@ -266,13 +268,10 @@ int main(int argc, char **argv) {
                     .scales = scales[op], .rows = ROWS, .outputs = (size_t)outputs[op],
                     .input_encoding = in, .output_encoding = out, .codes = actual};
                 if (dispatch(&job, workers)) goto done;
-                if (!pass) {
-                    const size_t count = (size_t)ROWS * outputs[op];
-                    sum_bad += compare_sums(sums, expected_sums[op], count, names[op], report);
-                    code_bad += compare_codes(actual, expected[op], count, names[op], report);
-                    sum_checked += count;
-                    code_checked += count;
-                }
+                elapsed += HAP_perf_get_qtimer_count() - started;
+                const size_t count = (size_t)ROWS * outputs[op];
+                sum_bad += compare_sums(sums, expected_sums[op], count, names[op], report);
+                code_bad += compare_codes(actual, expected[op], count, names[op], report);
             }
             const struct fixed_encoding silu = {meta.silu_scale, meta.silu_offset};
             const struct fixed_encoding up_encoding = {meta.up_scale, meta.up_offset};
@@ -280,25 +279,24 @@ int main(int argc, char **argv) {
             struct tail_job job = {.kind = JOB_SWIGLU, .count = ffn_count, .gate = gate, .up = up,
                 .table = table, .silu = silu, .up_encoding = up_encoding,
                 .output_encoding = product_encoding, .codes = product};
+            const uint64_t started = HAP_perf_get_qtimer_count();
             if (dispatch(&job, workers)) goto done;
-            if (!pass) swiglu_bad = compare_codes(product, product_expected, ffn_count, "swiglu", report);
-            const uint64_t elapsed = HAP_perf_get_qtimer_count() - started;
-            if (pass) samples[pass - 1] = elapsed;
-            fprintf(report, "arm=%c workers=%d sample=%d ticks=%llu\n", arm ? 'B' : 'A', workers, pass,
-                    (unsigned long long)elapsed);
+            elapsed += HAP_perf_get_qtimer_count() - started;
+            swiglu_bad = compare_codes(product, product_expected, ffn_count, "swiglu", report);
+            const int pass_status = sum_bad || code_bad || swiglu_bad;
+            arm_status |= pass_status;
+            fprintf(report, "arm=%c workers=%d phase=%s rep=%d ticks=%llu sum_bad=%u code_bad=%u swiglu_bad=%u\n",
+                    arm ? 'B' : 'A', workers, pass ? "measured" : "warmup", pass ? pass - 1 : 0,
+                    (unsigned long long)elapsed, sum_bad, code_bad, swiglu_bad);
             fflush(report);
         }
-        const int arm_status = sum_bad || code_bad || swiglu_bad;
-        rc |= arm_status;
-        fprintf(report, "FIXED_T512_G2 arm=%c workers=%d status=%d sums_checked=%zu sum_bad=%u "
-                "codes_checked=%zu code_bad=%u swiglu_checked=%zu swiglu_bad=%u reps=%d\n",
-                arm ? 'B' : 'A', workers, arm_status, sum_checked, sum_bad, code_checked, code_bad,
-                ffn_count, swiglu_bad, FIXED_G2_REPS);
-        for (int i = 0; i < FIXED_G2_REPS; ++i)
-            fprintf(report, "arm=%c workers=%d measured=%d ticks=%llu\n", arm ? 'B' : 'A', workers, i,
-                    (unsigned long long)samples[i]);
+        overall_status |= arm_status;
+        fprintf(report, "FIXED_T512_G2_MICROPROBE arm=%c workers=%d status=%d checks_per_pass=32768 "
+                "verified_passes=%d measured_passes=%d\n", arm ? 'B' : 'A', workers, arm_status,
+                FIXED_G2_REPS + 1, FIXED_G2_REPS);
     }
-    fprintf(report, "FIXED_T512_G2 status=%d\n", rc);
+    rc = overall_status;
+    fprintf(report, "FIXED_T512_G2_MICROPROBE status=%d\n", rc);
     goto done;
 
 done_weights:

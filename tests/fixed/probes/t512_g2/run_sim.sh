@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a manifest-bound real T512 G2 fixture and verify HMX projection sums/codes plus SwiGLU in the v73 simulator.
+# Build the manifest-bound cropped G2 microprobe fixture and verify it in the v73 simulator.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../../../.." && pwd -P)
 cd "$root"
@@ -20,6 +20,7 @@ from run_qnn_prefill_candidate import Graph, rope_rows
 from verify_bundle import manifest_entries
 
 root = Path.cwd(); trial, weights, out = map(Path, sys.argv[1:])
+scope = "cropped 128x32, one 64-row tile G2 microprobe"
 m = manifest_entries(root / "artifacts/manifest.sha256")
 def digest(p): return sha256(p.read_bytes()).hexdigest()
 def require(v, s):
@@ -80,11 +81,29 @@ up_e, product_e = g.enc("up"), g.enc("silu_product")
 meta = struct.pack("<4sIIIII", b"G2FX", 1, 7, 64, 0, 0) + b"".join(records) + struct.pack(
     "<diIdiIdiI", silu_e[0], silu_e[1], 0, up_e[0], up_e[1], 0, product_e[0], product_e[1], 0)
 (out / "meta.bin").write_bytes(meta); products["meta.bin"] = digest(out / "meta.bin")
-(out / "identity.json").write_text(json.dumps({"trial_identity": digest(trial / "identity.txt"),
+(out / "identity.json").write_text(json.dumps({"scope": scope, "trial_identity": digest(trial / "identity.txt"),
     "graph": {n: digest(trial / n) for n in ("graph_net.json", "graph.bin")},
     "hidden_short.f32": digest(hidden), "fixed_weights.bin": digest(weights), "products": products},
     indent=2, sort_keys=True) + "\n")
 print("G2 fixture PASS", len(products), "products")
+PY
+
+python3 - "$fixture" <<'PY'
+from hashlib import sha256
+import json, sys
+from pathlib import Path
+fixture = Path(sys.argv[1])
+manifest = {name: value for value, name in (line.split(maxsplit=1) for line in
+    Path("artifacts/manifest.sha256").read_text().splitlines())}
+identity = (fixture / "identity.json").read_bytes()
+if sha256(identity).hexdigest() != manifest.get("source/fixed-t512-g2-cropped-fixture-identity.json"):
+    raise SystemExit("cropped G2 fixture identity is not externally bound")
+products = json.loads(identity)["products"]
+if set(products) != {p.name for p in fixture.iterdir() if p.is_file()} - {"identity.json"}:
+    raise SystemExit("cropped G2 fixture product set mismatch")
+for name, expected in products.items():
+    if sha256((fixture / name).read_bytes()).hexdigest() != expected:
+        raise SystemExit("cropped G2 fixture product mismatch: " + name)
 PY
 
 sdk=/mnt/c/Qualcomm/Hexagon_SDK/6.6.0.0
@@ -126,12 +145,13 @@ build_run() {
 }
 
 build_run g2
-grep -q '^FIXED_T512_G2 arm=A workers=1 status=0 sums_checked=14336 sum_bad=0 codes_checked=14336 code_bad=0 swiglu_checked=4096 swiglu_bad=0 ' "$out/report-g2.txt"
-grep -q '^FIXED_T512_G2 arm=B workers=4 status=0 sums_checked=14336 sum_bad=0 codes_checked=14336 code_bad=0 swiglu_checked=4096 swiglu_bad=0 ' "$out/report-g2.txt"
-grep -q '^FIXED_T512_G2 status=0$' "$out/report-g2.txt"
+grep -q '^scope=cropped 128x32, one 64-row tile G2 microprobe$' "$out/report-g2.txt"
+grep -q '^FIXED_T512_G2_MICROPROBE arm=A workers=1 status=0 checks_per_pass=32768 verified_passes=2 measured_passes=1$' "$out/report-g2.txt"
+grep -q '^FIXED_T512_G2_MICROPROBE arm=B workers=4 status=0 checks_per_pass=32768 verified_passes=2 measured_passes=1$' "$out/report-g2.txt"
+grep -q '^FIXED_T512_G2_MICROPROBE status=0$' "$out/report-g2.txt"
 build_run mutant -DFIXED_PREFILL_HMX_SWAP_PLANES
-grep -q '^FIXED_T512_G2 arm=A workers=1 status=1 ' "$out/report-mutant.txt"
-grep -q '^FIXED_T512_G2 arm=B workers=4 status=1 ' "$out/report-mutant.txt"
+grep -q '^FIXED_T512_G2_MICROPROBE arm=A workers=1 status=1 ' "$out/report-mutant.txt"
+grep -q '^FIXED_T512_G2_MICROPROBE arm=B workers=4 status=1 ' "$out/report-mutant.txt"
 grep -Eq 'sum_bad=[1-9][0-9]*|code_bad=[1-9][0-9]*' "$out/report-mutant.txt"
-grep -q '^FIXED_T512_G2 status=1$' "$out/report-mutant.txt"
+grep -q '^FIXED_T512_G2_MICROPROBE status=1$' "$out/report-mutant.txt"
 echo "FIXED_T512_G2_SIM PASS"

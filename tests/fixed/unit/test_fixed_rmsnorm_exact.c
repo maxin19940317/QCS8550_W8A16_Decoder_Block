@@ -37,6 +37,11 @@ static void *read_file(const char *path, size_t expected, size_t *bytes) {
     return data;
 }
 
+static void write_file(const char *path, const void *data, size_t bytes) {
+    FILE *file = fopen(path, "wb");
+    CHECK(file != NULL && fwrite(data, 1, bytes, file) == bytes && fclose(file) == 0);
+}
+
 static int named(const uint8_t *record, const char *name) {
     const size_t length = strlen(name);
     return length < 32 && !memcmp(record, name, length) && record[length] == 0;
@@ -99,7 +104,7 @@ static void compare_codes(const char *name, const uint16_t *actual, const uint16
 }
 
 int main(int argc, char **argv) {
-    CHECK(argc == 4);
+    CHECK(argc == 4 || argc == 5);
     size_t profile_bytes = 0;
     const uint8_t *profile = read_file(argv[1], 0, &profile_bytes);
     const float *hidden = read_file(argv[2], COUNT * sizeof(float), NULL);
@@ -143,6 +148,7 @@ int main(int argc, char **argv) {
                 root, 1.0 / root, gamma[column], product, bias[column], out.offset * out.scale,
                 out.scale, out.offset, unrounded, floor(unrounded), expected[at_index], actual[at_index]);
     }
+    if (argc == 5) write_file(argv[4], actual, COUNT * sizeof *actual);
     compare_codes("RMS1_REAL", actual, expected, COUNT);
 
     uint16_t sentinel[WIDTH], before[WIDTH];

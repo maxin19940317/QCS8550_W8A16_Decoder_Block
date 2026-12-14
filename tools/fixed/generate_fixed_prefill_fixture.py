@@ -123,6 +123,9 @@ def generate(trial, hidden, output):
         "q_rope_position512.u16": q_rope_512.reshape(14, 1, 64),
         "k_position512.u16": k_512,
         "k_out_position512.u16": k_rope_512.reshape(1, 2, 64),
+        "swiglu_gate.u16": np.asarray(graph.values["gate"], dtype="<u2").reshape(-1)[:4096],
+        "swiglu_up.u16": np.asarray(graph.values["up"], dtype="<u2").reshape(-1)[:4096],
+        "swiglu_product.u16": np.asarray(graph.values["silu_product"], dtype="<u2").reshape(-1)[:4096],
     }
     products = {}
     for name, array in arrays.items():

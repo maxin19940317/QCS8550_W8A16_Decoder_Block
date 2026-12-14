@@ -226,7 +226,7 @@ int fixed_prefill_swiglu_hvx(const uint16_t *gate, const uint16_t *up, size_t co
         !valid_u16_encoding(silu) || !valid_u16_encoding(up_encoding) || !valid_u16_encoding(out))
         return -1;
 #ifdef __hexagon__
-    if (((uintptr_t)gate | (uintptr_t)up | (uintptr_t)product) & 127) return -1;
+    if (((uintptr_t)gate | (uintptr_t)up | (uintptr_t)table | (uintptr_t)product) & 127) return -1;
     for (size_t begin = 0; begin < count; begin += 64) {
         const size_t lanes = count - begin < 64 ? count - begin : 64;
         uint16_t gate_lanes[64] __attribute__((aligned(128)));

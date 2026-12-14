@@ -10,6 +10,16 @@
 
 enum { ALIGN = 128 };
 
+static void read_exact(const char *directory, const char *name, void *data, size_t bytes) {
+    char path[1024];
+    CHECK(snprintf(path, sizeof path, "%s/%s", directory, name) > 0);
+    FILE *file = fopen(path, "rb");
+    CHECK(file != NULL);
+    CHECK(fread(data, 1, bytes, file) == bytes);
+    CHECK(fgetc(file) == EOF);
+    CHECK(fclose(file) == 0);
+}
+
 #ifdef FIXED_PREFILL_HMX_PROBE_CROP
 static const int widths[FIXED_PREFILL_OPS] = {128, 128, 128, 128, 128, 128, 128};
 static const int outputs[FIXED_PREFILL_OPS] = {32, 32, 32, 32, 32, 32, 32};
@@ -197,25 +207,44 @@ static void test_real_shapes_only(void) {
     free_weights(owned);
 }
 
-static void test_swiglu_exact_and_failure_atomic(void) {
-    enum { COUNT = 4096 };
+static void test_swiglu_exact_and_failure_atomic(const char *fixture) {
+    enum { COUNT = 4096, TAIL_COUNT = 4093 };
     uint16_t *table = aligned_zero(65536 * sizeof(*table));
     uint16_t *gate = aligned_zero(COUNT * sizeof(*gate));
     uint16_t *up = aligned_zero(COUNT * sizeof(*up));
     uint16_t *scalar = aligned_zero(COUNT * sizeof(*scalar));
     uint16_t *hvx = aligned_zero(COUNT * sizeof(*hvx));
+    uint16_t *expected = aligned_zero(COUNT * sizeof(*expected));
     const struct fixed_encoding silu = {0.00010621885303407907, -2622};
     const struct fixed_encoding up_encoding = {0.00014188297791406512, -30356};
     const struct fixed_encoding out = {0.00019785032782237977, -34305};
-    for (size_t i = 0; i < 65536; ++i) table[i] = (uint16_t)(i ^ (i >> 3));
-    for (size_t i = 0; i < COUNT; ++i) {
-        gate[i] = (uint16_t)(i * 997);
-        up[i] = (uint16_t)(65535 - i * 733);
-        scalar[i] = hvx[i] = 0x5a5a;
-    }
+    const struct fixed_encoding gate_encoding = {0.00023143597354646772, -36625};
+    const struct fixed_encoding sigmoid = {1.52587890625e-05, 0};
+    CHECK(fixed_prefill_silu_table(gate_encoding, sigmoid, silu, table, 65536) == 0);
+    read_exact(fixture, "swiglu_gate.u16", gate, COUNT * sizeof(*gate));
+    read_exact(fixture, "swiglu_up.u16", up, COUNT * sizeof(*up));
+    read_exact(fixture, "swiglu_product.u16", expected, COUNT * sizeof(*expected));
     CHECK(fixed_prefill_swiglu_codes(gate, up, COUNT, table, silu, up_encoding, out, scalar) == 0);
+    CHECK(!memcmp(expected, scalar, COUNT * sizeof(*expected)));
+    memset(hvx, 0x5a, COUNT * sizeof(*hvx));
     CHECK(fixed_prefill_swiglu_hvx(gate, up, COUNT, table, silu, up_encoding, out, hvx) == 0);
-    CHECK(!memcmp(scalar, hvx, COUNT * sizeof(*scalar)));
+    CHECK(!memcmp(expected, hvx, COUNT * sizeof(*expected)));
+    memset(hvx, 0x5a, COUNT * sizeof(*hvx));
+    CHECK(fixed_prefill_swiglu_hvx(gate, up, TAIL_COUNT, table, silu, up_encoding, out, hvx) == 0);
+    CHECK(!memcmp(expected, hvx, TAIL_COUNT * sizeof(*expected)));
+    for (size_t i = TAIL_COUNT; i < COUNT; ++i) CHECK(hvx[i] == 0x5a5a);
+#ifdef __hexagon__
+    const uint16_t *bad_gate = (const uint16_t *)((const uint8_t *)gate + sizeof(uint16_t));
+    const uint16_t *bad_up = (const uint16_t *)((const uint8_t *)up + sizeof(uint16_t));
+    const uint16_t *bad_table = (const uint16_t *)((const uint8_t *)table + sizeof(uint16_t));
+    uint16_t *bad_product = (uint16_t *)((uint8_t *)hvx + sizeof(uint16_t));
+    memset(hvx, 0x5a, COUNT * sizeof(*hvx));
+    CHECK(fixed_prefill_swiglu_hvx(bad_gate, up, COUNT - 1, table, silu, up_encoding, out, hvx) != 0);
+    CHECK(fixed_prefill_swiglu_hvx(gate, bad_up, COUNT - 1, table, silu, up_encoding, out, hvx) != 0);
+    CHECK(fixed_prefill_swiglu_hvx(gate, up, COUNT, bad_table, silu, up_encoding, out, hvx) != 0);
+    CHECK(fixed_prefill_swiglu_hvx(gate, up, COUNT - 1, table, silu, up_encoding, out, bad_product) != 0);
+    for (size_t i = 0; i < COUNT; ++i) CHECK(hvx[i] == 0x5a5a);
+#endif
     memset(hvx, 0x5a, COUNT * sizeof(*hvx));
     CHECK(fixed_prefill_swiglu_hvx(NULL, up, COUNT, table, silu, up_encoding, out, hvx) != 0);
     CHECK(fixed_prefill_swiglu_hvx(gate, up, 0, table, silu, up_encoding, out, hvx) != 0);
@@ -223,6 +252,7 @@ static void test_swiglu_exact_and_failure_atomic(void) {
     CHECK(fixed_prefill_swiglu_hvx(gate, up, COUNT, table, (struct fixed_encoding){0.0, -2622},
                                     up_encoding, out, hvx) != 0);
     for (size_t i = 0; i < COUNT; ++i) CHECK(hvx[i] == 0x5a5a);
+    free(expected);
     free(hvx);
     free(scalar);
     free(up);
@@ -231,8 +261,8 @@ static void test_swiglu_exact_and_failure_atomic(void) {
 }
 
 int main(int argc, char **argv) {
-    CHECK(argc == 1 || (argc == 2 && !strcmp(argv[1], "shape-only")));
-    if (argc == 2) {
+    CHECK(argc == 2);
+    if (!strcmp(argv[1], "shape-only")) {
         test_real_shapes_only();
         puts("FIXED_PREFILL_HMX_SHAPES PASS");
         return 0;
@@ -240,7 +270,7 @@ int main(int argc, char **argv) {
     test_lifecycle_and_all_ops();
     test_rejects_bad_calls_without_publishing();
     test_create_failure_cleans_in_reverse();
-    test_swiglu_exact_and_failure_atomic();
+    test_swiglu_exact_and_failure_atomic(argv[1]);
     puts("FIXED_PREFILL_HMX_UNIT PASS");
     return 0;
 }

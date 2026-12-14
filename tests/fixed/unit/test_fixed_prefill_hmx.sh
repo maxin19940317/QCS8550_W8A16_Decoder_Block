@@ -3,14 +3,25 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../../.." && pwd -P)
 mkdir -p "$root/build"
 out=$(mktemp -d "$root/build/fixed-prefill-hmx-unit.XXXXXX")
-trap 'rm -rf "$out"' EXIT
+fixture=$(mktemp -d "$root/build/fixed-prefill-hmx-fixture.XXXXXX")
+rmdir "$fixture"
+trap 'rm -rf "$out" "$fixture"' EXIT
+trial=${FIXED_T512_TRIAL:-"$root/../QCS8550_Decoder_Quant/build/wt-qnn-q3-batch-kv/build/q3-t512-reset-range-trial"}
+OPENBLAS_NUM_THREADS=1 PYTHONPATH="$root/tools/fixed:$root/tools/common" /usr/bin/python3 \
+    "$root/tools/fixed/generate_fixed_prefill_fixture.py" \
+    "$trial" "$root/build/device-inputs/hidden_short.f32" "$fixture"
+sha256sum --quiet -c - <<EOF
+ac5f649299a1a2e54e5d8c0964122875d84a918fe69f47bdaeae97ecaa60e044  $fixture/swiglu_gate.u16
+98d69ab046bd60f613a30c6d0ad31649ffbca8841967008d56d9428a00d0a1b9  $fixture/swiglu_up.u16
+31cc3b53f1074d59505430556948575b1e78a97d95b88d473135c08ba451b227  $fixture/swiglu_product.u16
+EOF
 
 gcc -std=c11 -O2 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200112L -DFIXED_PREFILL_HMX_FAKE \
     -DFIXED_PREFILL_HMX_PROBE_CROP \
     -I"$root/src/fixed/dsp" "$root/src/fixed/dsp/fixed_prefill_hmx.c" \
     "$root/src/fixed/dsp/fixed_prefill_kernels.c" \
     "$root/tests/fixed/unit/test_fixed_prefill_hmx.c" -lm -o "$out/test"
-"$out/test"
+"$out/test" "$fixture"
 
 gcc -std=c11 -O2 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200112L -DFIXED_PREFILL_HMX_FAKE \
     -I"$root/src/fixed/dsp" "$root/src/fixed/dsp/fixed_prefill_hmx.c" \
@@ -23,7 +34,7 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200112L -DFIXED_PREFILL
     -I"$root/src/fixed/dsp" "$root/src/fixed/dsp/fixed_prefill_hmx.c" \
     "$root/src/fixed/dsp/fixed_prefill_kernels.c" \
     "$root/tests/fixed/unit/test_fixed_prefill_hmx.c" -lm -o "$out/swap-planes"
-if "$out/swap-planes" >"$out/swap-planes.txt" 2>&1; then
+if "$out/swap-planes" "$fixture" >"$out/swap-planes.txt" 2>&1; then
     echo "fixed prefill HMX high/low-plane mutation survived" >&2
     exit 1
 fi
@@ -72,6 +83,39 @@ printf '%s\n' "$winsdk\\rtos\\qurt\\computev73\\debugger\\Win\\qurt_model.dll" >
     --rtos "$(w "$out/osam.cfg")" \
     "$winsdk\\rtos\\qurt\\computev73\\sdksim_bin\\runelf.pbn" -- \
     "$winsdk\\libs\\run_main_on_hexagon\\ship\\hexagon_toolv19_v73\\run_main_on_hexagon_sim" \
-    --./libfixed-prefill-hmx-unit.so > sim-report.txt 2>&1)
+    --./libfixed-prefill-hmx-unit.so "$(w "$fixture")" > sim-report.txt 2>&1)
 tr -d '\r' < "$out/sim-report.txt" | grep -q '^FIXED_PREFILL_HMX_UNIT PASS$'
 echo "fixed prefill HVX simulator unit: PASS"
+
+real_flags=(-mcpu=hexagonv73 -mhvx -mhvx-length=128B -mhmx -fPIC -O2 -std=gnu99 \
+            -ffp-contract=off -fno-fast-math -Wall -Wextra -Werror \
+            -DFIXED_PREFILL_HMX_PROBE_CROP)
+lib=$hexkl/lib/6.6.0.0/hexagon_toolv19_v73/libhexkl_micro.a
+run_real_hmx() {
+    local name=$1 mutation=${2:-} objects=()
+    for source in "$root/src/fixed/dsp/fixed_prefill_hmx.c" \
+                  "$root/tests/fixed/unit/test_fixed_prefill_hmx_real.c"; do
+        local object=$out/$name-$(basename "$source" .c).o
+        "$tool/hexagon-clang.exe" "${real_flags[@]}" $mutation "${includes[@]}" \
+            -c "$(w "$source")" -o "$(w "$object")"
+        objects+=("$(w "$object")")
+    done
+    "$tool/hexagon-clang.exe" -mcpu=hexagonv73 -mhmx -fPIC -shared \
+        -Wl,-Bsymbolic -Wl,--no-threads -o "$(w "$out/lib$name.so")" \
+        "${objects[@]}" "$(w "$lib")" -lc -lm
+    (cd "$out" && timeout 300 "$tool/hexagon-sim.exe" -mv73na_1 --simulated_returnval \
+        --usefs "$(w "$out")" --cosim_file "$(w "$out/q6ss.cfg")" --l2tcm_base 0xd800 \
+        --rtos "$(w "$out/osam.cfg")" \
+        "$winsdk\rtos\qurt\computev73\sdksim_bin\runelf.pbn" -- \
+        "$winsdk\libs\run_main_on_hexagon\ship\hexagon_toolv19_v73\run_main_on_hexagon_sim" \
+        --./lib$name.so > "$name.txt" 2>&1) || true
+}
+run_real_hmx real-hmx
+tr -d '\r' < "$out/real-hmx.txt" | grep -q '^FIXED_PREFILL_HMX_REAL PASS$'
+run_real_hmx real-hmx-mutation -DFIXED_PREFILL_HMX_SWAP_PLANES
+if tr -d '\r' < "$out/real-hmx-mutation.txt" | grep -q '^FIXED_PREFILL_HMX_REAL PASS$'; then
+    echo "real HMX high/low-plane mutation survived" >&2
+    exit 1
+fi
+grep -q 'CHECK failed' "$out/real-hmx-mutation.txt"
+echo "fixed prefill real HMX simulator: PASS (plane mutation caught)"

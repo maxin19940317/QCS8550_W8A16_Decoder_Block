@@ -55,6 +55,11 @@ int main(int argc, char **argv) {
         fprintf(stderr, "FIXED_T512_SIM create failed status=%d\n", status);
         goto done;
     }
+#ifdef FIXED_T512_CREATE_ONLY
+    printf("FIXED_T512_SIM create status=0 PASS\n");
+    rc = 0;
+    goto done;
+#endif
     status = fixed_block_run(block, 0, DECODER_BLOCK_BATCH, hidden, prefill);
     if (status || fixed_block_length(block) != DECODER_BLOCK_BATCH) {
         fprintf(stderr, "FIXED_T512_SIM prefill failed status=%d length=%u\n",

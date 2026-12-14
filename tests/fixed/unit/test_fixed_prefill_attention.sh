@@ -22,3 +22,26 @@ gcc -std=c11 -O2 -ffp-contract=off -fno-fast-math -Wall -Wextra -Werror -D_POSIX
     "$root/src/fixed/dsp/fixed_kernels.c" "$root/tests/fixed/unit/test_fixed_prefill_attention.c" \
     -lm -o "$out/test"
 "$out/test" "$fixture"
+
+gcc -std=c11 -O2 -ffp-contract=off -fno-fast-math -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200112L \
+    -DFIXED_PREFILL_HMX_FAKE -DFIXED_PREFILL_HMX_PROBE_CROP -DFIXED_PREFILL_SOFTMAX \
+    -DDECODER_BLOCK_FIXED_T512_DUMP=7 \
+    -I"$root/src/common" -I"$root/src/fixed/dsp" \
+    "$root/src/fixed/dsp/fixed_prefill_hmx.c" "$root/src/fixed/dsp/fixed_prefill_softmax.c" \
+    "$root/src/fixed/dsp/fixed_project.c" "$root/src/fixed/dsp/fixed_attention.c" \
+    "$root/src/fixed/dsp/fixed_kernels.c" "$root/tests/fixed/unit/test_fixed_prefill_attention.c" \
+    -lm -o "$out/test-dump"
+"$out/test-dump" "$fixture"
+
+gcc -std=c11 -O2 -ffp-contract=off -fno-fast-math -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200112L \
+    -DFIXED_PREFILL_HMX_FAKE -DFIXED_PREFILL_HMX_PROBE_CROP -DFIXED_PREFILL_SOFTMAX \
+    -DDECODER_BLOCK_FIXED_T512_DUMP=7 -DFIXED_PREFILL_QK_POISON_MUTATION \
+    -I"$root/src/common" -I"$root/src/fixed/dsp" \
+    "$root/src/fixed/dsp/fixed_prefill_hmx.c" "$root/src/fixed/dsp/fixed_prefill_softmax.c" \
+    "$root/src/fixed/dsp/fixed_project.c" "$root/src/fixed/dsp/fixed_attention.c" \
+    "$root/src/fixed/dsp/fixed_kernels.c" "$root/tests/fixed/unit/test_fixed_prefill_attention.c" \
+    -lm -o "$out/test-dump-mutation"
+if "$out/test-dump-mutation" "$fixture" > "$out/qk-poison-mutation.txt" 2>&1; then
+    echo 'QK poison mutation survived' >&2
+    exit 1
+fi

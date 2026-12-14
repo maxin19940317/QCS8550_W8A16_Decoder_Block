@@ -52,6 +52,22 @@ class PrefillReferenceTest(unittest.TestCase):
             Graph.put(plain, "rms1", np.array([[1, 258]], dtype=np.float64))
             np.testing.assert_array_equal(plain.values["rms1"], [[1, 258]])
 
+    def test_qk_dump_canonicalizes_causal_future_columns_to_zero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "dump"
+            sink = DumpSink(root, {})
+            graph = Graph.__new__(Graph)
+            graph.tensors = {"qk": {"data_type": 0x416, "dims": [2, ROWS, ROWS],
+                                     "quant_params": {"scale_offset": {"scale": 0.25, "offset": -7}}}}
+            graph.values, graph.saturation, graph.dump_sink = {}, {}, sink
+            values = (np.arange(2 * ROWS * ROWS, dtype=np.float64) % 60000).reshape(2, ROWS, ROWS)
+            Graph.put(graph, "qk", values)
+            dumped = np.fromfile(root / "prefill.qk.u16", "<u2").reshape(2, ROWS, ROWS)
+            expected = values.astype(np.uint16)
+            expected[:, np.arange(ROWS)[:, None] < np.arange(ROWS)[None, :]] = 0
+            np.testing.assert_array_equal(dumped, expected)
+            np.testing.assert_array_equal(graph.values["qk"], values)
+
     def test_product_recovers_integer_blocks_and_offsets_per_row(self):
         input_channels = np.array([[0, 256, 65535], [255, 257, 12345]], np.uint16)
         weights = np.array([[-127, 1], [9, -63], [-11, 112]], np.float64)

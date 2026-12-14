@@ -260,8 +260,7 @@ static int load_profile(struct fixed_block *b, const uint8_t *p, size_t bytes) {
     if (b->has_prefill) {
         struct fixed_encoding pk8, pv8;
         if (read_encoding(table, encodings, "k_kv8", PREFILL, &pk8) ||
-            read_encoding(table, encodings, "v_kv8", PREFILL, &pv8) || !equal(pk8, b->k8) || !equal(pv8, b->v8) ||
-            read_encoding(table, encodings, "attention_scale", PREFILL, &b->attention_scale_encoding))
+            read_encoding(table, encodings, "v_kv8", PREFILL, &pv8) || !equal(pk8, b->k8) || !equal(pv8, b->v8))
             return DECODER_BLOCK_FORMAT;
     }
 #endif
@@ -283,6 +282,7 @@ static int load_profile(struct fixed_block *b, const uint8_t *p, size_t bytes) {
     CONSTANT("attention_scale", 2, 1);
     real_values(&c, &b->attention_scale);
 #ifdef DECODER_BLOCK_FIXED_T512
+    b->attention_scale_encoding = c.e;
     memcpy(&b->attention_scale_code, c.codes, sizeof(b->attention_scale_code));
 #endif
     CONSTANT("q_bias", 2, HIDDEN);

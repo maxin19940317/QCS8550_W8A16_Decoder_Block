@@ -82,7 +82,13 @@ class DumpSink:
     def put(self, phase, name, codes, encoding):
         canonical = phase + "." + name
         require(canonical not in self.tensors, "duplicate dump tensor: " + canonical)
-        data = codes.astype("<u2", copy=False).tobytes(order="C")
+        stored = codes.astype("<u2", copy=False)
+        if canonical == "prefill.qk":
+            require(stored.ndim == 3 and stored.shape[-2:] == (ROWS, ROWS), "unexpected qk dump shape")
+            stored = stored.copy()
+            upper = np.triu_indices(ROWS, 1)
+            stored[..., upper[0], upper[1]] = 0
+        data = stored.tobytes(order="C")
         path = self.root / (canonical + ".u16")
         path.write_bytes(data)
         self.tensors[canonical] = {

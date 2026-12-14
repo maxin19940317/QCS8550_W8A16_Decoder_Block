@@ -706,6 +706,11 @@ int fixed_prefill_hmx_qk(struct fixed_prefill_hmx *h, const uint16_t *query,
         multiply_size(count, sizeof(uint16_t), &bytes)) return -1;
     uint16_t *stage = malloc(bytes);
     if (!stage) return -1;
+#ifdef FIXED_PREFILL_QK_POISON_MUTATION
+    memset(stage, 0x5a, bytes);
+#else
+    memset(stage, 0, bytes);
+#endif
     const int rc = qk_backend(h, query, first, key, key_sum, query_encoding, key_encoding, out, stage);
     if (!rc)
 #if defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == 7

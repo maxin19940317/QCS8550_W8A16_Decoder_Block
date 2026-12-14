@@ -78,10 +78,12 @@ PY
 PYTHONPATH="$root/tools/common:$root/tools/dynamic:$root/tools/fixed" /usr/bin/python3 \
     "$root/tools/fixed/prepare_fixed_t512.py" "$trial" "$input/fixed_c4096.bin" \
     "$input/fixed_weights.bin" "$input/fixed_t512.bin" > "$out/profile.sha256"
-OPENBLAS_NUM_THREADS=1 PYTHONPATH="$root/tools/common:$root/tools/dynamic:$root/tools/fixed" /usr/bin/python3 \
-    "$root/tools/fixed/run_qnn_prefill_candidate.py" "$trial" "$decode" "$out/cpu" \
-    --trial-identity-sha256 f76d63f3b55a8f1a1b4ea39c55b5fa045c76d1a839b3c94d4dbd58dea795e966 \
-    --inputs "$input" --dump-dir "$out/reference"
+if [[ ${FIXED_T512_CREATE_ONLY:-0} != 1 ]]; then
+    OPENBLAS_NUM_THREADS=1 PYTHONPATH="$root/tools/common:$root/tools/dynamic:$root/tools/fixed" /usr/bin/python3 \
+        "$root/tools/fixed/run_qnn_prefill_candidate.py" "$trial" "$decode" "$out/cpu" \
+        --trial-identity-sha256 f76d63f3b55a8f1a1b4ea39c55b5fa045c76d1a839b3c94d4dbd58dea795e966 \
+        --inputs "$input" --dump-dir "$out/reference"
+fi
 
 sdk=${FIXED_T512_SDK:-/mnt/c/Qualcomm/Hexagon_SDK/6.6.0.0}
 tool=$sdk/tools/HEXAGON_Tools/19.0.07/Tools/bin
@@ -101,6 +103,7 @@ base=(-mcpu=hexagonv73 -mhvx -mhvx-length=128B -fPIC -O2 -std=gnu99 -ffp-contrac
       -fno-fast-math -fno-vectorize -fno-slp-vectorize -Wall -Wextra -Werror \
       -DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16 -DDECODER_BLOCK_FIXED_T512 \
       -DFIXED_PREFILL_SOFTMAX -DFIXED_THREADS)
+if [[ ${FIXED_T512_CREATE_ONLY:-0} == 1 ]]; then base+=(-DFIXED_T512_CREATE_ONLY); fi
 common_sources=("$root/src/fixed/dsp/fixed_kernels.c" "$root/src/fixed/dsp/fixed_project.c" \
     "$root/src/fixed/dsp/fixed_attention.c" "$root/src/fixed/dsp/fixed_prefill_kernels.c" \
     "$root/src/fixed/dsp/fixed_prefill_softmax.c" "$root/src/common/linear_hvx.c")
@@ -117,6 +120,7 @@ printf '%s\n' "$winsdk\\rtos\\qurt\\computev73\\debugger\\Win\\qurt_model.dll" >
 
 mkdir "$out/actual"
 ids=${FIXED_T512_SIM_IDS:-"1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17"}
+if [[ ${FIXED_T512_CREATE_ONLY:-0} == 1 ]]; then ids=1; fi
 printf 'id\ttensor\tseconds\n' > "$out/timing.tsv"
 first=1
 first_compare=
@@ -148,6 +152,13 @@ for id in $ids; do
         "$(w "$input/fixed_t512.bin")" "$(w "$input/hidden_short.f32")" "$(w "$input/hidden_next.f32")" \
         > "$run/simulator.txt" 2>&1)
     seconds=$(($(date +%s)-start))
+    if [[ ${FIXED_T512_CREATE_ONLY:-0} == 1 ]]; then
+        tr -d '\r' < "$run/simulator.txt" | grep -q '^FIXED_T512_SIM create status=0 PASS$'
+        printf '%s\t%s\t%s\n' "$id" create "$seconds" >> "$out/timing.tsv"
+        echo "fixed T512 production create: PASS (${seconds}s)"
+        echo 'FIXED_T512_SIM PASS'
+        exit 0
+    fi
     tr -d '\r' < "$run/simulator.txt" | grep -q "^FIXED_T512_SIM tensor=$name .* PASS$"
     grep -q $'^prefill\t512$' "$run/lengths.tsv"
     grep -q $'^next\t513$' "$run/lengths.tsv"

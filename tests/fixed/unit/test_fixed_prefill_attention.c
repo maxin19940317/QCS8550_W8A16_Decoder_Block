@@ -129,7 +129,11 @@ static void test_fixture(const char *directory) {
                 const uint16_t *got = actual_qk + (head * ROWS + row) * ALL_ROWS;
                 CHECK(!memcmp(got, want, visible * 2));
                 for (size_t col = 0; col < visible; ++col) qk_score_different += got[col] != score_want[col];
+#if defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == 7
+                for (size_t col = visible; col < ALL_ROWS; ++col) CHECK(got[col] == 0);
+#else
                 for (size_t col = visible; col < ALL_ROWS; ++col) CHECK(got[col] == 0x5a5a);
+#endif
                 qk_checked += visible;
             }
         memset(actual_score, 0x5a, (size_t)SCORE_CODES * 2);

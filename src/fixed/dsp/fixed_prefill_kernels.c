@@ -110,7 +110,7 @@ int fixed_prefill_rope_rows(const uint16_t *x, size_t rows, size_t heads,
                             const float *sign, const struct fixed_rope_encodings *e,
                             uint16_t *output) {
     enum { DIM = 64, HALF = 32 };
-    if (!x || !cos || !sin || !sign || !e || !output || !rows || !heads ||
+    if (!x || !cos || !sin || !sign || !e || !output || output == x || !rows || !heads ||
         heads > SIZE_MAX / DIM || rows > SIZE_MAX / (heads * DIM) ||
         (e->output_layout != FIXED_ROPE_ROW_MAJOR && e->output_layout != FIXED_ROPE_HEAD_MAJOR)) return -1;
     const struct fixed_encoding encodings[] = {

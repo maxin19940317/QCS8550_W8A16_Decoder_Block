@@ -4,6 +4,9 @@
 #include "fixed_kernels.h"
 #include "fixed_profile.h"
 #include "fixed_project.h"
+#ifdef DECODER_BLOCK_FIXED_T512
+#include "fixed_prefill.h"
+#endif
 #include "decoder_block.h"
 #ifndef __hexagon__
 #include <malloc.h>  // memalign; the Hexagon library declares it in stdlib.h.
@@ -14,7 +17,8 @@
 
 enum {
     HIDDEN = DECODER_BLOCK_HIDDEN, KV = DECODER_BLOCK_KV, FFN = DECODER_BLOCK_FFN, HEAD = DECODER_BLOCK_HEAD,
-    HEADS = HIDDEN / HEAD, KV_HEADS = KV / HEAD, HALF = HEAD / 2, STATEFUL = 0, FIRST = 1, GRAPHS = 2,
+    HEADS = HIDDEN / HEAD, KV_HEADS = KV / HEAD, HALF = HEAD / 2,
+    STATEFUL = 0, FIRST = 1, PREFILL = 2, GRAPHS = 3,
     HEADER_BYTES = 40, ENCODING_BYTES = 48, CONSTANT_BYTES = 56,
 };
 
@@ -59,7 +63,7 @@ struct scratch {
 struct fixed_block {
     unsigned capacity, rope_first, rope_rows, length;
     float epsilon;
-    int has_first;
+    int has_first, has_prefill;
     struct graph graphs[GRAPHS];
     struct fixed_encoding masked_qk, mask, k8, v8;  // masked_qk and mask exist only with history.
     struct fixed_encoding bias_q, bias_k, bias_v;
@@ -71,6 +75,12 @@ struct fixed_block {
     uint16_t *silu[GRAPHS];      // Gate code to silu code.
     uint8_t *k8_rows, *v8_rows;  // Converted history, [kv_head][capacity][head_dim].
     int32_t *k_sums;             // [kv_head][capacity]
+#ifdef DECODER_BLOCK_FIXED_T512
+    struct fixed_prefill *prefill;
+    uint16_t *prefill_hidden, *prefill_keys, *prefill_values;
+    struct fixed_encoding attention_scale_encoding;
+    uint16_t attention_scale_code;
+#endif
     struct scratch s;
 };
 
@@ -78,6 +88,12 @@ static uint32_t get32(const uint8_t *p) {
     uint32_t value;
     memcpy(&value, p, 4);
     return value;
+}
+
+static int size_bytes(size_t count, size_t item, size_t *bytes) {
+    if (!bytes || (count && item > SIZE_MAX / count)) return -1;
+    *bytes = count * item;
+    return 0;
 }
 
 static struct fixed_encoding get_encoding(const uint8_t *scale, const uint8_t *offset) {
@@ -197,14 +213,32 @@ static int load_profile(struct fixed_block *b, const uint8_t *p, size_t bytes) {
     const size_t rope = (size_t)b->rope_rows * HEAD * 2;
     if (!span || rest - span != 2 * rope) return DECODER_BLOCK_FORMAT;
 
-    b->has_first = find_encoding(table, encodings, "hidden_in", FIRST) != NULL;
+    int seen[GRAPHS] = {0};
+    for (uint32_t i = 0; i < encodings; ++i) {
+        const uint32_t graph = get32(table + (size_t)i * ENCODING_BYTES + 44);
+        if (graph >= GRAPHS) return DECODER_BLOCK_FORMAT;
+        seen[graph] = 1;
+    }
+    b->has_first = seen[FIRST];
+    b->has_prefill = seen[PREFILL];
+    if (b->has_first && b->has_prefill) return DECODER_BLOCK_FORMAT;
+#ifndef DECODER_BLOCK_FIXED_T512
+    if (b->has_prefill) return DECODER_BLOCK_FORMAT;
+#else
+    if (b->has_prefill && (b->capacity != DECODER_BLOCK_CAPACITY || b->rope_first != 0 || b->rope_rows != 513))
+        return DECODER_BLOCK_FORMAT;
+#endif
     if (read_graph(table, encodings, STATEFUL, &b->graphs[STATEFUL]) ||
-        (b->has_first && read_graph(table, encodings, FIRST, &b->graphs[FIRST])))
+        (b->has_first && read_graph(table, encodings, FIRST, &b->graphs[FIRST])) ||
+        (b->has_prefill && read_graph(table, encodings, PREFILL, &b->graphs[PREFILL])))
         return DECODER_BLOCK_FORMAT;
     const struct fixed_encoding *t = b->graphs[STATEFUL].t;
     // History is stored in the stateful k_out/v_out codes; every graph must agree with them.
     if (b->has_first && (!equal(t[T_k_out], b->graphs[FIRST].t[T_k_out]) ||
                          !equal(t[T_v_out], b->graphs[FIRST].t[T_v_out])))
+        return DECODER_BLOCK_FORMAT;
+    if (b->has_prefill && (!equal(t[T_k_out], b->graphs[PREFILL].t[T_k_out]) ||
+                           !equal(t[T_v_out], b->graphs[PREFILL].t[T_v_out])))
         return DECODER_BLOCK_FORMAT;
     static const char *const stored[][2] = {{"k_out", "past_k"}, {"k_out", "k_cat"}, {"v_out", "past_v"},
                                             {"v_out", "v_cat"}, {"scaled_qk", "scaled_qk_nfc"},
@@ -222,6 +256,15 @@ static int load_profile(struct fixed_block *b, const uint8_t *p, size_t bytes) {
         fabs(b->k8.scale / t[T_k_expand].scale - 256) >= 1e-4 ||
         fabs(b->v8.scale / t[T_v_expand].scale - 256) >= 1e-4)
         return DECODER_BLOCK_FORMAT;
+#ifdef DECODER_BLOCK_FIXED_T512
+    if (b->has_prefill) {
+        struct fixed_encoding pk8, pv8;
+        if (read_encoding(table, encodings, "k_kv8", PREFILL, &pk8) ||
+            read_encoding(table, encodings, "v_kv8", PREFILL, &pv8) || !equal(pk8, b->k8) || !equal(pv8, b->v8) ||
+            read_encoding(table, encodings, "attention_scale", PREFILL, &b->attention_scale_encoding))
+            return DECODER_BLOCK_FORMAT;
+    }
+#endif
     b->mask_code = (uint16_t)fixed_quantize(0.0f, b->mask, 65535);
 
     struct constant c;
@@ -239,6 +282,9 @@ static int load_profile(struct fixed_block *b, const uint8_t *p, size_t bytes) {
     real_values(&c, b->rope_sign);
     CONSTANT("attention_scale", 2, 1);
     real_values(&c, &b->attention_scale);
+#ifdef DECODER_BLOCK_FIXED_T512
+    memcpy(&b->attention_scale_code, c.codes, sizeof(b->attention_scale_code));
+#endif
     CONSTANT("q_bias", 2, HIDDEN);
     b->bias_q = c.e;
     memcpy(b->q_bias, c.codes, sizeof b->q_bias);
@@ -307,6 +353,12 @@ static int load_weights(struct fixed_block *b, const uint8_t *image) {
 
 void fixed_block_destroy(struct fixed_block *b) {
     if (!b) return;
+#ifdef DECODER_BLOCK_FIXED_T512
+    fixed_prefill_destroy(b->prefill);
+    free(b->prefill_values);
+    free(b->prefill_keys);
+    free(b->prefill_hidden);
+#endif
     for (int g = GRAPHS - 1; g >= 0; --g) free(b->silu[g]);
     free(b->k_sums);
     free(b->v8_rows);
@@ -326,7 +378,7 @@ void fixed_block_destroy(struct fixed_block *b) {
 
 static int build_tables(struct fixed_block *b) {
     for (int g = 0; g < GRAPHS; ++g) {
-        if (g == FIRST && !b->has_first) continue;
+        if ((g == FIRST && !b->has_first) || (g == PREFILL && !b->has_prefill)) continue;
         const struct fixed_encoding *t = b->graphs[g].t;
         b->silu[g] = malloc(65536 * sizeof **b->silu);
         if (!b->silu[g]) return DECODER_BLOCK_RESOURCE;
@@ -334,6 +386,67 @@ static int build_tables(struct fixed_block *b) {
     }
     return DECODER_BLOCK_OK;
 }
+
+#ifdef DECODER_BLOCK_FIXED_T512
+static int prefill_encoding(const uint8_t *table, uint32_t count, const char *name, struct fixed_encoding *out) {
+    return read_encoding(table, count, name, PREFILL, out);
+}
+
+static int create_prefill(struct fixed_block *b, const uint8_t *table, uint32_t encodings) {
+    if (!b->has_prefill) return DECODER_BLOCK_OK;
+    static const int map[FIXED_PREFILL_TENSOR_COUNT] = {
+        [FIXED_PREFILL_HIDDEN_IN] = T_hidden_in, [FIXED_PREFILL_RMS1] = T_rms1,
+        [FIXED_PREFILL_Q_MATMUL_SPLIT] = T_q_matmul_split, [FIXED_PREFILL_Q_CODE] = T_q,
+        [FIXED_PREFILL_K_MATMUL_SPLIT] = T_k_matmul_split, [FIXED_PREFILL_K_CODE] = T_k,
+        [FIXED_PREFILL_V_MATMUL_SPLIT] = T_v_matmul_split, [FIXED_PREFILL_V_OUT] = T_v_out,
+        [FIXED_PREFILL_Q_ROPE_SWAP] = T_q_rope_swap, [FIXED_PREFILL_Q_ROPE_SIGNED] = T_q_rope_signed,
+        [FIXED_PREFILL_Q_ROPE_COS] = T_q_rope_cos, [FIXED_PREFILL_Q_ROPE_SIN] = T_q_rope_sin,
+        [FIXED_PREFILL_Q_ROPE] = T_q_rope, [FIXED_PREFILL_K_ROPE_SWAP] = T_k_rope_swap,
+        [FIXED_PREFILL_K_ROPE_SIGNED] = T_k_rope_signed, [FIXED_PREFILL_K_ROPE_COS] = T_k_rope_cos,
+        [FIXED_PREFILL_K_ROPE_SIN] = T_k_rope_sin, [FIXED_PREFILL_K_OUT] = T_k_out,
+        [FIXED_PREFILL_QK] = T_qk, [FIXED_PREFILL_SCALED_QK] = T_scaled_qk,
+        [FIXED_PREFILL_ATTENTION_PROBS] = T_attention_probs,
+        [FIXED_PREFILL_AV] = T_av, [FIXED_PREFILL_O_IN_2D] = T_o_in_2d,
+        [FIXED_PREFILL_O_CODE] = T_o, [FIXED_PREFILL_RESIDUAL1] = T_residual1,
+        [FIXED_PREFILL_RMS2] = T_rms2, [FIXED_PREFILL_GATE_CODE] = T_gate,
+        [FIXED_PREFILL_UP_CODE] = T_up, [FIXED_PREFILL_GATE_SIGMOID] = T_gate_sigmoid,
+        [FIXED_PREFILL_SILU] = T_silu, [FIXED_PREFILL_SILU_PRODUCT] = T_silu_product,
+        [FIXED_PREFILL_DOWN_CODE] = T_down, [FIXED_PREFILL_HIDDEN_OUT] = T_hidden_out,
+        [FIXED_PREFILL_COS] = T_cos, [FIXED_PREFILL_SIN] = T_sin,
+    };
+    struct fixed_prefill_config c;
+    memset(&c, 0, sizeof(c));
+    c.weights = b->w; c.gamma1 = b->gamma1; c.gamma2 = b->gamma2; c.bias1 = b->norm_bias1; c.bias2 = b->norm_bias2;
+    c.rope_sign = b->rope_sign; c.q_bias = b->q_bias; c.k_bias = b->k_bias; c.v_bias = b->v_bias;
+    c.cos = b->cos; c.sin = b->sin; c.q_bias_encoding = b->bias_q; c.k_bias_encoding = b->bias_k;
+    c.v_bias_encoding = b->bias_v; c.k8 = b->k8; c.v8 = b->v8; c.epsilon = b->epsilon;
+    c.attention_scale_code = b->attention_scale_code;
+    for (int i = 0; i < FIXED_PREFILL_TENSOR_COUNT; ++i) {
+        if (i == FIXED_PREFILL_ATTENTION_SCALE) c.tensor[i] = b->attention_scale_encoding;
+        else if (i == FIXED_PREFILL_SCALED_QK_NFC) {
+            if (prefill_encoding(table, encodings, "scaled_qk_nfc", &c.tensor[i])) return DECODER_BLOCK_FORMAT;
+        } else if (i == FIXED_PREFILL_MASK) {
+            if (prefill_encoding(table, encodings, "mask", &c.tensor[i])) return DECODER_BLOCK_FORMAT;
+        } else if (i == FIXED_PREFILL_MASK_NFC) {
+            if (prefill_encoding(table, encodings, "mask_nfc", &c.tensor[i])) return DECODER_BLOCK_FORMAT;
+        } else if (i == FIXED_PREFILL_MASKED_QK) {
+            if (prefill_encoding(table, encodings, "masked_qk", &c.tensor[i])) return DECODER_BLOCK_FORMAT;
+        } else if (i == FIXED_PREFILL_MASKED_QK_NCF) {
+            if (prefill_encoding(table, encodings, "masked_qk_ncf", &c.tensor[i])) return DECODER_BLOCK_FORMAT;
+        } else c.tensor[i] = b->graphs[PREFILL].t[map[i]];
+    }
+    const size_t hidden_count = (size_t)DECODER_BLOCK_BATCH * HIDDEN;
+    const size_t kv_count = (size_t)DECODER_BLOCK_BATCH * KV;
+    size_t hidden_bytes, kv_bytes;
+    if (size_bytes(hidden_count, sizeof(*b->prefill_hidden), &hidden_bytes) ||
+        size_bytes(kv_count, sizeof(*b->prefill_keys), &kv_bytes)) return DECODER_BLOCK_RESOURCE;
+    b->prefill_hidden = memalign(128, hidden_bytes);
+    b->prefill_keys = memalign(128, kv_bytes);
+    b->prefill_values = memalign(128, kv_bytes);
+    if (!b->prefill_hidden || !b->prefill_keys || !b->prefill_values) return DECODER_BLOCK_RESOURCE;
+    return fixed_prefill_create(&c, &b->prefill);
+}
+#endif
 
 int fixed_block_create(const void *weights, size_t weight_bytes, const void *profile, size_t profile_bytes,
                        struct fixed_block **out) {
@@ -345,17 +458,33 @@ int fixed_block_create(const void *weights, size_t weight_bytes, const void *pro
     int status = load_profile(b, profile, profile_bytes);
     if (!status) {
         const size_t rows = b->capacity;
-        b->keys = malloc(rows * KV * sizeof *b->keys);
-        b->values = malloc(rows * KV * sizeof *b->values);
-        b->k8_rows = memalign(128, rows * KV);
-        b->v8_rows = memalign(128, rows * KV);
-        b->k_sums = malloc(rows * KV_HEADS * sizeof *b->k_sums);
+        size_t kv_codes, kv_bytes, sum_codes, sum_bytes;
+        if (size_bytes(rows, KV, &kv_codes) || size_bytes(kv_codes, sizeof(*b->keys), &kv_bytes) ||
+            size_bytes(rows, KV_HEADS, &sum_codes) || size_bytes(sum_codes, sizeof(*b->k_sums), &sum_bytes)) {
+            status = DECODER_BLOCK_RESOURCE;
+        }
+        if (!status) {
+            b->keys = calloc(1, kv_bytes);
+            b->values = calloc(1, kv_bytes);
+            b->k8_rows = memalign(128, kv_codes);
+            b->v8_rows = memalign(128, kv_codes);
+            b->k_sums = calloc(1, sum_bytes);
+        }
         if (!b->keys || !b->values || !b->k8_rows || !b->v8_rows || !b->k_sums) {
             status = DECODER_BLOCK_RESOURCE;
         } else {
+            memset(b->k8_rows, 0, kv_codes);
+            memset(b->v8_rows, 0, kv_codes);
             status = load_weights(b, weights);
             if (!status) status = build_tables(b);
             if (!status) status = fixed_projector_create(&b->projector);
+#ifdef DECODER_BLOCK_FIXED_T512
+            if (!status) {
+                const uint32_t encodings = get32((const uint8_t *)profile + 20);
+                const uint8_t *table = (const uint8_t *)profile + HEADER_BYTES;
+                status = create_prefill(b, table, encodings);
+            }
+#endif
         }
     }
     if (status) {
@@ -492,6 +621,58 @@ static int run_one(struct fixed_block *b, unsigned expected, const float *hidden
 
 int fixed_block_run(struct fixed_block *b, unsigned expected, unsigned rows,
                     const float *hidden, uint16_t *output) {
-    if (rows != 1) return DECODER_BLOCK_ARGUMENT;
-    return run_one(b, expected, hidden, output);
+    if (rows == 1) return run_one(b, expected, hidden, output);
+#ifdef DECODER_BLOCK_FIXED_T512
+    if (rows == DECODER_BLOCK_BATCH) {
+        if (!b || !b->prefill || !hidden || !output || expected || b->length) return DECODER_BLOCK_ARGUMENT;
+        for (size_t i = 0; i < (size_t)DECODER_BLOCK_BATCH * HIDDEN; ++i)
+            if (!isfinite(hidden[i])) return DECODER_BLOCK_NONFINITE;
+        const int status = fixed_prefill_run(b->prefill, hidden, b->prefill_hidden, b->prefill_keys, b->prefill_values);
+        if (status) return status;
+        const size_t kv_codes = (size_t)DECODER_BLOCK_BATCH * KV;
+        memcpy(b->keys, b->prefill_keys, kv_codes * sizeof(*b->keys));
+        memcpy(b->values, b->prefill_values, kv_codes * sizeof(*b->values));
+        const struct fixed_encoding *t = b->graphs[STATEFUL].t;
+        for (size_t g = 0; g < KV_HEADS; ++g)
+            for (size_t row = 0; row < DECODER_BLOCK_BATCH; ++row) {
+                const size_t at = (g * b->capacity + row) * HEAD;
+                fixed_narrow(b->keys + row * KV + g * HEAD, HEAD, t[T_k_expand], b->k8, b->k8_rows + at);
+            }
+        for (size_t g = 0; g < KV_HEADS; ++g)
+            for (size_t row = 0; row < DECODER_BLOCK_BATCH; ++row) {
+                const size_t at = (g * b->capacity + row) * HEAD;
+                fixed_narrow(b->values + row * KV + g * HEAD, HEAD, t[T_v_expand], b->v8, b->v8_rows + at);
+            }
+        for (size_t g = 0; g < KV_HEADS; ++g)
+            for (size_t row = 0; row < DECODER_BLOCK_BATCH; ++row) {
+                const size_t at = (g * b->capacity + row) * HEAD;
+                int32_t sum = 0;
+                for (size_t d = 0; d < HEAD; ++d) sum += b->k8_rows[at + d];
+                b->k_sums[g * b->capacity + row] = sum;
+            }
+        memcpy(output, b->prefill_hidden, (size_t)DECODER_BLOCK_BATCH * HIDDEN * sizeof(*output));
+        b->length = DECODER_BLOCK_BATCH;
+        return DECODER_BLOCK_OK;
+    }
+#endif
+    return DECODER_BLOCK_ARGUMENT;
 }
+
+#if defined(DECODER_BLOCK_FIXED_T512) && defined(FIXED_PREFILL_TEST_HOOKS)
+uint64_t fixed_block_test_state_digest(const struct fixed_block *b) {
+    if (!b) return 0;
+    uint64_t hash = UINT64_C(1469598103934665603);
+#define HASH_BYTES(pointer, count) do { \
+    const uint8_t *bytes_ = (const uint8_t *)(pointer); \
+    for (size_t i_ = 0; i_ < (count); ++i_) { hash ^= bytes_[i_]; hash *= UINT64_C(1099511628211); } \
+} while (0)
+    HASH_BYTES(b->keys, (size_t)b->capacity * KV * sizeof(*b->keys));
+    HASH_BYTES(b->values, (size_t)b->capacity * KV * sizeof(*b->values));
+    HASH_BYTES(b->k8_rows, (size_t)b->capacity * KV);
+    HASH_BYTES(b->v8_rows, (size_t)b->capacity * KV);
+    HASH_BYTES(b->k_sums, (size_t)b->capacity * KV_HEADS * sizeof(*b->k_sums));
+    HASH_BYTES(&b->length, sizeof(b->length));
+#undef HASH_BYTES
+    return hash;
+}
+#endif

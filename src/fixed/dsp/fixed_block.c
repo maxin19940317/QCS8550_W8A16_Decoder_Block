@@ -422,7 +422,7 @@ static void rope(struct fixed_block *b, const struct fixed_encoding *t, const ui
     fixed_add(s->by_cos, t[by_cos], s->by_sin, t[by_sin], n, n, out, y);
 }
 
-int fixed_block_run(struct fixed_block *b, unsigned expected, const float *hidden, uint16_t *output) {
+static int run_one(struct fixed_block *b, unsigned expected, const float *hidden, uint16_t *output) {
     if (!b || !hidden || !output || expected != b->length || expected >= b->capacity || expected < b->rope_first ||
         expected - b->rope_first >= b->rope_rows || (!expected && !b->has_first))
         return DECODER_BLOCK_ARGUMENT;
@@ -488,4 +488,10 @@ int fixed_block_run(struct fixed_block *b, unsigned expected, const float *hidde
     b->length = expected + 1;
     FIXED_LAP(COMMIT);
     return DECODER_BLOCK_OK;
+}
+
+int fixed_block_run(struct fixed_block *b, unsigned expected, unsigned rows,
+                    const float *hidden, uint16_t *output) {
+    if (rows != 1) return DECODER_BLOCK_ARGUMENT;
+    return run_one(b, expected, hidden, output);
 }

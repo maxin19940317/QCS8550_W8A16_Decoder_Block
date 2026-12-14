@@ -12,9 +12,10 @@ int fixed_block_create(const void *weights, size_t weight_bytes, const void *pro
 void fixed_block_destroy(struct fixed_block *block);
 // Replaces the history with `rows` encoded KV rows of 128 codes each.
 int fixed_block_write_kv(struct fixed_block *block, unsigned rows, const uint16_t *k, const uint16_t *v);
-// `expected` must be the current length and lie inside the RoPE range of the profile. A failed call
-// changes neither the output, the KV nor the length.
-int fixed_block_run(struct fixed_block *block, unsigned expected, const float *hidden, uint16_t *output);
+// `expected` must be the current length and lie inside the RoPE range of the profile. Ordinary fixed
+// builds accept one row per call. A failed call changes neither the output, the KV nor the length.
+int fixed_block_run(struct fixed_block *block, unsigned expected, unsigned rows,
+                    const float *hidden, uint16_t *output);
 // Only an already committed prefix can be retained.
 int fixed_block_truncate(struct fixed_block *block, unsigned length);
 unsigned fixed_block_length(const struct fixed_block *block);

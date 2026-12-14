@@ -23,11 +23,13 @@ static unsigned char *load(const char *path, int *bytes) {
 
 static float hidden[896];
 static uint16_t y[896], y_before[896], k[128], v[128], k_read[256], v_read[256];
+static float hidden512[512 * 896];
+static uint16_t y512[512 * 896], y512_before[512 * 896];
 static struct decoder_block_response reply;
 
-#define RUN(expected, rows, y_bytes) \
-    CHECK(qcs_decoder_block_run(h, expected, rows, (const unsigned char *)hidden, sizeof hidden, (unsigned char *)y, \
-                                y_bytes, (unsigned char *)&reply, sizeof reply) == AEE_SUCCESS)
+#define RUN(expected, rows, hidden_ptr, hidden_bytes, y_ptr, y_bytes) \
+    CHECK(qcs_decoder_block_run(h, expected, rows, (const unsigned char *)(hidden_ptr), hidden_bytes, \
+                                (unsigned char *)(y_ptr), y_bytes, (unsigned char *)&reply, sizeof reply) == AEE_SUCCESS)
 
 int main(int argc, char **argv) {
     CHECK(argc == 3);
@@ -35,24 +37,34 @@ int main(int argc, char **argv) {
     unsigned char *weights = load(argv[1], &wn), *profile = load(argv[2], &cn);
     remote_handle64 h;
     CHECK(qcs_decoder_block_open("", &h) == AEE_SUCCESS);
-    RUN(0, 1, sizeof y);
+    RUN(0, 1, hidden, sizeof hidden, y, sizeof y);
     CHECK(reply.status == DECODER_BLOCK_ARGUMENT);
     CHECK(qcs_decoder_block_load(h, weights, wn - 4, profile, cn, &status) == AEE_SUCCESS && status);
     CHECK(qcs_decoder_block_load(h, weights, wn, profile, cn, &status) == AEE_SUCCESS && !status);
     CHECK(qcs_decoder_block_load(h, weights, wn, profile, cn, &status) == AEE_SUCCESS && status);
 
     for (int i = 0; i < 896; ++i) hidden[i] = (float)(i % 13 - 6) / 7.0f;
-    RUN(0, 1, sizeof y);
+    RUN(0, 1, hidden, sizeof hidden, y, sizeof y);
     CHECK(reply.status == DECODER_BLOCK_OK && reply.length == 1 && reply.backend == DECODER_BLOCK_FIXED &&
           reply.workers == DECODER_BLOCK_FIXED_WORKERS && reply.magic == DECODER_BLOCK_MAGIC);
     memcpy(y_before, y, sizeof y);
-    RUN(1, 2, sizeof y);  // One token per call.
-    CHECK(reply.status == DECODER_BLOCK_ARGUMENT && reply.length == 1);
-    RUN(1, 1, sizeof y - 2);
-    CHECK(reply.status == DECODER_BLOCK_ARGUMENT && reply.length == 1);
+    RUN(1, 2, hidden, sizeof hidden, y, sizeof y);  // One token per call.
+    CHECK(reply.status == DECODER_BLOCK_ARGUMENT && reply.length == 1 && !reply.backend && !reply.workers);
+    CHECK(!memcmp(y, y_before, sizeof y));
+    RUN(1, 1, hidden, sizeof hidden - 4, y, sizeof y);
+    CHECK(reply.status == DECODER_BLOCK_ARGUMENT && reply.length == 1 && !reply.backend && !reply.workers &&
+          !memcmp(y, y_before, sizeof y));
+    RUN(1, 1, hidden, sizeof hidden, y, sizeof y - 2);
+    CHECK(reply.status == DECODER_BLOCK_ARGUMENT && reply.length == 1 && !reply.backend && !reply.workers);
+    CHECK(!memcmp(y, y_before, sizeof y));
+    memset(y512, 0xa5, sizeof y512);
+    memcpy(y512_before, y512, sizeof y512);
+    RUN(1, 512, hidden512, sizeof hidden512, y512, sizeof y512);
+    CHECK(reply.status == DECODER_BLOCK_ARGUMENT && reply.length == 1 && !reply.backend && !reply.workers);
+    CHECK(!memcmp(y512, y512_before, sizeof y512));
     hidden[0] = INFINITY;
-    RUN(1, 1, sizeof y);
-    CHECK(reply.status == DECODER_BLOCK_NONFINITE && reply.length == 1 && !reply.backend);
+    RUN(1, 1, hidden, sizeof hidden, y, sizeof y);
+    CHECK(reply.status == DECODER_BLOCK_NONFINITE && reply.length == 1 && !reply.backend && !reply.workers);
     CHECK(!memcmp(y, y_before, sizeof y));
 
     CHECK(qcs_decoder_block_read_kv(h, 1, (unsigned char *)k, sizeof k, (unsigned char *)v, sizeof v) == AEE_SUCCESS);

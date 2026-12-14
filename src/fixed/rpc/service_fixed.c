@@ -5,6 +5,8 @@
 #include "fixed_profile.h"
 #include "qcs_decoder_block.h"
 #include <AEEStdErr.h>
+#include <limits.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #ifdef DECODER_BLOCK_PROFILE
@@ -18,6 +20,22 @@ enum { MAX_PROFILE_BYTES = 1 << 20, KV_ROW_BYTES = DECODER_BLOCK_KV * 2 };
 struct session {
     struct fixed_block *block;
 };
+
+static int checked_mul_size(size_t a, size_t b, size_t *out) {
+    if (a && b > SIZE_MAX / a) return 0;
+    *out = a * b;
+    return 1;
+}
+
+static int fixed_shape(int rows, int hidden_n, int y_n) {
+    if (rows != 1 || hidden_n < 0 || y_n < 0) return 0;
+    size_t elements, hidden_bytes, y_bytes;
+    if (!checked_mul_size((size_t)rows, DECODER_BLOCK_HIDDEN, &elements) ||
+        !checked_mul_size(elements, sizeof(float), &hidden_bytes) ||
+        !checked_mul_size(elements, sizeof(uint16_t), &y_bytes) || hidden_bytes > INT_MAX || y_bytes > INT_MAX)
+        return 0;
+    return hidden_n == (int)hidden_bytes && y_n == (int)y_bytes;
+}
 
 int qcs_decoder_block_open(const char *uri, remote_handle64 *handle) {
     (void)uri;
@@ -53,9 +71,10 @@ int qcs_decoder_block_run(remote_handle64 handle, int expected, int rows, const 
     struct decoder_block_response reply = {.magic = DECODER_BLOCK_MAGIC, .version = DECODER_BLOCK_VERSION,
                                            .status = DECODER_BLOCK_ARGUMENT};
     if (s && s->block) {
-        if (expected >= 0 && rows == 1 && hidden_n == DECODER_BLOCK_HIDDEN * 4 && y_n == DECODER_BLOCK_HIDDEN * 2 &&
-            !((uintptr_t)hidden & 3) && !((uintptr_t)y & 1)) {
-            reply.status = fixed_block_run(s->block, expected, (const float *)hidden, (uint16_t *)y);
+        if (expected >= 0 && fixed_shape(rows, hidden_n, y_n) && !((uintptr_t)hidden & 3) &&
+            !((uintptr_t)y & 1)) {
+            reply.status = fixed_block_run(s->block, (unsigned)expected, (unsigned)rows, (const float *)hidden,
+                                           (uint16_t *)y);
             if (reply.status == DECODER_BLOCK_OK) {
                 reply.backend = DECODER_BLOCK_FIXED;
                 reply.workers = DECODER_BLOCK_FIXED_WORKERS;

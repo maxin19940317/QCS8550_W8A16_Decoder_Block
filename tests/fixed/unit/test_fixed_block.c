@@ -40,16 +40,26 @@ int main(int argc, char **argv) {
 
     CHECK(fixed_block_create(weights, weight_bytes, c512, short_bytes, &block) == DECODER_BLOCK_OK);
     for (int i = 0; i < 896; ++i) hidden[i] = (float)((i % 17) - 8) / 9.0f;
-    CHECK(fixed_block_run(block, 1, hidden, output) == DECODER_BLOCK_ARGUMENT && !fixed_block_length(block));
-    CHECK(fixed_block_run(block, 0, hidden, output) == DECODER_BLOCK_OK && fixed_block_length(block) == 1);
-    CHECK(fixed_block_run(block, 1, hidden, output) == DECODER_BLOCK_OK && fixed_block_length(block) == 2);
+    CHECK(fixed_block_run(block, 1, 1, hidden, output) == DECODER_BLOCK_ARGUMENT && !fixed_block_length(block));
+    CHECK(fixed_block_run(block, 0, 1, hidden, output) == DECODER_BLOCK_OK && fixed_block_length(block) == 1);
+    CHECK(fixed_block_run(block, 1, 1, hidden, output) == DECODER_BLOCK_OK && fixed_block_length(block) == 2);
     fixed_block_read_kv(block, k_before, v_before);
     memcpy(again, output, sizeof output);
 
+    const unsigned before = fixed_block_length(block);
+    CHECK(fixed_block_run(block, before, 2, hidden, output) == DECODER_BLOCK_ARGUMENT);
+    CHECK(fixed_block_length(block) == before && !memcmp(output, again, sizeof output));
+    fixed_block_read_kv(block, k, v);
+    CHECK(!memcmp(k, k_before, before * 128 * 2) && !memcmp(v, v_before, before * 128 * 2));
+    CHECK(fixed_block_run(block, before, 512, hidden, output) == DECODER_BLOCK_ARGUMENT);
+    CHECK(fixed_block_length(block) == before && !memcmp(output, again, sizeof output));
+    fixed_block_read_kv(block, k, v);
+    CHECK(!memcmp(k, k_before, before * 128 * 2) && !memcmp(v, v_before, before * 128 * 2));
+
     hidden[5] = NAN;
-    CHECK(fixed_block_run(block, 2, hidden, output) == DECODER_BLOCK_NONFINITE);
+    CHECK(fixed_block_run(block, 2, 1, hidden, output) == DECODER_BLOCK_NONFINITE);
     hidden[5] = 0.5f;
-    CHECK(fixed_block_run(block, 3, hidden, output) == DECODER_BLOCK_ARGUMENT);
+    CHECK(fixed_block_run(block, 3, 1, hidden, output) == DECODER_BLOCK_ARGUMENT);
     CHECK(fixed_block_length(block) == 2 && !memcmp(output, again, sizeof output));
     fixed_block_read_kv(block, k, v);
     CHECK(!memcmp(k, k_before, 2 * 128 * 2) && !memcmp(v, v_before, 2 * 128 * 2));
@@ -58,12 +68,12 @@ int main(int argc, char **argv) {
     CHECK(fixed_block_write_kv(block, 513, k, v) == DECODER_BLOCK_ARGUMENT && fixed_block_length(block) == 2);
     CHECK(fixed_block_write_kv(block, 1, k_before, v_before) == DECODER_BLOCK_OK);
     for (int i = 0; i < 896; ++i) hidden[i] = (float)((i % 17) - 8) / 9.0f;
-    CHECK(fixed_block_run(block, 1, hidden, output) == DECODER_BLOCK_OK && !memcmp(output, again, sizeof output));
+    CHECK(fixed_block_run(block, 1, 1, hidden, output) == DECODER_BLOCK_OK && !memcmp(output, again, sizeof output));
     fixed_block_destroy(block);
 
     // A profile runs only inside its RoPE range.
     CHECK(fixed_block_create(weights, weight_bytes, c4096, long_bytes, &block) == DECODER_BLOCK_OK);
-    CHECK(fixed_block_run(block, 0, hidden, output) == DECODER_BLOCK_ARGUMENT && !fixed_block_length(block));
+    CHECK(fixed_block_run(block, 0, 1, hidden, output) == DECODER_BLOCK_ARGUMENT && !fixed_block_length(block));
     fixed_block_destroy(block);
     puts("fixed block: PASS");
     return 0;

@@ -10,7 +10,7 @@
   "scenes": {
     "short": {"capacity": 512, "initial_length": 0, "final_length": 512, "calls": [{"phase": "measured", "rows": 1, "count": 512}]},
     "long": {"capacity": 4096, "initial_length": 3968, "final_length": 4096, "calls": [{"phase": "measured", "rows": 1, "count": 128}]},
-    "prefill": {"initial_length": 0, "final_length": 513, "calls": [{"phase": "measured", "rows": 512, "count": 1}, {"phase": "next", "rows": 1, "count": 1}], "status": "Q3_PENDING"}
+    "prefill": {"capacity": 4096, "kv_encoding_profile": "c4096", "initial_length": 0, "final_length": 513, "calls": [{"phase": "measured", "rows": 512, "count": 1}, {"phase": "next", "rows": 1, "count": 1}], "status": "Q3_PENDING"}
   },
   "collection": {
     "mode": "formal",

@@ -36,7 +36,47 @@
 #if defined(DECODER_BLOCK_PF_AB) && (defined(DECODER_BLOCK_MT_AB) || defined(DECODER_BLOCK_ATTN_AB))
 #error "only one AB switch per build"
 #endif
+#if defined(DECODER_BLOCK_T512_PROJ_AB) || defined(DECODER_BLOCK_T512_PREFILL_64)
+enum { DECODER_BLOCK_PF_MAX = 64, DECODER_BLOCK_PF_TILE = 64 };
+#else
 enum { DECODER_BLOCK_PF_MAX = 32, DECODER_BLOCK_PF_TILE = 64 };
+#endif
+#endif
+
+#if defined(DECODER_BLOCK_T512_PROJ_AB) || defined(DECODER_BLOCK_T512_PREFILL_64)
+#if !defined(DECODER_BLOCK_HMX) || !defined(DECODER_BLOCK_PFB)
+#error "64-row T512 prefill requires HMX and prefill blocks"
+#endif
+#endif
+#if defined(DECODER_BLOCK_T512_PROJ_AB) || defined(DECODER_BLOCK_T512_PROJ_OPT)
+#define DECODER_BLOCK_T512_PROJECTION 1
+#if !defined(DECODER_BLOCK_HMX) || !defined(DECODER_BLOCK_PFB) || !defined(DECODER_BLOCK_TAIL_EXACT)
+#error "T512 projection optimization requires HMX, prefill blocks and exact scaling"
+#endif
+#endif
+#ifdef DECODER_BLOCK_T512_PROJ_AB
+#if !defined(DECODER_BLOCK_PROFILE) || DECODER_BLOCK_PREFILL_BLOCK != 32 || \
+    defined(DECODER_BLOCK_T512_PREFILL_64) || defined(DECODER_BLOCK_T512_PROJ_OPT) || defined(DECODER_BLOCK_T512_PREP) || \
+    defined(DECODER_BLOCK_PF_AB) || defined(DECODER_BLOCK_MT_AB) || defined(DECODER_BLOCK_FF_AB) || \
+    defined(DECODER_BLOCK_T512_ATTN_AB) || defined(DECODER_BLOCK_ATTN_AB)
+#error "T512 projection A/B needs its own 32-row profile build"
+#endif
+enum { DECODER_BLOCK_T512_PROJ_32, DECODER_BLOCK_T512_PROJ_64, DECODER_BLOCK_T512_PROJ_REUSE,
+       DECODER_BLOCK_T512_PROJ_NARROW, DECODER_BLOCK_T512_PROJ_PREP, DECODER_BLOCK_T512_PROJ_INPUT,
+       DECODER_BLOCK_T512_PROJ_MODES };
+#endif
+#if defined(DECODER_BLOCK_T512_ATTN_AB) || defined(DECODER_BLOCK_T512_PROJ_AB) || \
+    defined(DECODER_BLOCK_T512_SWIGLU_AB) || defined(DECODER_BLOCK_T512_NORM_AB) || defined(DECODER_BLOCK_T512_QK16_AB)
+#define DECODER_BLOCK_T512_PROFILE_AB 1
+#endif
+#if defined(DECODER_BLOCK_T512_PROJ_AB) || defined(DECODER_BLOCK_T512_PREP)
+#define DECODER_BLOCK_T512_PREP_WORKERS 1
+#if DECODER_BLOCK_GATE_UP_WORKERS != 4 || !defined(DECODER_BLOCK_PFB) || defined(DECODER_BLOCK_MT_AB)
+#error "T512 preparation requires prefill blocks and the four-worker pool"
+#endif
+#endif
+#if defined(DECODER_BLOCK_T512_ROPE_PAR) && !defined(DECODER_BLOCK_T512_PREP_WORKERS)
+#error "parallel T512 bias and RoPE require the T512 preparation workers"
 #endif
 
 // Parts for SwiGLU and the down input quantization in block prefill; 1 keeps them on the calling
@@ -62,6 +102,25 @@ enum { DECODER_BLOCK_PF_MAX = 32, DECODER_BLOCK_PF_TILE = 64 };
 #if defined(DECODER_BLOCK_FF_AUDIT) && !defined(DECODER_BLOCK_FF)
 #error "DECODER_BLOCK_FF_AUDIT requires the FFN split"
 #endif
+#ifdef DECODER_BLOCK_T512_SWIGLU_AB
+#if !defined(DECODER_BLOCK_PROFILE) || !defined(DECODER_BLOCK_FF) || !defined(DECODER_BLOCK_PFB) || \
+    defined(DECODER_BLOCK_T512_ATTN_AB) || defined(DECODER_BLOCK_T512_PROJ_AB) || \
+    defined(DECODER_BLOCK_PF_AB) || defined(DECODER_BLOCK_FF_AB) || defined(DECODER_BLOCK_MT_AB) || \
+    defined(DECODER_BLOCK_T512_SWIGLU_HVX) || defined(DECODER_BLOCK_T512_SWIGLU_RECIP)
+#error "T512 SwiGLU A/B needs its own profile build with the FFN split"
+#endif
+#endif
+#if defined(DECODER_BLOCK_T512_SWIGLU_RECIP) && !defined(DECODER_BLOCK_T512_SWIGLU_HVX)
+#error "T512 SwiGLU reciprocal requires the HVX SwiGLU build"
+#endif
+enum { DECODER_BLOCK_SWIGLU_SCALAR, DECODER_BLOCK_SWIGLU_EXP, DECODER_BLOCK_SWIGLU_RECIP,
+       DECODER_BLOCK_T512_SWIGLU_MODES };
+#if defined(DECODER_BLOCK_T512_SWIGLU_AB) || defined(DECODER_BLOCK_T512_SWIGLU_HVX)
+#define DECODER_BLOCK_SWIGLU_HVX_ENABLED 1
+#if !defined(DECODER_BLOCK_FF) || !defined(DECODER_BLOCK_PFB)
+#error "T512 HVX SwiGLU requires block prefill and the FFN split"
+#endif
+#endif
 // Threads that share the attention heads; 1 keeps attention on the calling thread. Rows attending to
 // fewer than DECODER_BLOCK_ATTN_PARALLEL_ROWS positions stay on the calling thread. Profile builds
 // charge a split attention entirely to the QK segment.
@@ -85,6 +144,78 @@ enum { DECODER_BLOCK_PF_MAX = 32, DECODER_BLOCK_PF_TILE = 64 };
 #if defined(DECODER_BLOCK_ATTN_FORCE_SCALAR) || defined(DECODER_BLOCK_ATTN_AB) || defined(DECODER_BLOCK_ATTN_AUDIT) || defined(DECODER_BLOCK_MT_AB)
 #error "the attention split supports only the fixed HVX attention"
 #endif
+#endif
+#if defined(DECODER_BLOCK_T512_ATTN_AB) || defined(DECODER_BLOCK_T512_ATTN_BATCH)
+#define DECODER_BLOCK_T512_ATTN 1
+#if DECODER_BLOCK_ATTN_WORKERS < 2 || !defined(DECODER_BLOCK_PFB)
+#error "T512 attention batching requires prefill blocks and attention workers"
+#endif
+#if defined(DECODER_BLOCK_T512_ATTN_AB) && (!defined(DECODER_BLOCK_PROFILE) || defined(DECODER_BLOCK_T512_ATTN_BATCH) || defined(DECODER_BLOCK_PF_AB) || defined(DECODER_BLOCK_FF_AB))
+#error "T512 attention A/B needs its own profile build"
+#endif
+enum { DECODER_BLOCK_T512_ATTN_ROW, DECODER_BLOCK_T512_ATTN_DISPATCH, DECODER_BLOCK_T512_ATTN_PAIR,
+       DECODER_BLOCK_T512_ATTN_QUAD, DECODER_BLOCK_T512_ATTN_OCT, DECODER_BLOCK_T512_ATTN_MODES };
+#if defined(DECODER_BLOCK_T512_ATTN_AB) || DECODER_BLOCK_T512_ATTN_BATCH >= 4
+#define DECODER_BLOCK_T512_ATTN_OCT_ENABLED 1
+#endif
+#endif
+#if defined(DECODER_BLOCK_T512_SOFTMAX_HVX) && !defined(DECODER_BLOCK_T512_ATTN_BATCH)
+#error "T512 HVX softmax requires an explicit batched attention mode"
+#endif
+#if defined(DECODER_BLOCK_T512_NORM_AB) || defined(DECODER_BLOCK_T512_ATTN_RECIP) || \
+    defined(DECODER_BLOCK_T512_AV16_HMX)
+#define DECODER_BLOCK_T512_NORM_RECIP_ENABLED 1
+#if !defined(DECODER_BLOCK_T512_ATTN_BATCH)
+#error "T512 attention normalization requires batched attention"
+#endif
+#endif
+#if defined(DECODER_BLOCK_T512_NORM_AB) && (!defined(DECODER_BLOCK_PROFILE) || \
+    defined(DECODER_BLOCK_T512_ATTN_RECIP) || defined(DECODER_BLOCK_T512_ATTN_AB) || \
+    defined(DECODER_BLOCK_T512_SWIGLU_AB) || defined(DECODER_BLOCK_T512_PROJ_AB) || \
+    defined(DECODER_BLOCK_PF_AB) || defined(DECODER_BLOCK_FF_AB) || defined(DECODER_BLOCK_MT_AB))
+#error "T512 attention normalization A/B requires a dedicated profile build"
+#endif
+#if defined(DECODER_BLOCK_T512_QK16_AB) || defined(DECODER_BLOCK_T512_QK16_HMX) || \
+    defined(DECODER_BLOCK_T512_AV16_SCALAR) || defined(DECODER_BLOCK_T512_AV16_HMX)
+#define DECODER_BLOCK_T512_QK16_ENABLED 1
+#if !defined(DECODER_BLOCK_HMX) || !defined(DECODER_BLOCK_T512_PREFILL_64) || !defined(DECODER_BLOCK_T512_ATTN_BATCH)
+#error "T512 HMX QK16 requires HMX, 64-row T512 prefill and batched attention"
+#endif
+#if defined(DECODER_BLOCK_T512_AV16_SCALAR) && \
+    (defined(DECODER_BLOCK_T512_QK16_AB) || defined(DECODER_BLOCK_T512_QK16_HMX) || \
+     defined(DECODER_BLOCK_T512_AV16_HMX))
+#error "T512 scalar AV16 selects QK16 and cannot be combined with another QK16 mode"
+#endif
+#if defined(DECODER_BLOCK_T512_AV16_HMX) && \
+    (defined(DECODER_BLOCK_T512_QK16_AB) || defined(DECODER_BLOCK_T512_QK16_HMX))
+#error "T512 HMX AV16 selects QK16 and cannot be combined with another QK16 mode"
+#endif
+#if defined(DECODER_BLOCK_T512_AV16_SCALAR) || defined(DECODER_BLOCK_T512_AV16_HMX)
+#define DECODER_BLOCK_T512_AV16_ENABLED 1
+#endif
+#endif
+#if defined(DECODER_BLOCK_T512_AV16_TIMING) && \
+    (!defined(DECODER_BLOCK_PROFILE) || !defined(DECODER_BLOCK_T512_AV16_HMX))
+#error "AV16 timing requires a profile HMX AV16 build"
+#endif
+#if defined(DECODER_BLOCK_T512_AV16_P16_HVX) && !defined(DECODER_BLOCK_T512_AV16_HMX)
+#error "HVX P16 requires the experimental HMX AV16 path"
+#endif
+#if defined(DECODER_BLOCK_T512_AV16_FUSED_P16) && \
+    (!defined(DECODER_BLOCK_T512_AV16_P16_HVX) || !defined(DECODER_BLOCK_T512_SOFTMAX_HVX))
+#error "fused P16 requires HVX P16 and HVX softmax"
+#endif
+#if defined(DECODER_BLOCK_T512_AV16_SOFTMAX_DETAIL) && \
+    (!defined(DECODER_BLOCK_T512_AV16_TIMING) || !defined(DECODER_BLOCK_T512_AV16_FUSED_P16) || \
+     DECODER_BLOCK_ATTN_WORKERS != 4)
+#error "AV16 softmax detail requires four-worker fused P16 timing"
+#endif
+#if defined(DECODER_BLOCK_T512_QK16_AB) && (!defined(DECODER_BLOCK_PROFILE) || \
+    defined(DECODER_BLOCK_T512_QK16_HMX) || defined(DECODER_BLOCK_T512_ATTN_AB) || \
+    defined(DECODER_BLOCK_T512_NORM_AB) || defined(DECODER_BLOCK_T512_SWIGLU_AB) || \
+    defined(DECODER_BLOCK_T512_PROJ_AB) || defined(DECODER_BLOCK_PF_AB) || \
+    defined(DECODER_BLOCK_FF_AB) || defined(DECODER_BLOCK_MT_AB))
+#error "T512 HMX QK16 A/B requires a dedicated profile build"
 #endif
 // DECODER_BLOCK_FF_AUDIT counters of one call: rows recomputed on one thread and how they compared.
 enum { DECODER_BLOCK_FF_CHECKED, DECODER_BLOCK_FF_MISMATCH, DECODER_BLOCK_FF_ZERO_SCALE, DECODER_BLOCK_FF_SUBNORMAL_SCALE, DECODER_BLOCK_FF_COUNTERS };
@@ -118,6 +249,37 @@ enum {
 enum {
     DECODER_BLOCK_SEG_QKV_PREP, DECODER_BLOCK_SEG_QKV_LINEAR, DECODER_BLOCK_SEG_BIAS_ROPE, DECODER_BLOCK_SEG_QK, DECODER_BLOCK_SEG_SOFTMAX, DECODER_BLOCK_SEG_AV,
     DECODER_BLOCK_SEG_O, DECODER_BLOCK_SEG_FFN_PREP, DECODER_BLOCK_SEG_GATE_UP, DECODER_BLOCK_SEG_SWIGLU, DECODER_BLOCK_SEG_DOWN_QUANT, DECODER_BLOCK_SEG_DOWN, DECODER_BLOCK_SEG_COMMIT,
+    // Breakdown of the projection segments above (QKV_LINEAR, O, GATE_UP, DOWN): these overlap them and
+    // add no time of their own. They are zero without DECODER_BLOCK_HMX.
+    DECODER_BLOCK_SEG_PROJ_PACK, DECODER_BLOCK_SEG_PROJ_MOVE, DECODER_BLOCK_SEG_PROJ_HMX,
+    DECODER_BLOCK_SEG_PROJ_READBACK, DECODER_BLOCK_SEG_PROJ_TAIL,
+    DECODER_BLOCK_SEG_PROJ_CLEAR,     // accumulator clears, split out of PROJ_HMX
+    DECODER_BLOCK_SEG_O_QUANT,        // attention output copy and quantization before O
+    DECODER_BLOCK_SEG_DOWN_RESIDUAL,  // residual add and finiteness check after down
+#ifdef DECODER_BLOCK_T512_PROJ_AB
+    DECODER_BLOCK_SEG_INPUT_CHECK,
+#endif
+#ifdef DECODER_BLOCK_T512_SWIGLU_AB
+    // Worker-time sums, nested within SWIGLU. Do not add them to wall time.
+    DECODER_BLOCK_SEG_SWIGLU_EXP_WORKERS, DECODER_BLOCK_SEG_SWIGLU_FINISH_WORKERS,
+    DECODER_BLOCK_SEG_SWIGLU_QUANT_WORKERS,
+#endif
+#ifdef DECODER_BLOCK_T512_NORM_AB
+    DECODER_BLOCK_SEG_ATTN_NORM_WORKERS,  // worker-time sum nested within QK
+#endif
+#ifdef DECODER_BLOCK_T512_QK16_AB
+    // These also add up to the QK16 portion of the attention interval.
+    DECODER_BLOCK_SEG_QK16_KEY, DECODER_BLOCK_SEG_QK16_QUERY,
+    DECODER_BLOCK_SEG_QK16_HMX, DECODER_BLOCK_SEG_QK16_RESTORE,
+#endif
+#ifdef DECODER_BLOCK_T512_AV16_TIMING
+    // Nested diagnostic ticks, not additional exclusive segments. Worker sums overlap.
+    DECODER_BLOCK_SEG_AV16_V_QUANT, DECODER_BLOCK_SEG_AV16_V_PACK, DECODER_BLOCK_SEG_AV16_QK,
+    DECODER_BLOCK_SEG_AV16_WORKER_WALL, DECODER_BLOCK_SEG_AV16_SOFTMAX_WORKERS,
+    DECODER_BLOCK_SEG_AV16_P16_WORKERS, DECODER_BLOCK_SEG_AV16_P_PACK,
+    DECODER_BLOCK_SEG_AV16_HMX, DECODER_BLOCK_SEG_AV16_RESTORE,
+    DECODER_BLOCK_SEG_AV16_TAIL, DECODER_BLOCK_SEG_AV16_DIVIDE, DECODER_BLOCK_SEG_AV16_FINAL_WALL,
+#endif
     DECODER_BLOCK_SEGMENTS,
 };
 
@@ -126,10 +288,45 @@ enum { DECODER_BLOCK_ATTN_SCALAR, DECODER_BLOCK_ATTN_VECTOR, DECODER_BLOCK_ATTN_
 // DECODER_BLOCK_ATTN_AUDIT: maxima over all heads and rows of one call, candidate against scalar on equal inputs.
 enum { DECODER_BLOCK_AUDIT_QK_ABS, DECODER_BLOCK_AUDIT_QK_REL, DECODER_BLOCK_AUDIT_PROB_ABS, DECODER_BLOCK_AUDIT_AV_REL, DECODER_BLOCK_AUDIT_ATT_REL, DECODER_BLOCK_AUDITS };
 
+#ifdef DECODER_BLOCK_PROFILE
+// expf coverage counters of one call. The thresholds come from an exhaustive sweep of the v73 libm on the
+// simulator: below EXP_SKIP_LOW expf returns +0 and above EXP_SKIP_HIGH it returns 0x3fd9c7dc, so those
+// arguments could be replaced without calling expf. Counting only; the call itself is unchanged.
+enum { DECODER_BLOCK_EXP_SOFTMAX, DECODER_BLOCK_EXP_SWIGLU, DECODER_BLOCK_EXP_KINDS };
+#ifdef DECODER_BLOCK_T512_AV16_SOFTMAX_DETAIL
+enum {
+    DECODER_AV16_DETAIL_MAX, DECODER_AV16_DETAIL_SHORT, DECODER_AV16_DETAIL_PREP,
+    DECODER_AV16_DETAIL_QH, DECODER_AV16_DETAIL_FALLBACK, DECODER_AV16_DETAIL_PACK,
+    DECODER_AV16_DETAIL_TAIL, DECODER_AV16_DETAIL_TOTAL, DECODER_AV16_DETAIL_ROWS,
+    DECODER_AV16_DETAIL_SHORT_ROWS, DECODER_AV16_DETAIL_LONG_ROWS, DECODER_AV16_DETAIL_ELEMENTS,
+    DECODER_AV16_DETAIL_TAIL_ELEMENTS, DECODER_AV16_DETAIL_FALLBACK_ROWS,
+    DECODER_AV16_DETAIL_RESERVED0, DECODER_AV16_DETAIL_RESERVED1, DECODER_AV16_DETAIL_FIELDS
+};
+enum { DECODER_AV16_DETAIL_WORKERS = 4 };
+#endif
+#define DECODER_BLOCK_EXP_SKIP_LOW (-88.029686f)
+#define DECODER_BLOCK_EXP_SKIP_HIGH (88.0297012f)
+#define DECODER_BLOCK_EXP_COUNT(calls, skippable, kind, argument) do { \
+    (calls)[kind]++; \
+    if ((argument) < DECODER_BLOCK_EXP_SKIP_LOW || (argument) > DECODER_BLOCK_EXP_SKIP_HIGH) \
+        (skippable)[kind]++; \
+} while (0)
+#endif
+
 struct decoder_block_response {
     uint32_t magic, version, status, backend, workers, length;
 #ifdef DECODER_BLOCK_PROFILE
     uint64_t ticks[DECODER_BLOCK_SEGMENTS];
+    uint64_t exp_calls[DECODER_BLOCK_EXP_KINDS], exp_skippable[DECODER_BLOCK_EXP_KINDS];
+#ifdef DECODER_BLOCK_T512_AV16_SOFTMAX_DETAIL
+    uint64_t av16_detail[DECODER_AV16_DETAIL_WORKERS][DECODER_AV16_DETAIL_FIELDS];
+#endif
+#ifdef DECODER_BLOCK_T512_PROFILE_AB
+    uint64_t attn_jobs, attn_wait_ticks;
+#endif
+#ifdef DECODER_BLOCK_T512_PROJ_AB
+    uint64_t proj_packs, proj_narrow;
+#endif
 #endif
 #ifdef DECODER_BLOCK_ATTN_AUDIT
     float audit[DECODER_BLOCK_AUDITS];
@@ -148,6 +345,31 @@ unsigned decoder_block_length(const struct decoder_block *block);
 void decoder_block_export(const struct decoder_block *block, float *key, float *value);
 #ifdef DECODER_BLOCK_PROFILE
 const uint64_t *decoder_block_ticks(const struct decoder_block *block);
+// [0] is the softmax and [1] the SwiGLU: calls and how many the skip rules would replace.
+const uint64_t *decoder_block_exp_calls(const struct decoder_block *block);
+const uint64_t *decoder_block_exp_skippable(const struct decoder_block *block);
+#ifdef DECODER_BLOCK_T512_AV16_SOFTMAX_DETAIL
+const uint64_t *decoder_block_av16_detail(const struct decoder_block *block);
+#endif
+#endif
+#ifdef DECODER_BLOCK_T512_ATTN_AB
+int decoder_block_set_t512_attn(struct decoder_block *block, int mode);
+#endif
+#ifdef DECODER_BLOCK_T512_NORM_AB
+int decoder_block_set_t512_norm(struct decoder_block *block, int mode);
+#endif
+#ifdef DECODER_BLOCK_T512_QK16_AB
+int decoder_block_set_t512_qk16(struct decoder_block *block, int mode);
+#endif
+#ifdef DECODER_BLOCK_T512_PROJ_AB
+int decoder_block_set_t512_proj(struct decoder_block *block, int mode);
+void decoder_block_t512_proj_profile(const struct decoder_block *block, struct decoder_block_response *reply);
+#endif
+#ifdef DECODER_BLOCK_T512_SWIGLU_AB
+int decoder_block_set_t512_swiglu(struct decoder_block *block, int mode);
+#endif
+#ifdef DECODER_BLOCK_T512_PROFILE_AB
+void decoder_block_t512_attn_profile(const struct decoder_block *block, struct decoder_block_response *reply);
 #endif
 #ifdef DECODER_BLOCK_PF_AB
 int decoder_block_set_prefill_block(struct decoder_block *block, int tokens);

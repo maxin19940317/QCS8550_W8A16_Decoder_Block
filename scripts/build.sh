@@ -9,7 +9,7 @@ usage() {
 }
 [[ $# -ge 1 ]] || usage
 # --profile pairs the segment-timing DSP build with the attribution host.
-host_src=benchmark.c; profile=(); route=dynamic_a16_v1; hmx=1; linear_option=
+host_src=benchmark.c; profile=(); route=dynamic_a16_v1; hmx=1; linear_option=; swiglu_hvx=
 for arg in "${@:2}"; do
     case $arg in
         --profile) host_src=profile.c; profile+=(-DDECODER_BLOCK_PROFILE) ;;
@@ -22,6 +22,18 @@ for arg in "${@:2}"; do
         -DDECODER_BLOCK_MT_COMBO_GU=[24]|-DDECODER_BLOCK_MT_COMBO_DN=[24]) profile+=("$arg") ;;
         -DDECODER_BLOCK_FFN_WORKERS=1|-DDECODER_BLOCK_FFN_WORKERS=4|-DDECODER_BLOCK_FFN_DECODE|-DDECODER_BLOCK_FF_AB|-DDECODER_BLOCK_FF_AUDIT) profile+=("$arg") ;;
         -DDECODER_BLOCK_PF_AB|-DDECODER_BLOCK_PREFILL_BLOCK=1|-DDECODER_BLOCK_PREFILL_BLOCK=8|-DDECODER_BLOCK_PREFILL_BLOCK=32) profile+=("$arg") ;;
+        -DDECODER_BLOCK_QNT_EXACT) profile+=("$arg") ;;
+        -DDECODER_BLOCK_TAIL_EXACT) profile+=("$arg") ;;
+        -DDECODER_BLOCK_RES_EXACT) profile+=("$arg") ;;
+        -DDECODER_BLOCK_T512_ATTN_AB|-DDECODER_BLOCK_T512_ATTN_BATCH=[1234]) profile+=("$arg") ;;
+        -DDECODER_BLOCK_T512_NORM_AB|-DDECODER_BLOCK_T512_ATTN_RECIP) profile+=("$arg") ;;
+        -DDECODER_BLOCK_T512_QK16_AB|-DDECODER_BLOCK_T512_QK16_HMX|-DDECODER_BLOCK_T512_AV16_SCALAR|-DDECODER_BLOCK_T512_AV16_HMX) profile+=("$arg") ;;
+        -DDECODER_BLOCK_T512_AV16_TIMING|-DDECODER_BLOCK_T512_AV16_P16_HVX|-DDECODER_BLOCK_T512_AV16_FUSED_P16|-DDECODER_BLOCK_T512_AV16_SOFTMAX_DETAIL) profile+=("$arg") ;;
+        -DDECODER_BLOCK_T512_SWIGLU_AB|-DDECODER_BLOCK_T512_SWIGLU_HVX) swiglu_hvx=1; profile+=("$arg") ;;
+        -DDECODER_BLOCK_FFN_HMX_TILE_FUSION) swiglu_hvx=1; profile+=("$arg") ;;
+        -DDECODER_BLOCK_T512_SWIGLU_RECIP) profile+=("$arg") ;;
+        -DDECODER_BLOCK_T512_SOFTMAX_HVX) swiglu_hvx=1; profile+=("$arg") ;;
+        -DDECODER_BLOCK_T512_PROJ_AB|-DDECODER_BLOCK_T512_PREFILL_64|-DDECODER_BLOCK_T512_PROJ_OPT=[12]|-DDECODER_BLOCK_T512_PREP|-DDECODER_BLOCK_T512_ROPE_PAR) profile+=("$arg") ;;
         -DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16) route=qnn_aligned_fixed_a16_v1; profile+=("$arg") ;;
         *) usage ;;
     esac
@@ -53,11 +65,12 @@ flags=("${opt[@]}" -fno-vectorize -fno-slp-vectorize -std=gnu99 -Wall -Wextra -W
 includes=("-I$(win "$out")" "-I$(win "$common")" "-I$(win "$dsp")" "-I$(win "$host")"
           "-I$(win "$sdk/incs")" "-I$(win "$sdk/incs/stddef")"
           "-I$(win "$sdk/rtos/qurt/computev73/include")" "-I$(win "$sdk/rtos/qurt/computev73/include/qurt")")
+[[ ! $swiglu_hvx ]] || includes+=("-I$(win "$sdk/libs/qhl_hvx/inc")")
 "$rpc/qaic/Ubuntu/qaic" -I "$sdk/incs" -o "$out" "$common/qcs_decoder_block.idl"
 if [[ $route == dynamic_a16_v1 ]]; then
     sources=("$dsp/decoder_block.c" "$rpc_src/service.c" "$common/linear_hvx.c"
              "$dsp/quantize_amax.c" "$dsp/quantize_values.c" "$dsp/scale_output.c")
-    headers=("$common/"{decoder_block.h,linear_hvx.h} "$dsp/"{attention_hvx.h,attention_split.h,ffn_parallel.h,worker_pool.h,linear_hmx.h,kernels.h})
+    headers=("$common/"{decoder_block.h,linear_hvx.h} "$dsp/"{attention_hvx.h,attention_split.h,ffn_parallel.h,prefill_prepare.h,worker_pool.h,linear_hmx.h,kernels.h,exact_fp32.h,swiglu_hvx.h,softmax_hvx.h})
 else
     sources=("$rpc_src/service_fixed.c" "$dsp/fixed_block.c" "$dsp/fixed_kernels.c"
              "$dsp/fixed_project.c" "$dsp/fixed_attention.c" "$common/linear_hvx.c")
@@ -75,6 +88,17 @@ e7ffdccc39cb313b923f3ebd548407c99e546ec9dec798f590502e79ed1d3262  $hexkl_lib
 SUMS
     sources+=("$dsp/linear_hmx.c")
     extra=("$hexkl_lib"); libs=("$(win "$hexkl_lib")")
+fi
+if [[ $swiglu_hvx ]]; then
+    qh_hvx=$sdk/libs/qhl_hvx/prebuilt/hexagon_toolv19_v73/libqhmath_hvx.a
+    qh=$sdk/libs/qhl/prebuilt/hexagon_toolv19_v73/libqhmath.a
+    sha256sum --quiet -c - <<SUMS
+1372502c7373173ba5d1e7ed604b35df03011aa5846250c65fc58e0a01d7eb9c  $sdk/libs/qhl_hvx/inc/qhmath_hvx/qhmath_hvx.h
+7d2395e46d0f54d2b614296922ad1c6de20d0321b1255a889e97468b3b3525ef  $qh_hvx
+528742f61525a7ab62fd60c9af4ea811cf5843ee36a9a4bbc1f1f5b8c3e7a6fb  $qh
+SUMS
+    extra+=("$sdk/libs/qhl_hvx/inc/qhmath_hvx/qhmath_hvx.h" "$qh_hvx" "$qh")
+    libs+=("$(win "$qh_hvx")" "$(win "$qh")")
 fi
 objects=()
 for file in "${sources[@]}"; do

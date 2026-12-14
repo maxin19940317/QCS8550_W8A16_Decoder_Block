@@ -10,3 +10,7 @@ for name in codec linear; do
         "$root/tests/fixed/unit/test_qnn_$name.cpp" -o "$out/$name"
     "$out/$name"
 done
+gcc -std=c11 -O2 -ffp-contract=off -Wall -Wextra -Werror -I"$root/src/fixed/dsp" \
+    "$root/src/fixed/dsp/fixed_prefill_softmax.c" "$root/tests/fixed/unit/test_prefill_softmax.c" -lm \
+    -o "$out/prefill_softmax"
+"$out/prefill_softmax"

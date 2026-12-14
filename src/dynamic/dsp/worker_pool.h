@@ -7,11 +7,17 @@
 #include "kernels.h"
 #include <qurt.h>
 #include <stdlib.h>
+#ifdef DECODER_BLOCK_T512_PROFILE_AB
+#include <HAP_perf.h>
+#endif
 #ifdef DECODER_BLOCK_HMX
 #include <math.h>
 #endif
 #ifdef DECODER_BLOCK_FF
 #include "ffn_parallel.h"
+#endif
+#ifdef DECODER_BLOCK_T512_PREP_WORKERS
+#include "prefill_prepare.h"
 #endif
 #if DECODER_BLOCK_ATTN_WORKERS > 1
 #include "attention_split.h"
@@ -23,6 +29,7 @@ enum { DECODER_BLOCK_MT_MAX = 4, DECODER_BLOCK_MT_STACK = 8192 };
 // Scaling and the finiteness check of HMX sums, split by output columns.
 struct decoder_block_tail {
     const int64_t *sum;             // [tokens][count]
+    const int32_t *sum32;           // the same sums as INT32, or NULL when one does not fit
     const float *scale, *a_scales;  // per output, per token
     float *y;
     int tokens, count, stride;
@@ -34,7 +41,21 @@ static void decoder_block_tail_part(const struct decoder_block_tail *tail, int p
     int bad = 0;
     for (int t = 0; t < tail->tokens; ++t) {
         float *y = tail->y + (size_t)t * tail->stride + begin;
-        decoder_scale_output(tail->sum + (size_t)t * tail->count + begin, tail->scale + begin, tail->a_scales[t], n, y);
+        const float *d = tail->scale + begin;
+#ifdef DECODER_BLOCK_TAIL_EXACT
+        const int32_t *s32 = tail->sum32 ? tail->sum32 + (size_t)t * tail->count + begin : NULL;
+        if (s32 && !(((uintptr_t)s32 | (uintptr_t)d | (uintptr_t)y) & 127)) {
+            bad |= decoder_scale_output_hvx(s32, d, tail->a_scales[t], n, y);
+            continue;
+        }
+#ifdef DECODER_BLOCK_T512_PROJECTION
+        if (!tail->sum) {
+            bad = 1;
+            break;
+        }
+#endif
+#endif
+        decoder_scale_output(tail->sum + (size_t)t * tail->count + begin, d, tail->a_scales[t], n, y);
         for (int i = 0; i < n; ++i) bad |= !isfinite(y[i]);
     }
     tail->nonfinite[part] = bad;
@@ -57,11 +78,23 @@ struct decoder_block_job {
 #ifdef DECODER_BLOCK_FF
     const struct decoder_block_ff *ff;  // non-NULL selects the FFN split instead of a projection
 #endif
+#ifdef DECODER_BLOCK_T512_PREP_WORKERS
+    const struct decoder_block_prep *prep;
+#ifdef DECODER_BLOCK_T512_ROPE_PAR
+    const struct decoder_block_rope_job *rope;
+#endif
+#endif
 #if DECODER_BLOCK_ATTN_WORKERS > 1
     const struct decoder_block_attn *attn;  // non-NULL selects the attention split instead of a projection
 #endif
+#ifdef DECODER_BLOCK_T512_PROFILE_AB
+    uint64_t *attn_wait_ticks;
+#endif
 #ifdef DECODER_BLOCK_HMX
     const struct decoder_block_tail *tail;  // non-NULL selects the HMX output tail
+#endif
+#ifdef DECODER_BLOCK_FFN_HMX_TILE_FUSION
+    const struct decoder_block_ffn_tile *ffn_tile;
 #endif
 };
 
@@ -81,6 +114,18 @@ struct decoder_block_pool {
 };
 
 static void decoder_block_part_run(const struct decoder_block_job *j, int part, uint8_t *low, int8_t *high) {
+#ifdef DECODER_BLOCK_T512_PREP_WORKERS
+    if (j->prep) {
+        decoder_block_prepare_part(j->prep, part, j->parts);
+        return;
+    }
+#ifdef DECODER_BLOCK_T512_ROPE_PAR
+    if (j->rope) {
+        decoder_block_rope_part(j->rope, part, j->parts);
+        return;
+    }
+#endif
+#endif
 #ifdef DECODER_BLOCK_HMX
     if (j->tail) {
         decoder_block_tail_part(j->tail, part, j->parts);
@@ -90,6 +135,12 @@ static void decoder_block_part_run(const struct decoder_block_job *j, int part, 
 #ifdef DECODER_BLOCK_FF
     if (j->ff) {
         decoder_block_ff_part(j->ff, part, j->parts);
+        return;
+    }
+#endif
+#ifdef DECODER_BLOCK_FFN_HMX_TILE_FUSION
+    if (j->ffn_tile) {
+        decoder_block_ffn_tile_part(j->ffn_tile, part, j->parts);
         return;
     }
 #endif
@@ -192,7 +243,13 @@ static void decoder_block_pool_run(struct decoder_block_pool *pool, const struct
         qurt_sem_up(&pool->worker[i]->start);
     }
     decoder_block_part_run(job, 0, low, high);
+#ifdef DECODER_BLOCK_T512_PROFILE_AB
+    const uint64_t wait_start = job->attn_wait_ticks ? HAP_perf_get_qtimer_count() : 0;
+#endif
     for (int i = 0; i + 1 < job->parts; ++i) qurt_sem_down(&pool->worker[i]->done);
+#ifdef DECODER_BLOCK_T512_PROFILE_AB
+    if (job->attn_wait_ticks) *job->attn_wait_ticks += HAP_perf_get_qtimer_count() - wait_start;
+#endif
 }
 #endif
 #endif

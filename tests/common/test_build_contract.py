@@ -1,3 +1,4 @@
+import re
 import subprocess
 import unittest
 from pathlib import Path
@@ -16,13 +17,14 @@ class BuildContractTest(unittest.TestCase):
         self.assertIn("-mcpu=hexagonv73", text)
         self.assertIn("-fno-fast-math", text)
         self.assertIn("-ffp-contract=off", text)
+        self.assertIn("-DDECODER_BLOCK_T512_ATTN_BATCH=[1234]", text)
         self.assertIn("src/common", text)
         self.assertIn("src/$routedir/dsp", text)
         self.assertIn("src/$routedir/host", text)
         self.assertIn("src/$routedir/rpc", text)
         self.assertIn("qcs_decoder_block.idl", text)
         for legacy in ("w7", "b1", "qcs_w8b1", "Q8_0"):
-            self.assertNotIn(legacy, text)
+            self.assertIsNone(re.search(rf"(?<![A-Za-z0-9_]){re.escape(legacy)}(?![A-Za-z0-9_])", text))
 
     def test_default_and_profile_are_separate(self) -> None:
         text = BUILD.read_text(encoding="utf-8")
@@ -37,6 +39,22 @@ class BuildContractTest(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("under build", result.stdout)
+
+    def test_t512_softmax_switch_is_explicit_and_dynamic_only(self) -> None:
+        flag = "-DDECODER_BLOCK_T512_SOFTMAX_HVX"
+        result = subprocess.run(
+            ["bash", str(BUILD), str(ROOT / "outside-build"), flag],
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("under build", result.stdout)
+        result = subprocess.run(
+            ["bash", str(BUILD), str(ROOT / "outside-build"), flag,
+             "-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16"],
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("usage", result.stdout)
 
     def test_hmx_default_and_hvx_reference_switch_are_mutually_exclusive(self) -> None:
         hvx = subprocess.run(

@@ -8,5 +8,11 @@ export PYTHONPATH="$root/tools/common:$root/tools/dynamic:$root/tools/fixed:$roo
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 bash tests/dynamic/integration/test_call_guard.sh
 bash tests/dynamic/unit/test_attention_hvx.sh
+bash tests/dynamic/unit/test_quantize_exact.sh
+bash tests/dynamic/unit/test_scale_output_exact.sh
+bash tests/dynamic/unit/test_residual_exact.sh
+bash tests/dynamic/unit/test_rope_par.sh
+bash tests/dynamic/unit/test_swiglu_hvx.sh
+bash tests/dynamic/unit/test_softmax_hvx_host.sh
 bash tests/fixed/integration/test_fixed_service.sh
 bash tests/fixed/unit/test_qnn_codec.sh

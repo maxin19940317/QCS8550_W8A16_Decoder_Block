@@ -10,8 +10,21 @@
 #ifdef FIXED_THREADS
 #include <qurt.h>
 #endif
+#ifdef FIXED_PREFILL_SOFTMAX
+#include "fixed_prefill_softmax.h"
+#endif
 
 enum { PARTS = DECODER_BLOCK_FIXED_WORKERS, STACK = 8192 };
+
+#ifdef FIXED_PREFILL_SOFTMAX
+struct prefill_softmax_job {
+    const uint16_t *scores, *table;
+    uint16_t *probability;
+    size_t entries;
+    int allow_hvx;
+    int *status;
+};
+#endif
 
 struct job {
     const struct fixed_projection *w;
@@ -22,6 +35,9 @@ struct job {
     int64_t *sum;
     const struct fixed_attention *attention;  // non-NULL selects the heads instead of a projection
     const struct fixed_ffn *ffn;              // non-NULL selects SwiGLU instead of a projection
+#ifdef FIXED_PREFILL_SOFTMAX
+    const struct prefill_softmax_job *prefill_softmax;
+#endif
 };
 
 // Scratch of one part.
@@ -46,6 +62,21 @@ struct fixed_projector {
 };
 
 static void run_part(const struct job *j, int index, struct part *scratch) {
+#ifdef FIXED_PREFILL_SOFTMAX
+    if (j->prefill_softmax) {
+        const struct prefill_softmax_job *a = j->prefill_softmax;
+        const size_t rows = DECODER_BLOCK_BATCH;
+        const size_t jobs = DECODER_BLOCK_HIDDEN / DECODER_BLOCK_HEAD * rows;
+        a->status[index] = 0;
+        for (size_t i = index; i < jobs; i += PARTS)
+            if (fixed_prefill_softmax(a->scores + i * rows, i % rows + 1, a->table, a->entries,
+                                      a->allow_hvx, a->probability + i * rows)) {
+                a->status[index] = -1;
+                break;
+            }
+        return;
+    }
+#endif
     if (j->attention) {
 #ifdef DECODER_BLOCK_PROFILE
         for (int i = 0; i < FIXED_ATTENTION_TICKS; ++i) scratch->attention.ticks[i] = 0;
@@ -172,7 +203,7 @@ static void dispatch(struct fixed_projector *p, const struct job *job) {
 void fixed_project(struct fixed_projector *p, const struct fixed_projection *w, const uint16_t *x,
                    struct fixed_encoding in, struct fixed_encoding out, uint16_t *y) {
     for (size_t k = 0; k < w->width; ++k) p->centered[k] = (int16_t)((int32_t)x[k] - 32768);
-    const struct job job = {w, x, p->centered, in, out, y, p->sum, NULL, NULL};
+    const struct job job = {.w = w, .x = x, .centered = p->centered, .in = in, .out = out, .y = y, .sum = p->sum};
     dispatch(p, &job);
 }
 
@@ -191,3 +222,16 @@ void fixed_pool_swiglu(struct fixed_projector *p, const struct fixed_ffn *f) {
     const struct job job = {.ffn = f};
     dispatch(p, &job);
 }
+
+#ifdef FIXED_PREFILL_SOFTMAX
+int fixed_pool_prefill_softmax(struct fixed_projector *p, const uint16_t *scores, const uint16_t *table,
+                               size_t entries, int allow_hvx, uint16_t *probability) {
+    int status[PARTS];
+    const struct prefill_softmax_job softmax = {scores, table, probability, entries, allow_hvx, status};
+    const struct job j = {.prefill_softmax = &softmax};
+    dispatch(p, &j);
+    for (int part = 0; part < PARTS; ++part)
+        if (status[part]) return status[part];
+    return 0;
+}
+#endif

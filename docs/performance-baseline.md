@@ -73,8 +73,8 @@ T512 后续 decode 把有效长度推进到 513。以上为历史记录。
 
 ## 单线程 attention 组合的分段归因
 
-本节测于 attention 并行化之前。当前 HMX 默认组合的同口径分段归因未采集；并行时 profile 构建
-把 QK、softmax、AV 合计记在 QK 段。
+本节测于 attention 并行化之前。并行时 profile 构建把 QK、softmax、AV 合计记在 QK 段。
+当前 HMX 默认组合的 T512 分段见 [同输入 QNN 对照](dynamic/evidence/t512-qnn-comparison.md)。
 
 2026-12-07，提交 `2699412` 的 profile 构建，在验收契约指定的 kalama 设备上采集
 （序列号哈希和 fingerprint 已核对）。每点预热一次、记录五次，取 p50；DSP 分段为
@@ -106,7 +106,7 @@ T512 后续 decode 把有效长度推进到 513。以上为历史记录。
 
 ## 当前瓶颈
 
-当前 HMX 默认组合的瓶颈分布未按该历史表的口径采集。上表（单线程 attention、HVX 投影）中：
+历史 HVX 路线的分段结果如下：
 
 - 长上下文 decode（L=3968）的 QK、softmax、AV 三段合计约占 wall 65.3%，是并行化
   attention 的依据；

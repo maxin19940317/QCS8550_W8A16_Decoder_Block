@@ -101,6 +101,21 @@ int qcs_decoder_block_run(remote_handle64 handle, int expected, int rows,
 #ifdef DECODER_BLOCK_PF_AB
         if (decoder_block_set_prefill_block(s->block, expected >> 16) == DECODER_BLOCK_OK) expected &= 0xffff;
 #endif
+#ifdef DECODER_BLOCK_T512_ATTN_AB
+        if (decoder_block_set_t512_attn(s->block, expected >> 16) == DECODER_BLOCK_OK) expected &= 0xffff;
+#endif
+#ifdef DECODER_BLOCK_T512_NORM_AB
+        if (decoder_block_set_t512_norm(s->block, expected >> 16) == DECODER_BLOCK_OK) expected &= 0xffff;
+#endif
+#ifdef DECODER_BLOCK_T512_QK16_AB
+        if (decoder_block_set_t512_qk16(s->block, expected >> 16) == DECODER_BLOCK_OK) expected &= 0xffff;
+#endif
+#ifdef DECODER_BLOCK_T512_PROJ_AB
+        if (decoder_block_set_t512_proj(s->block, expected >> 16) == DECODER_BLOCK_OK) expected &= 0xffff;
+#endif
+#ifdef DECODER_BLOCK_T512_SWIGLU_AB
+        if (decoder_block_set_t512_swiglu(s->block, expected >> 16) == DECODER_BLOCK_OK) expected &= 0xffff;
+#endif
 #ifdef DECODER_BLOCK_MT_AB
         const int code = expected >> 16;
         int workers = 0;
@@ -129,6 +144,17 @@ int qcs_decoder_block_run(remote_handle64 handle, int expected, int rows,
 #endif
 #ifdef DECODER_BLOCK_PROFILE
                 memcpy(reply.ticks, decoder_block_ticks(s->block), sizeof(reply.ticks));
+                memcpy(reply.exp_calls, decoder_block_exp_calls(s->block), sizeof(reply.exp_calls));
+                memcpy(reply.exp_skippable, decoder_block_exp_skippable(s->block), sizeof(reply.exp_skippable));
+#ifdef DECODER_BLOCK_T512_AV16_SOFTMAX_DETAIL
+                memcpy(reply.av16_detail, decoder_block_av16_detail(s->block), sizeof(reply.av16_detail));
+#endif
+#ifdef DECODER_BLOCK_T512_PROFILE_AB
+                decoder_block_t512_attn_profile(s->block, &reply);
+#endif
+#ifdef DECODER_BLOCK_T512_PROJ_AB
+                decoder_block_t512_proj_profile(s->block, &reply);
+#endif
 #endif
 #ifdef DECODER_BLOCK_ATTN_AUDIT
                 memcpy(reply.audit, decoder_block_audit(s->block), sizeof(reply.audit));

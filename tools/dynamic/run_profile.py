@@ -4,16 +4,25 @@ from pathlib import Path as _Path
 _tools_dirs = [str(_Path(__file__).resolve().parents[1] / _d) for _d in ("common", "dynamic", "fixed")]
 _sys.path[:0] = [_d for _d in _tools_dirs if _d not in _sys.path]
 import argparse
+import hashlib
 import re
 import subprocess
 import uuid
 from pathlib import Path
 
-from run_device import digest, write_call
+from run_device import ENVIRONMENT, digest, write_call
 
 CASES = ("T1-L0", "T128", "T512", "T1-L256", "T1-L3968")
+# DECODER_BLOCK_PF_AB builds run the prefill block arms 1, 8 and 32 tokens and save one output and one
+# K/V file per arm. Only the T512 point is checked here; profile.c owns the full case list.
+PF_AB_ARMS = (0, 1, 2)
+T512_AB_ARMS = {"t512-attn-ab": 5, "t512-proj-ab": 6, "t512-swiglu-ab": 3, "t512-norm-ab": 2, "t512-qk16-ab": 2}
 OUTPUTS = {
     "profile": ["attr.tsv", *(f"{case}.y.f32" for case in CASES)],
+    "pf-ab": ["attr.tsv", *(f"T512.arm{arm}.{kind}" for arm in PF_AB_ARMS for kind in ("y.f32", "kv.bin"))],
+    **{variant: ["attr.tsv", *(f"T512.arm{arm}.{kind}" for arm in range(arms)
+                              for kind in ("y.f32", "kv.bin", "next_y.f32", "next_kv.bin"))]
+       for variant, arms in T512_AB_ARMS.items()},
 }
 
 
@@ -31,6 +40,8 @@ def run(args):
         **{name: args.inputs / name for name in
            ("weights.bin", "constants.bin", "hidden_short.f32", "hidden_long.f32")},
     }
+    if args.variant in T512_AB_ARMS:
+        files["hidden_next.f32"] = args.inputs / "hidden_next.f32"
     local = {name: digest(path) for name, path in files.items()}
     identity = (args.build / "build-identity.txt").read_text()
     if any(f"{local[n]}  {n}\n" not in identity for n in ("decoder_block_host", "libqcs_decoder_block_skel.so")):
@@ -56,6 +67,12 @@ def run(args):
     lines = props.stdout.splitlines()
     if len(lines) != 3 or lines[0] != "kalama" or lines[2] != "aarch64":
         raise ValueError("selected device is not the expected kalama")
+    if args.variant in T512_AB_ARMS:
+        serial = call("get-serialno").stdout.strip()
+        if not serial or serial == "unknown":
+            raise ValueError("selected device reports no serial number")
+        (out / "serial.sha256").write_text(hashlib.sha256(serial.encode()).hexdigest() + "\n")
+        write_call(out / "env-before.txt", call("shell", ENVIRONMENT))
     call("shell", f"mkdir {remote} {remote}/attr")
     for name, path in files.items():
         write_call(out / f"push-{name}.txt", call("push", local_path(path), f"{remote}/{name}"))
@@ -75,6 +92,8 @@ def run(args):
         path = out / "raw" / name
         if not path.is_file() or path.stat().st_size == 0:
             raise RuntimeError(f"missing or empty device output: {name}")
+    if args.variant in T512_AB_ARMS:
+        write_call(out / "env-after.txt", call("shell", ENVIRONMENT))
     (out / "completed.txt").write_text("profile\n")
 
 

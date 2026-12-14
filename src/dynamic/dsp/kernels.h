@@ -34,11 +34,24 @@ void p_seg_m3_p2(const int8_t *w, const int16_t *a, int s, int n_out, int64_t *S
 
 // P-TAIL：每输出元素 t1=(FP32)S（一次转换）、p1=d·a_scale、y=t1·p1（两次独立 FP32 乘，禁止 FMA）。
 void decoder_scale_output(const int64_t *S, const float *d, float a_scale, int n_out, float *y);
+// P-TAIL 精确 HVX 变体：读 INT32 和面，与标量路径逐位一致；返回 1 表示存在非有限输出。
+int decoder_scale_output_hvx(const int32_t *S, const float *d, float a_scale, int n_out, float *y);
+// 精确残差相加 y[i] += r[i]，与标量循环逐位一致。返回 1 表示有输出非有限，0 表示全部有限，
+// -1 表示有输入非有限（此时未写入任何元素，调用方须改走标量循环）。n 为 32 的倍数且两缓冲 128 字节对齐。
+int decoder_residual_add_hvx(float *y, const float *r, int n);
 // P-AMAX：一行 K 个 FP32 的绝对值最大值，返回其 binary32 位；含非有限值返回 0xFFFFFFFF。K%32==0，x 128 字节对齐。
 uint32_t decoder_quant_amax(const float *x, int K);
 // P-QNT：量化第二遍，输入预先给定的 amax 位；Q1=HVX（qf32 乘），Q2=标量 C + roundf。aq 128 字节对齐。
 void decoder_quantize_values_hvx(const float *x, uint32_t amax_bits, int K, int16_t *aq, float *a_scale);
 void decoder_quantize_values(const float *x, uint32_t amax_bits, int K, int16_t *aq, float *a_scale);
+// P-QNT 精确 HVX 变体：整数域定点乘，与标量路径逐位一致（不过 qf32）。aq 128 字节对齐。
+void decoder_quantize_values_exact_hvx(const float *x, uint32_t amax_bits, int K, int16_t *aq, float *a_scale);
+// 生产调用点：默认走标量路径；-DDECODER_BLOCK_QNT_EXACT 显式选精确 HVX 变体（两者逐位一致）。
+#ifdef DECODER_BLOCK_QNT_EXACT
+#define DECODER_BLOCK_QNT_VALUES decoder_quantize_values_exact_hvx
+#else
+#define DECODER_BLOCK_QNT_VALUES decoder_quantize_values
+#endif
 // 仅核对取整阶段（p 为 harness 用标量 IEEE 乘算好并限幅的乘积）；不属预算候选。
 void decoder_quantize_round(const float *p, int K, int16_t *aq);
 

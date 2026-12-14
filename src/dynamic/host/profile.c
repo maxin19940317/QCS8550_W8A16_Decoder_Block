@@ -35,6 +35,41 @@ static const struct { unsigned wire, workers; } arms[] = {
 static const struct { unsigned wire, workers; } arms[] = {{1, DECODER_BLOCK_WORKERS}, {DECODER_BLOCK_WORKERS, DECODER_BLOCK_WORKERS}};
 #undef REPEAT_COUNT
 #define REPEAT_COUNT 7  // warm-up plus six, so each of two arms runs first three times
+#elif defined(DECODER_BLOCK_T512_PROJ_AB)
+static const struct { unsigned wire, workers; } arms[] = {
+    {DECODER_BLOCK_T512_PROJ_32, DECODER_BLOCK_WORKERS},
+    {DECODER_BLOCK_T512_PROJ_64, DECODER_BLOCK_WORKERS},
+    {DECODER_BLOCK_T512_PROJ_REUSE, DECODER_BLOCK_WORKERS},
+    {DECODER_BLOCK_T512_PROJ_NARROW, DECODER_BLOCK_WORKERS},
+    {DECODER_BLOCK_T512_PROJ_PREP, DECODER_BLOCK_WORKERS},
+    {DECODER_BLOCK_T512_PROJ_INPUT, DECODER_BLOCK_WORKERS},
+};
+#undef REPEAT_COUNT
+#define REPEAT_COUNT 13  // warm-up plus twelve, so each arm takes every position twice
+#elif defined(DECODER_BLOCK_T512_ATTN_AB)
+static const struct { unsigned wire, workers; } arms[] = {
+    {DECODER_BLOCK_T512_ATTN_ROW, DECODER_BLOCK_WORKERS},
+    {DECODER_BLOCK_T512_ATTN_DISPATCH, DECODER_BLOCK_WORKERS},
+    {DECODER_BLOCK_T512_ATTN_PAIR, DECODER_BLOCK_WORKERS},
+    {DECODER_BLOCK_T512_ATTN_QUAD, DECODER_BLOCK_WORKERS},
+    {DECODER_BLOCK_T512_ATTN_OCT, DECODER_BLOCK_WORKERS},
+};
+#undef REPEAT_COUNT
+#define REPEAT_COUNT 11  // warm-up plus ten, so each arm takes every position twice
+#elif defined(DECODER_BLOCK_T512_NORM_AB) || defined(DECODER_BLOCK_T512_QK16_AB)
+static const struct { unsigned wire, workers; } arms[] = {
+    {0, DECODER_BLOCK_WORKERS}, {1, DECODER_BLOCK_WORKERS},
+};
+#undef REPEAT_COUNT
+#define REPEAT_COUNT 7
+#elif defined(DECODER_BLOCK_T512_SWIGLU_AB)
+static const struct { unsigned wire, workers; } arms[] = {
+    {DECODER_BLOCK_SWIGLU_SCALAR, DECODER_BLOCK_WORKERS},
+    {DECODER_BLOCK_SWIGLU_EXP, DECODER_BLOCK_WORKERS},
+    {DECODER_BLOCK_SWIGLU_RECIP, DECODER_BLOCK_WORKERS},
+};
+#undef REPEAT_COUNT
+#define REPEAT_COUNT 7  // warm-up plus six, so each arm runs first three times
 #elif defined(DECODER_BLOCK_PF_AB)
 static const struct { unsigned wire, workers; } arms[] = {{1, DECODER_BLOCK_WORKERS}, {8, DECODER_BLOCK_WORKERS}, {32, DECODER_BLOCK_WORKERS}};
 #undef REPEAT_COUNT
@@ -45,7 +80,7 @@ static const struct { unsigned wire, workers; } arms[] = {
 #else
 static const struct { unsigned wire, workers; } arms[] = {{0, DECODER_BLOCK_WORKERS}};
 #endif
-#if defined(DECODER_BLOCK_ATTN_AB) || defined(DECODER_BLOCK_MT_AB) || defined(DECODER_BLOCK_PF_AB) || defined(DECODER_BLOCK_FF_AB)
+#if defined(DECODER_BLOCK_ATTN_AB) || defined(DECODER_BLOCK_MT_AB) || defined(DECODER_BLOCK_PF_AB) || defined(DECODER_BLOCK_FF_AB) || defined(DECODER_BLOCK_T512_PROFILE_AB)
 #define HAS_ARMS 1
 #endif
 enum { ARMS = sizeof(arms) / sizeof(arms[0]), PREFIX_ARM = 0 };  // KV does not depend on the arm
@@ -91,7 +126,42 @@ static int truncate_to(remote_handle64 h, unsigned length) {
     return rc || status ? -1 : 0;
 }
 
-static int collect(remote_handle64 h, const float *p1, const float *p2, float *y, FILE *trace) {
+#ifdef DECODER_BLOCK_T512_PROJ_AB
+static int check_nonfinite(remote_handle64 h, unsigned arm, const float *input, float *y) {
+    const unsigned rows = DECODER_BLOCK_BATCH;
+    const size_t count = (size_t)rows * DECODER_BLOCK_HIDDEN;
+    const size_t offsets[] = {0, count / 2, count - 1};
+    const float invalid[] = {NAN, INFINITY, -INFINITY};
+    float *bad = malloc(count * sizeof(float));
+    if (!bad) return -1;
+    memcpy(bad, input, count * sizeof(float));
+    int failed = truncate_to(h, 0);
+    for (unsigned i = 0; !failed && i < sizeof(offsets) / sizeof(offsets[0]); ++i) {
+        struct decoder_block_response reply = {0};
+        int transport = -1;
+        bad[offsets[i]] = invalid[i];
+        for (size_t j = 0; j < count; ++j) y[j] = 17.0f;
+        const int accepted = decoder_block_call(h, arms[arm].wire << 16, 0, rows, arms[arm].workers,
+                                                bad, stage, y, &reply, &transport);
+        failed = accepted || transport || reply.status != DECODER_BLOCK_NONFINITE || reply.length;
+        for (size_t j = 0; !failed && j < count; ++j) failed |= y[j] != 17.0f;
+        bad[offsets[i]] = input[offsets[i]];
+    }
+    free(bad);
+    if (failed) return -1;
+    struct decoder_block_response reply;
+    int64_t elapsed;
+    if (invoke(h, arm, 0, rows, input, y, &reply, &elapsed)) return -1;
+    if (memcmp(y, y + (size_t)(1 + arm) * count, count * sizeof(float))) return -1;
+    fprintf(stderr, "T512 arm %u nonfinite rejection and retry PASS\n", arm);
+    return 0;
+}
+#endif
+
+static int collect(remote_handle64 h, const float *p1, const float *p2, const float *next, float *y, FILE *trace) {
+#ifndef DECODER_BLOCK_T512_PROFILE_AB
+    (void)next;
+#endif
 #ifdef DECODER_BLOCK_ATTN_AUDIT
     static const struct { const char *name; unsigned l, t, from_p2; } cases[] = {
         {"T4-L0", 0, 4, 0}, {"T512-L0", 0, 512, 0}, {"T1-L0", 0, 1, 0}, {"T1-L1", 1, 1, 0},
@@ -100,6 +170,8 @@ static int collect(remote_handle64 h, const float *p1, const float *p2, float *y
         {"T1-L2048", 2048, 1, 1}, {"T1-L3968", 3968, 1, 1}, {"T128-L3968", 3968, 128, 1},
         {"T1-L4095", 4095, 1, 1},
     };
+#elif defined(DECODER_BLOCK_T512_PROFILE_AB)
+    static const struct { const char *name; unsigned l, t, from_p2; } cases[] = {{"T512", 0, 512, 0}};
 #elif defined(DECODER_BLOCK_PF_AB)
     static const struct { const char *name; unsigned l, t, from_p2; } cases[] = {
         {"T1-L0", 0, 1, 0}, {"T128", 0, 128, 0}, {"T512", 0, 512, 0}, {"T1-L256", 256, 1, 0},
@@ -134,6 +206,21 @@ static int collect(remote_handle64 h, const float *p1, const float *p2, float *y
                            y, &reply, &ns)) return -1;
                 fprintf(trace, "%s\t%u\t%u\t%u\t%" PRId64, cases[c].name, rep, cases[c].l, cases[c].t, ns);
                 for (int s = 0; s < DECODER_BLOCK_SEGMENTS; ++s) fprintf(trace, "\t%" PRIu64, reply.ticks[s]);
+#ifdef DECODER_BLOCK_T512_AV16_SOFTMAX_DETAIL
+                for (int p = 0; p < DECODER_AV16_DETAIL_WORKERS; ++p)
+                    for (int f = 0; f < DECODER_AV16_DETAIL_FIELDS; ++f)
+                        fprintf(trace, "\t%" PRIu64, reply.av16_detail[p][f]);
+#endif
+#ifdef DECODER_BLOCK_PROFILE
+                for (int k = 0; k < DECODER_BLOCK_EXP_KINDS; ++k)
+                    fprintf(trace, "\t%" PRIu64 "\t%" PRIu64, reply.exp_calls[k], reply.exp_skippable[k]);
+#endif
+#ifdef DECODER_BLOCK_T512_PROFILE_AB
+                fprintf(trace, "\t%" PRIu64 "\t%" PRIu64, reply.attn_jobs, reply.attn_wait_ticks);
+#endif
+#ifdef DECODER_BLOCK_T512_PROJ_AB
+                fprintf(trace, "\t%" PRIu64 "\t%" PRIu64, reply.proj_packs, reply.proj_narrow);
+#endif
 #ifdef HAS_ARMS
                 fprintf(trace, "\t%u", arm);
 #endif
@@ -167,10 +254,15 @@ static int collect(remote_handle64 h, const float *p1, const float *p2, float *y
         for (unsigned arm = 0; arm < ARMS; ++arm) {
             const unsigned total = cases[c].l + cases[c].t;
             const size_t bytes = (size_t)total * DECODER_BLOCK_KV * 4;
+#ifdef DECODER_BLOCK_T512_PROFILE_AB
+            const size_t storage = bytes + DECODER_BLOCK_KV * 4;
+#else
+            const size_t storage = bytes;
+#endif
             if (truncate_to(h, cases[c].l) ||
                 invoke(h, arm, cases[c].l, cases[c].t, hidden + (size_t)cases[c].l * DECODER_BLOCK_HIDDEN,
                        y, &reply, &ns)) return -1;
-            unsigned char *k = malloc(bytes), *v = malloc(bytes);
+            unsigned char *k = malloc(storage), *v = malloc(storage);
             int failed = !k || !v || qcs_decoder_block_read_kv(h, total, k, bytes, v, bytes);
             char path[64];
             snprintf(path, sizeof(path), "%s.arm%u.kv.bin", cases[c].name, arm);
@@ -179,8 +271,29 @@ static int collect(remote_handle64 h, const float *p1, const float *p2, float *y
             failed = !f || fwrite(k + skip, 1, bytes - skip, f) != bytes - skip ||
                      fwrite(v + skip, 1, bytes - skip, f) != bytes - skip;
             if (f && fclose(f)) failed = 1;
+#ifdef DECODER_BLOCK_T512_PROFILE_AB
+            if (!failed) {
+                failed = invoke(h, arm, total, 1, next, y, &reply, &ns);
+                if (!failed) {
+                    snprintf(path, sizeof(path), "%s.arm%u.next_y.f32", cases[c].name, arm);
+                    f = fopen(path, "wbx");
+                    failed = !f || fwrite(y, sizeof(float), DECODER_BLOCK_HIDDEN, f) != DECODER_BLOCK_HIDDEN;
+                    if (f && fclose(f)) failed = 1;
+                }
+                if (!failed) {
+                    failed = qcs_decoder_block_read_kv(h, total + 1, k, storage, v, storage);
+                    snprintf(path, sizeof(path), "%s.arm%u.next_kv.bin", cases[c].name, arm);
+                    f = failed ? NULL : fopen(path, "wbx");
+                    failed = !f || fwrite(k, 1, storage, f) != storage || fwrite(v, 1, storage, f) != storage;
+                    if (f && fclose(f)) failed = 1;
+                }
+            }
+#endif
             free(k); free(v);
             if (failed) return -1;
+#ifdef DECODER_BLOCK_T512_PROJ_AB
+            if (arm >= DECODER_BLOCK_T512_PROJ_PREP && check_nonfinite(h, arm, p1, y)) return -1;
+#endif
         }
 #endif
         // Leave the session at the prefix so a longer prefix can extend it.
@@ -197,11 +310,50 @@ int main(void) {
     void *c = read_exact("../constants.bin", DECODER_BLOCK_CONSTANT_BYTES);
     float *p1 = read_exact("../hidden_short.f32", (size_t)DECODER_BLOCK_BATCH * DECODER_BLOCK_HIDDEN * 4);
     float *p2 = read_exact("../hidden_long.f32", (size_t)DECODER_BLOCK_CAPACITY * DECODER_BLOCK_HIDDEN * 4);
+    float *next = NULL;
+#ifdef DECODER_BLOCK_T512_PROFILE_AB
+    next = read_exact("../hidden_next.f32", DECODER_BLOCK_HIDDEN * sizeof(float));
+#endif
     float *y = malloc((size_t)(1 + ARMS) * DECODER_BLOCK_BATCH * DECODER_BLOCK_HIDDEN * 4);
     FILE *trace = fopen("attr.tsv", "wx");
     if (!w || !c || !p1 || !p2 || !y || !trace) goto done;
+#ifdef DECODER_BLOCK_T512_PROFILE_AB
+    if (!next) goto done;
+#endif
     fprintf(trace, "case\trep\tL\tT\thost_ns\tqkv_prep\tqkv_linear\tbias_rope\tqk\tsoftmax\tav\t"
                    "o\tffn_prep\tgate_up\tswiglu\tdown_quant\tdown\tcommit"
+                   "\tproj_pack\tproj_move\tproj_hmx\tproj_readback\tproj_tail"
+                   "\tproj_clear\to_quant\tdown_residual"
+#ifdef DECODER_BLOCK_T512_PROJ_AB
+                   "\tinput_check"
+#endif
+#ifdef DECODER_BLOCK_T512_SWIGLU_AB
+                   "\tswiglu_exp_workers\tswiglu_finish_workers\tswiglu_quant_workers"
+#endif
+#ifdef DECODER_BLOCK_T512_NORM_AB
+                   "\tattn_norm_workers"
+#endif
+#ifdef DECODER_BLOCK_T512_QK16_AB
+                   "\tqk16_key\tqk16_query\tqk16_hmx\tqk16_restore"
+#endif
+#ifdef DECODER_BLOCK_T512_AV16_TIMING
+                   "\tav16_v_quant\tav16_v_pack\tav16_qk\tav16_worker_wall"
+                   "\tav16_softmax_workers\tav16_p16_workers\tav16_p_pack"
+                   "\tav16_hmx\tav16_restore\tav16_tail_workers\tav16_divide_workers\tav16_final_wall"
+#endif
+#ifdef DECODER_BLOCK_T512_AV16_SOFTMAX_DETAIL
+                   "\tav16_w0_max\tav16_w0_short\tav16_w0_prep\tav16_w0_qh\tav16_w0_fallback\tav16_w0_pack\tav16_w0_tail\tav16_w0_total\tav16_w0_rows\tav16_w0_short_rows\tav16_w0_long_rows\tav16_w0_elements\tav16_w0_tail_elements\tav16_w0_fallback_rows\tav16_w0_reserved0\tav16_w0_reserved1"
+                   "\tav16_w1_max\tav16_w1_short\tav16_w1_prep\tav16_w1_qh\tav16_w1_fallback\tav16_w1_pack\tav16_w1_tail\tav16_w1_total\tav16_w1_rows\tav16_w1_short_rows\tav16_w1_long_rows\tav16_w1_elements\tav16_w1_tail_elements\tav16_w1_fallback_rows\tav16_w1_reserved0\tav16_w1_reserved1"
+                   "\tav16_w2_max\tav16_w2_short\tav16_w2_prep\tav16_w2_qh\tav16_w2_fallback\tav16_w2_pack\tav16_w2_tail\tav16_w2_total\tav16_w2_rows\tav16_w2_short_rows\tav16_w2_long_rows\tav16_w2_elements\tav16_w2_tail_elements\tav16_w2_fallback_rows\tav16_w2_reserved0\tav16_w2_reserved1"
+                   "\tav16_w3_max\tav16_w3_short\tav16_w3_prep\tav16_w3_qh\tav16_w3_fallback\tav16_w3_pack\tav16_w3_tail\tav16_w3_total\tav16_w3_rows\tav16_w3_short_rows\tav16_w3_long_rows\tav16_w3_elements\tav16_w3_tail_elements\tav16_w3_fallback_rows\tav16_w3_reserved0\tav16_w3_reserved1"
+#endif
+                   "\texp_softmax_calls\texp_softmax_skip\texp_swiglu_calls\texp_swiglu_skip"
+#ifdef DECODER_BLOCK_T512_PROFILE_AB
+                   "\tattn_jobs\tattn_wait_ticks"
+#endif
+#ifdef DECODER_BLOCK_T512_PROJ_AB
+                   "\tproj_packs\tproj_narrow"
+#endif
 #ifdef HAS_ARMS
                    "\tarm"
 #endif
@@ -224,13 +376,13 @@ int main(void) {
     rc = qcs_decoder_block_load(handle, w, DECODER_BLOCK_WEIGHT_BYTES, c, DECODER_BLOCK_CONSTANT_BYTES, &business);
     fprintf(stderr, "load rc=%d status=%d\n", rc, business);
     if (rc || business) goto done;
-    ok = !collect(handle, p1, p2, y, trace);
+    ok = !collect(handle, p1, p2, next, y, trace);
 done:
     if (opened && qcs_decoder_block_close(handle)) {
         fprintf(stderr, "close failed\n");
         ok = 0;
     }
     if (trace && fclose(trace)) ok = 0;
-    free(y); free(p2); free(p1); free(c); free(w);
+    free(y); free(next); free(p2); free(p1); free(c); free(w);
     return ok ? 0 : 1;
 }

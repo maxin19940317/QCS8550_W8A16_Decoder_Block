@@ -9,6 +9,7 @@
 // 行级判定与除法属每行常数项，进入截距、不进斜率。K 为 32 的倍数，x、aq 128 字节对齐。
 #include <math.h>
 #include <string.h>
+#include "exact_fp32.h"
 #include "kernels.h"
 
 static inline float bits2f(uint32_t b) { float f; memcpy(&f, &b, 4); return f; }
@@ -87,6 +88,55 @@ void decoder_quantize_round(const float *p, int K, int16_t *aq) {
     const HVX_Vector *pp = (const HVX_Vector *)p;
     HVX_Vector *pq = (HVX_Vector *)aq;
     for (int i = 0; i < K / 64; i++) pq[i] = Q6_Vh_vpack_VwVw_sat(rnd_vec(pp[2 * i + 1]), rnd_vec(pp[2 * i]));
+}
+
+// 精确 HVX 变体（Q3）：整数域定点乘，与上面的标量 IEEE FP32 路径逐位一致。
+//   标量路径：v = x*id（一次 IEEE FP32 乘，RNE），限幅 ±32767，roundf（半值远离零）。
+//   本变体：把 x 与 id 分解为 24 位有效数，在整数域求 48 位精确乘积，再按 IEEE RNE（guard /
+//   sticky / tie-to-even）舍入到 24 位有效数，得到与标量路径相同的乘积值，最后在整数域做
+//   半值远离零取整与限幅。乘积由 exact_fp32.h 的整数域精确乘给出（不过 qf32），因此与标量路径逐位一致。
+//   零输入与乘积下溢由该原语返回 ±0；次正规输入的结果可能非零，整行回退标量路径。
+//   限幅与取整可交换（限幅界是整数），故先限幅后取整与标量路径等价。
+//   sticky 不设负向变异：乘积不超过 2^15 使 ef <= 142，最终取整的 .5 边界在有效数空间恒为偶数，
+//   省略 sticky 与省略 tie-to-even 最低位只在有效数为奇数时同时生效，而那正是边界减一的位置，
+//   两者给出同一个整数，故 sticky 对 int16 输出不可观测。
+// 负向核对变体见 exact_fp32.h（=1 省略 tie-to-even 最低位，=2 指数偏移错一位）。
+void decoder_quantize_values_exact_hvx(const float *x, uint32_t amax_bits, int K, int16_t *aq, float *a_scale) {
+    float id;
+    if (decoder_quant_prepare_row(amax_bits, K, aq, a_scale, &id)) return;
+    const uint32_t id_bits = f2bits(id);
+    const int eid = (int)((id_bits >> 23) & 0xFFu);
+    if (eid == 0 || eid == 255) {  // id 恒为正的正规数；防御性回退
+        decoder_quantize_values(x, amax_bits, K, aq, a_scale);
+        return;
+    }
+    const HVX_Vector zero = Q6_V_vzero(), one = Q6_V_vsplat_R(1);
+    const HVX_Vector absmask = Q6_V_vsplat_R(0x7FFFFFFF), expmask = Q6_V_vsplat_R(0xFF);
+    const HVX_Vector s23 = Q6_V_vsplat_R(23);
+    const HVX_Vector lim = Q6_V_vsplat_R((int)f2bits(32767.0f)), nlim = Q6_V_vsplat_R((int)f2bits(-32767.0f));
+    const HVX_Vector vid = Q6_V_vsplat_R((int)id_bits);
+    const HVX_Vector *px = (const HVX_Vector *)x;
+    HVX_Vector *pq = (HVX_Vector *)aq;
+    HVX_Vector subnormal = zero;
+    for (int i = 0; i < K / 64; i++) {
+        HVX_Vector w[2];
+        for (int h = 0; h < 2; h++) {
+            const HVX_Vector xv = px[2 * i + h];
+            const HVX_Vector absbits = Q6_V_vand_VV(xv, absmask);
+            const HVX_Vector ex = Q6_V_vand_VV(Q6_Vw_vlsr_VwVw(absbits, s23), expmask);
+            subnormal = Q6_V_vor_VV(subnormal, Q6_V_vand_VV(
+                Q6_V_vmux_QVV(Q6_Q_vcmp_eq_VwVw(ex, zero), one, zero),
+                Q6_V_vmux_QVV(Q6_Q_vcmp_gt_VwVw(absbits, zero), one, zero)));
+            const HVX_Vector p = decoder_exact_mul_sf(xv, vid);
+            w[h] = rnd_vec(Q6_Vsf_vmax_VsfVsf(Q6_Vsf_vmin_VsfVsf(p, lim), nlim));
+        }
+        pq[i] = Q6_Vh_vpack_VwVw_sat(w[1], w[0]);  // 低 32 个半字取 w[0]，高 32 个取 w[1]
+    }
+    int32_t probe[32] __attribute__((aligned(128)));
+    *(HVX_Vector *)probe = subnormal;
+    int any = 0;
+    for (int i = 0; i < 32; i++) any |= probe[i];
+    if (any) decoder_quantize_values(x, amax_bits, K, aq, a_scale);  // 次正规输入整行回退
 }
 
 void decoder_quantize_values(const float *x, uint32_t amax_bits, int K, int16_t *aq, float *a_scale) {

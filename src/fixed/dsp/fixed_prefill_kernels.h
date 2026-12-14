@@ -38,5 +38,9 @@ int fixed_prefill_swiglu_codes(const uint16_t *gate, const uint16_t *up, size_t 
                                const uint16_t *table, struct fixed_encoding silu,
                                struct fixed_encoding up_encoding, struct fixed_encoding out,
                                uint16_t *product);
+int fixed_prefill_swiglu_hvx(const uint16_t *gate, const uint16_t *up, size_t count,
+                             const uint16_t *table, struct fixed_encoding silu,
+                             struct fixed_encoding up_encoding, struct fixed_encoding out,
+                             uint16_t *product);
 
 #endif

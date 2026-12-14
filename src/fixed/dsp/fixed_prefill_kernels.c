@@ -2,6 +2,9 @@
 
 #include <limits.h>
 #include <math.h>
+#ifdef __hexagon__
+#include <hexagon_types.h>
+#endif
 
 static int valid_u16_encoding(struct fixed_encoding e) {
     const int64_t low = e.offset, high = (int64_t)65535 + e.offset;
@@ -213,4 +216,43 @@ int fixed_prefill_swiglu_codes(const uint16_t *gate, const uint16_t *up, size_t 
         product[i] = node_code(silu_real * up_real, out);
     }
     return 0;
+}
+
+int fixed_prefill_swiglu_hvx(const uint16_t *gate, const uint16_t *up, size_t count,
+                             const uint16_t *table, struct fixed_encoding silu,
+                             struct fixed_encoding up_encoding, struct fixed_encoding out,
+                             uint16_t *product) {
+    if (!gate || !up || !table || !product || !count || count > SIZE_MAX / sizeof *product ||
+        !valid_u16_encoding(silu) || !valid_u16_encoding(up_encoding) || !valid_u16_encoding(out))
+        return -1;
+#ifdef __hexagon__
+    if (((uintptr_t)gate | (uintptr_t)up | (uintptr_t)product) & 127) return -1;
+    for (size_t begin = 0; begin < count; begin += 64) {
+        const size_t lanes = count - begin < 64 ? count - begin : 64;
+        uint16_t gate_lanes[64] __attribute__((aligned(128)));
+        uint16_t up_lanes[64] __attribute__((aligned(128)));
+        uint16_t out_lanes[64] __attribute__((aligned(128)));
+        if (lanes == 64) {
+            *(HVX_Vector *)gate_lanes = *(const HVX_Vector *)(gate + begin);
+            *(HVX_Vector *)up_lanes = *(const HVX_Vector *)(up + begin);
+        } else {
+            for (size_t lane = 0; lane < lanes; ++lane) {
+                gate_lanes[lane] = gate[begin + lane];
+                up_lanes[lane] = up[begin + lane];
+            }
+        }
+        for (size_t lane = 0; lane < lanes; ++lane) {
+            const double silu_real = silu.scale * ((int64_t)table[gate_lanes[lane]] + silu.offset);
+            const double up_real = up_encoding.scale * ((int64_t)up_lanes[lane] + up_encoding.offset);
+            out_lanes[lane] = node_code(silu_real * up_real, out);
+        }
+        if (lanes == 64)
+            *(HVX_Vector *)(product + begin) = *(const HVX_Vector *)out_lanes;
+        else
+            for (size_t lane = 0; lane < lanes; ++lane) product[begin + lane] = out_lanes[lane];
+    }
+    return 0;
+#else
+    return fixed_prefill_swiglu_codes(gate, up, count, table, silu, up_encoding, out, product);
+#endif
 }

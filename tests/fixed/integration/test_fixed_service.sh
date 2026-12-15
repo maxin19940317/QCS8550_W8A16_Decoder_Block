@@ -106,3 +106,10 @@ gcc -std=gnu99 -O1 -g -ffp-contract=off -Wall -Wextra -Werror -D_POSIX_C_SOURCE=
     "$root/tests/fixed/unit/test_fixed_block.c" -lm -o "$out/block-t512"
 "$out/block-t512" "$out/fixed_weights.bin" "$out/fixed_c512.bin" "$out/fixed_c4096.bin" \
     "$out/fixed_t512.bin" "$out/fixed_t512_graph1_and_2.bin"
+
+for dump_id in 1 7 17; do
+    gcc "${common_t512[@]}" -DFIXED_PREFILL_TEST_HOOKS -DDECODER_BLOCK_FIXED_NEXT_DUMP=$dump_id \
+        "${t512_sources[@]}" "$root/tests/fixed/unit/test_fixed_next_dump_atomic.c" \
+        -lm -o "$out/next-dump-atomic-$dump_id"
+    "$out/next-dump-atomic-$dump_id" "$out/fixed_weights.bin" "$out/fixed_t512.bin"
+done

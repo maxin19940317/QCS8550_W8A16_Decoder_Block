@@ -2,7 +2,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../../.." && pwd -P)
 sidecar=${FIXED_T512_SIDECAR:-"$root/build/task-8b-device-sidecar"}
-reference_root=${FIXED_T512_RMS_REFERENCE:-"$root/build/task-8c-rms-reference"}
+reference_root=${FIXED_T512_RMS_REFERENCE:-"$root/build/task-8e-next-reference"}
 profile=$sidecar/input/fixed_t512.bin
 hidden=$sidecar/input/hidden_short.f32
 reference=$reference_root/prefill.rms1.u16

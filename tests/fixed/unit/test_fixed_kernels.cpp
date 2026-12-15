@@ -74,20 +74,25 @@ int main() {
     {
         const fixed_encoding gate{3e-4, -30000}, sigmoid{1.0 / 65536, 0}, silu{2e-4, -2000}, up{4e-4, -33000},
             product{5e-4, -32000};
-        std::vector<uint16_t> g(65536), u(65536), s(65536), a(65536), expected(65536), table(65536), mine(65536);
-        std::vector<float> real(65536), up_real(65536);
+        std::vector<uint16_t> g(65536), u(65536), expected_table(65536), expected(65536), table(65536), mine(65536);
+        auto encode = [](double real, fixed_encoding e) {
+            const double code = std::floor(real / e.scale - e.offset + 0.5);
+            return static_cast<uint16_t>(code < 0 ? 0 : code > 65535 ? 65535 : code);
+        };
         for (int i = 0; i < 65536; ++i) {
             g[i] = static_cast<uint16_t>(i);
             u[i] = static_cast<uint16_t>(pick(0, 65535));
-            up_real[i] = fixed_real(u[i], up);
+            const double gate_real = (static_cast<int64_t>(g[i]) + gate.offset) * gate.scale;
+            const uint16_t sigmoid_code = encode(1.0 / (1.0 + std::exp(-gate_real)), sigmoid);
+            const double sigmoid_real = (static_cast<int64_t>(sigmoid_code) + sigmoid.offset) * sigmoid.scale;
+            expected_table[i] = encode(gate_real * sigmoid_real, silu);
+            const double silu_real = (static_cast<int64_t>(expected_table[i]) + silu.offset) * silu.scale;
+            const double up_real = (static_cast<int64_t>(u[i]) + up.offset) * up.scale;
+            expected[i] = encode(silu_real * up_real, product);
         }
-        fixed_sigmoid(g.data(), g.size(), gate, sigmoid, s.data());
-        for (int i = 0; i < 65536; ++i) real[i] = fixed_real(s[i], sigmoid);
-        fixed_mul(g.data(), gate, real.data(), real.size(), g.size(), silu, a.data());
-        fixed_mul(a.data(), silu, up_real.data(), up_real.size(), a.size(), product, expected.data());
         fixed_silu_table(gate, sigmoid, silu, table.data());
         fixed_swiglu(g.data(), u.data(), table.data(), silu, up, product, g.size(), mine.data());
-        CHECK(table == a && mine == expected);
+        CHECK(table == expected_table && mine == expected);
     }
     std::puts("fixed kernels: PASS");
 }

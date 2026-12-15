@@ -164,16 +164,34 @@ void fixed_sigmoid(const uint16_t *x, size_t n, struct fixed_encoding in, struct
 void fixed_silu_table(struct fixed_encoding gate, struct fixed_encoding sigmoid, struct fixed_encoding silu,
                       uint16_t *table) {
     for (int32_t code = 0; code < 65536; ++code) {
+#ifdef FIXED_SILU_TABLE_FP32_MUTATION
         const uint16_t x = (uint16_t)code;
         uint16_t s;
         fixed_sigmoid(&x, 1, gate, sigmoid, &s);
         const float factor = fixed_real(s, sigmoid);
         fixed_mul(&x, gate, &factor, 1, 1, silu, &table[code]);
+#else
+        const double gate_real = ((int64_t)code + gate.offset) * gate.scale;
+        const double sigmoid_real = 1.0 / (1.0 + exp(-gate_real));
+        const int64_t sigmoid_code = (int64_t)floor(sigmoid_real / sigmoid.scale - sigmoid.offset + 0.5);
+        const uint16_t encoded_sigmoid = clamp16(sigmoid_code);
+        const double decoded_sigmoid = ((int64_t)encoded_sigmoid + sigmoid.offset) * sigmoid.scale;
+        const int64_t silu_code = (int64_t)floor(gate_real * decoded_sigmoid / silu.scale - silu.offset + 0.5);
+        table[code] = clamp16(silu_code);
+#endif
     }
 }
 
 void fixed_swiglu(const uint16_t *gate, const uint16_t *up, const uint16_t *table, struct fixed_encoding silu,
                   struct fixed_encoding up_in, struct fixed_encoding out, size_t n, uint16_t *y) {
-    for (size_t i = 0; i < n; ++i)
+    for (size_t i = 0; i < n; ++i) {
+#ifdef FIXED_SWIGLU_FP32_MUTATION
         y[i] = (uint16_t)fixed_quantize(fixed_real(table[gate[i]], silu) * fixed_real(up[i], up_in), out, 65535);
+#else
+        const double silu_real = ((int64_t)table[gate[i]] + silu.offset) * silu.scale;
+        const double up_real = ((int64_t)up[i] + up_in.offset) * up_in.scale;
+        const int64_t code = (int64_t)floor(silu_real * up_real / out.scale - out.offset + 0.5);
+        y[i] = clamp16(code);
+#endif
+    }
 }

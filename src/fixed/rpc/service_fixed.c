@@ -3,7 +3,7 @@
 #include "decoder_block.h"
 #include "fixed_block.h"
 #include "fixed_profile.h"
-#ifdef DECODER_BLOCK_FIXED_T512_DUMP
+#if defined(DECODER_BLOCK_FIXED_T512_DUMP) || defined(DECODER_BLOCK_FIXED_NEXT_DUMP)
 #include "fixed_prefill.h"
 #endif
 #include "qcs_decoder_block.h"
@@ -115,11 +115,18 @@ int qcs_decoder_block_read_kv(remote_handle64 handle, int length, unsigned char 
 }
 
 int qcs_decoder_block_read_dump(remote_handle64 handle, unsigned char *dump, int dump_n) {
-#ifdef DECODER_BLOCK_FIXED_T512_DUMP
+#if defined(DECODER_BLOCK_FIXED_T512_DUMP) || defined(DECODER_BLOCK_FIXED_NEXT_DUMP)
     struct session *s = (void *)(uintptr_t)handle;
-    if (!s || !s->block || !dump || dump_n != (int)(FIXED_T512_DUMP_CODES * sizeof(uint16_t)) ||
+#ifdef DECODER_BLOCK_FIXED_NEXT_DUMP
+#define ACTIVE_DUMP_CODES FIXED_NEXT_DUMP_CODES
+#else
+#define ACTIVE_DUMP_CODES FIXED_T512_DUMP_CODES
+#endif
+    if (!s || !s->block || !dump || dump_n != (int)(ACTIVE_DUMP_CODES * sizeof(uint16_t)) ||
         ((uintptr_t)dump & 1)) return AEE_EBADPARM;
-    return fixed_block_read_dump(s->block, (uint16_t *)dump, FIXED_T512_DUMP_CODES) ? AEE_EBADPARM : AEE_SUCCESS;
+    const int result = fixed_block_read_dump(s->block, (uint16_t *)dump, ACTIVE_DUMP_CODES) ? AEE_EBADPARM : AEE_SUCCESS;
+#undef ACTIVE_DUMP_CODES
+    return result;
 #else
     (void)handle; (void)dump; (void)dump_n;
     return AEE_EBADPARM;

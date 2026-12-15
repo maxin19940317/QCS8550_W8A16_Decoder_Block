@@ -1,4 +1,5 @@
 #include "fixed_attention.h"
+#include <string.h>
 #ifdef __HVX__
 #include <hexagon_types.h>
 #include <hvx_hexagon_protos.h>
@@ -102,6 +103,7 @@ void fixed_attend(const struct fixed_attention *a, size_t head, struct fixed_att
     uint64_t mark = fixed_ticks_now();
 #endif
     score(a, a->k8 + group * a->capacity * HEAD, a->k_sums + group * a->capacity, a->q + head * HEAD, s);
+    if (a->dump_qk) memcpy(a->dump_qk + head * a->len, s->qk, a->len * sizeof(*s->qk));
 #ifdef DECODER_BLOCK_PROFILE
     mark = attention_lap(s, FIXED_SEG_QK_WORK, mark);
 #endif
@@ -117,6 +119,8 @@ void fixed_attend(const struct fixed_attention *a, size_t head, struct fixed_att
     mark = attention_lap(s, FIXED_SEG_SCALE_MASK_WORK, mark);
 #endif
     fixed_softmax(scores, a->len, in, a->probabilities, s->real, s->probabilities);
+    if (a->dump_probabilities)
+        memcpy(a->dump_probabilities + head * a->len, s->probabilities, a->len * sizeof(*s->probabilities));
 #ifdef DECODER_BLOCK_PROFILE
     mark = attention_lap(s, FIXED_SEG_SOFTMAX_WORK, mark);
 #endif

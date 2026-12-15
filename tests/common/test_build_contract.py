@@ -135,6 +135,22 @@ class BuildContractTest(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertIn("usage", result.stdout)
 
+    def test_fixed_next_dump_is_explicit_and_bounded(self) -> None:
+        text = BUILD.read_text(encoding="utf-8")
+        self.assertIn("-DDECODER_BLOCK_FIXED_NEXT_DUMP=[1-9]", text)
+        self.assertIn("-DDECODER_BLOCK_FIXED_NEXT_DUMP=1[0-7]", text)
+        for switches in (
+            ("-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16", "-DDECODER_BLOCK_FIXED_NEXT_DUMP=1"),
+            ("-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16", "-DDECODER_BLOCK_FIXED_T512",
+             "-DDECODER_BLOCK_FIXED_NEXT_DUMP=18"),
+        ):
+            result = subprocess.run(
+                ["bash", str(BUILD), str(ROOT / "outside-build"), *switches],
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("usage", result.stdout)
+
     def test_diagnostic_idl_method_is_defined_by_the_ordinary_dynamic_service(self) -> None:
         service = (ROOT / "src/dynamic/rpc/service.c").read_text(encoding="utf-8")
         self.assertIn("int qcs_decoder_block_read_dump(", service)

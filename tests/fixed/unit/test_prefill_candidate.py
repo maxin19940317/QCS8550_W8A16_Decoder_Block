@@ -33,7 +33,7 @@ class PrefillReferenceTest(unittest.TestCase):
             graph = Graph.__new__(Graph)
             graph.tensors = {"rms1": {"data_type": 0x416, "dims": [1, 2],
                                       "quant_params": {"scale_offset": {"scale": 0.25, "offset": -7}}}}
-            graph.values, graph.saturation, graph.dump_sink = {}, {}, sink
+            graph.values, graph.saturation, graph.dump_sink, graph.dump_phase = {}, {}, sink, "prefill"
             Graph.put(graph, "rms1", np.array([[1, 258]], dtype=np.float64))
             sink.finish({})
             payload = (root / "prefill.rms1.u16").read_bytes()
@@ -48,9 +48,21 @@ class PrefillReferenceTest(unittest.TestCase):
 
             plain = Graph.__new__(Graph)
             plain.tensors = graph.tensors
-            plain.values, plain.saturation, plain.dump_sink = {}, {}, None
+            plain.values, plain.saturation, plain.dump_sink, plain.dump_phase = {}, {}, None, "prefill"
             Graph.put(plain, "rms1", np.array([[1, 258]], dtype=np.float64))
             np.testing.assert_array_equal(plain.values["rms1"], [[1, 258]])
+
+    def test_graph_dump_phase_distinguishes_next_nodes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "dump"
+            sink = DumpSink(root, {})
+            graph = Graph.__new__(Graph)
+            graph.tensors = {"rms1": {"data_type": 0x416, "dims": [1, 2],
+                                      "quant_params": {"scale_offset": {"scale": 0.5, "offset": -3}}}}
+            graph.values, graph.saturation, graph.dump_sink, graph.dump_phase = {}, {}, sink, "next"
+            Graph.put(graph, "rms1", np.array([[4, 5]], dtype=np.float64))
+            self.assertTrue((root / "next.rms1.u16").is_file())
+            self.assertFalse((root / "prefill.rms1.u16").exists())
 
     def test_qk_dump_canonicalizes_causal_future_columns_to_zero(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -59,7 +71,7 @@ class PrefillReferenceTest(unittest.TestCase):
             graph = Graph.__new__(Graph)
             graph.tensors = {"qk": {"data_type": 0x416, "dims": [2, ROWS, ROWS],
                                      "quant_params": {"scale_offset": {"scale": 0.25, "offset": -7}}}}
-            graph.values, graph.saturation, graph.dump_sink = {}, {}, sink
+            graph.values, graph.saturation, graph.dump_sink, graph.dump_phase = {}, {}, sink, "prefill"
             values = (np.arange(2 * ROWS * ROWS, dtype=np.float64) % 60000).reshape(2, ROWS, ROWS)
             Graph.put(graph, "qk", values)
             dumped = np.fromfile(root / "prefill.qk.u16", "<u2").reshape(2, ROWS, ROWS)

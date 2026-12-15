@@ -88,12 +88,15 @@ class DumpSink:
             stored = stored.copy()
             upper = np.triu_indices(ROWS, 1)
             stored[..., upper[0], upper[1]] = 0
+        elif phase == "next" and name in ("qk", "attention_probs"):
+            require(stored.shape == (14, 1, CAPACITY + 1), "unexpected next attention dump shape")
+            stored = np.concatenate((stored[..., :ROWS], stored[..., -1:]), axis=-1)
         data = stored.tobytes(order="C")
         path = self.root / (canonical + ".u16")
         path.write_bytes(data)
         self.tensors[canonical] = {
             "file": canonical + ".u16",
-            "shape": list(codes.shape),
+            "shape": list(stored.shape),
             "encoding": {"scale": encoding[0], "offset": encoding[1]},
             "sha256": hashlib.sha256(data).hexdigest(),
         }
@@ -111,7 +114,7 @@ class DumpSink:
 
 
 class Graph:
-    def __init__(self, directory, dump_sink=None):
+    def __init__(self, directory, dump_sink=None, dump_phase="prefill"):
         self.spec = json.loads((directory / "graph_net.json").read_text())["graph"]
         self.tensors = self.spec["tensors"]
         self.values, self.saturation = {}, {}
@@ -124,6 +127,7 @@ class Graph:
                         self.values[name] = np.frombuffer(raw.read(), DTYPE[t["data_type"]]).reshape(t["dims"])
         self.direct_value = None
         self.dump_sink = dump_sink
+        self.dump_phase = dump_phase
 
     def enc(self, name):
         t = self.tensors[name]["quant_params"]["scale_offset"]
@@ -142,7 +146,7 @@ class Graph:
         self.saturation[name] = {"low": int(np.count_nonzero(codes < 0)), "high": int(np.count_nonzero(codes > high))}
         self.values[name] = np.clip(codes, 0, high).astype(DTYPE[t["data_type"]])
         if self.dump_sink is not None and name in DUMP_TENSORS:
-            self.dump_sink.put("prefill", name, self.values[name], self.enc(name))
+            self.dump_sink.put(self.dump_phase, name, self.values[name], self.enc(name))
 
     def host_input(self, name, values):
         scale, offset = self.enc(name)
@@ -294,7 +298,8 @@ def run(args):
         "inputs": input_identity,
     }
     sink = DumpSink(dump_root, source_identity) if dump_root is not None else None
-    prefill, decode = Graph(args.trial, sink), Graph(args.decode / "c4096_stateful")
+    prefill = Graph(args.trial, sink, "prefill")
+    decode = Graph(args.decode / "c4096_stateful", sink, "next")
     prefill_out, next_out = reference(prefill, decode, hidden, following)
     outputs = {phase + "." + name + ".u16": data for phase, result in (("prefill", prefill_out), ("next", next_out))
                for name, data in result.items()}

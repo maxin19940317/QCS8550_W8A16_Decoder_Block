@@ -114,8 +114,21 @@ int main(int argc, char **argv) {
     fixed_prefill_test_fail_stage(-1, -1);
     CHECK(fixed_block_run(block, 0, 512, hidden512, output512) == DECODER_BLOCK_OK);
     CHECK(fixed_block_length(block) == 512);
+#ifdef DECODER_BLOCK_FIXED_NEXT_DUMP
+    memset(output_next, 0x5a, sizeof output_next);
+    static uint16_t output_next_before[896];
+    memcpy(output_next_before, output_next, sizeof output_next);
+    const uint64_t before_next_digest = fixed_block_test_state_digest(block);
+    CHECK(fixed_block_run(block, 512, 1, hidden_next, output_next) == DECODER_BLOCK_DIAGNOSTIC_STOP);
+    CHECK(fixed_block_length(block) == 512);
+    CHECK(fixed_block_test_state_digest(block) == before_next_digest);
+    CHECK(!memcmp(output_next, output_next_before, sizeof output_next));
+    static uint16_t next_dump[FIXED_NEXT_DUMP_CODES];
+    CHECK(fixed_block_read_dump(block, next_dump, FIXED_NEXT_DUMP_CODES) == DECODER_BLOCK_OK);
+#else
     CHECK(fixed_block_run(block, 512, 1, hidden_next, output_next) == DECODER_BLOCK_OK);
     CHECK(fixed_block_length(block) == 513);
+#endif
     fixed_block_destroy(block);
     free(bad_t512);
     free(t512);

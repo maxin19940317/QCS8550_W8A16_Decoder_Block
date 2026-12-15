@@ -4,7 +4,7 @@
 #include "decoder_block.h"
 #include "fixed_call.h"
 #include "fixed_profile.h"
-#ifdef DECODER_BLOCK_FIXED_T512_DUMP
+#if defined(DECODER_BLOCK_FIXED_T512_DUMP) || defined(DECODER_BLOCK_FIXED_NEXT_DUMP)
 #include "fixed_prefill.h"
 #endif
 #include "qcs_decoder_block.h"
@@ -108,13 +108,17 @@ static int collect_prefill(remote_handle64 handle, const float *hidden, const fl
     const size_t total_kv_codes = (size_t)(DECODER_BLOCK_BATCH + 1) * DECODER_BLOCK_KV;
     uint16_t *stage = malloc(hidden_codes * sizeof(*stage));
     uint16_t *stage_next = malloc((size_t)DECODER_BLOCK_HIDDEN * sizeof(*stage_next));
-#ifdef DECODER_BLOCK_FIXED_T512_DUMP
+#if defined(DECODER_BLOCK_FIXED_T512_DUMP) || defined(DECODER_BLOCK_FIXED_NEXT_DUMP)
+#ifdef DECODER_BLOCK_FIXED_NEXT_DUMP
+    uint16_t *dump = malloc((size_t)FIXED_NEXT_DUMP_CODES * sizeof(*dump));
+#else
     uint16_t *dump = malloc((size_t)FIXED_T512_DUMP_CODES * sizeof(*dump));
+#endif
 #else
     uint16_t *dump = NULL;
 #endif
     if (!stage || !stage_next
-#ifdef DECODER_BLOCK_FIXED_T512_DUMP
+#if defined(DECODER_BLOCK_FIXED_T512_DUMP) || defined(DECODER_BLOCK_FIXED_NEXT_DUMP)
         || !dump
 #endif
     ) { free(dump); free(stage_next); free(stage); return -1; }
@@ -136,18 +140,46 @@ static int collect_prefill(remote_handle64 handle, const float *hidden, const fl
         }
         transport = -1;
         start = now();
+#ifdef DECODER_BLOCK_FIXED_NEXT_DUMP
+        memset(&reply, 0, sizeof(reply));
+        memset(stage_next, 0xff, (size_t)DECODER_BLOCK_HIDDEN * sizeof(*stage_next));
+        transport = qcs_decoder_block_run(handle, DECODER_BLOCK_BATCH, 1,
+                                          (const unsigned char *)hidden_next,
+                                          (int)((size_t)DECODER_BLOCK_HIDDEN * sizeof(*hidden_next)),
+                                          (unsigned char *)stage_next,
+                                          (int)((size_t)DECODER_BLOCK_HIDDEN * sizeof(*stage_next)),
+                                          (unsigned char *)&reply, sizeof(reply));
+        valid = !transport && reply.magic == DECODER_BLOCK_MAGIC && reply.version == DECODER_BLOCK_VERSION &&
+                reply.status == DECODER_BLOCK_DIAGNOSTIC_STOP && reply.length == DECODER_BLOCK_BATCH;
+#else
         valid = decoder_block_fixed_batch_call(handle, DECODER_BLOCK_BATCH, 1, hidden_next, stage_next, output_next,
                                                &reply, &transport);
+#endif
         stop = now();
+#ifdef DECODER_BLOCK_FIXED_NEXT_DUMP
+        if (!valid || start < 0 || stop <= start) {
+            fprintf(stderr, "next diagnostic failed rep=%u transport=%d business=%u length=%u\n",
+                    rep, transport, reply.status, reply.length);
+            free(dump); free(stage_next); free(stage); return -1;
+        }
+#else
         if (trace_call(trace, rep, DECODER_BLOCK_BATCH, 1, start, stop, transport, &reply, valid)) {
             fprintf(stderr, "next call failed rep=%u transport=%d business=%u\n", rep, transport, reply.status);
             free(dump); free(stage_next); free(stage); return -1;
         }
+#endif
         memset(key, 0xff, total_kv_codes * sizeof(*key));
         memset(value, 0xff, total_kv_codes * sizeof(*value));
-        if (qcs_decoder_block_read_kv(handle, DECODER_BLOCK_BATCH + 1, (unsigned char *)key,
-                                      (int)(total_kv_codes * sizeof(*key)), (unsigned char *)value,
-                                      (int)(total_kv_codes * sizeof(*value)))) {
+#ifdef DECODER_BLOCK_FIXED_NEXT_DUMP
+        const size_t committed_kv_codes = prefill_kv_codes;
+        const int committed_length = DECODER_BLOCK_BATCH;
+#else
+        const size_t committed_kv_codes = total_kv_codes;
+        const int committed_length = DECODER_BLOCK_BATCH + 1;
+#endif
+        if (qcs_decoder_block_read_kv(handle, committed_length, (unsigned char *)key,
+                                      (int)(committed_kv_codes * sizeof(*key)), (unsigned char *)value,
+                                      (int)(committed_kv_codes * sizeof(*value)))) {
             fprintf(stderr, "prefill KV readback failed rep=%u\n", rep);
             free(dump); free(stage_next); free(stage); return -1;
         }
@@ -159,17 +191,29 @@ static int collect_prefill(remote_handle64 handle, const float *hidden, const fl
             free(dump); free(stage_next); free(stage); return -1;
         }
 #endif
-#ifdef DECODER_BLOCK_FIXED_T512_DUMP
+#ifdef DECODER_BLOCK_FIXED_NEXT_DUMP
+        if (qcs_decoder_block_read_dump(handle, (unsigned char *)dump,
+                                        (int)((size_t)FIXED_NEXT_DUMP_CODES * sizeof(*dump))) ||
+            emit(rep, "next." FIXED_NEXT_DUMP_NAME, dump, FIXED_NEXT_DUMP_CODES)) {
+            fprintf(stderr, "next dump readback failed rep=%u tensor=%s\n", rep, FIXED_NEXT_DUMP_NAME);
+            free(dump); free(stage_next); free(stage); return -1;
+        }
+#endif
+#if defined(DECODER_BLOCK_FIXED_T512_DUMP) || defined(DECODER_BLOCK_FIXED_NEXT_DUMP)
 #define FINAL_NAME(name) "final." name
 #else
 #define FINAL_NAME(name) name
 #endif
         if (emit(rep, FINAL_NAME("prefill.hidden_out"), output, hidden_codes) ||
             emit(rep, FINAL_NAME("prefill.k"), key, prefill_kv_codes) ||
-            emit(rep, FINAL_NAME("prefill.v"), value, prefill_kv_codes) ||
+            emit(rep, FINAL_NAME("prefill.v"), value, prefill_kv_codes)
+#ifndef DECODER_BLOCK_FIXED_NEXT_DUMP
+            ||
             emit(rep, FINAL_NAME("next.hidden_out"), output_next, DECODER_BLOCK_HIDDEN) ||
             emit(rep, FINAL_NAME("next.k"), key + prefill_kv_codes, DECODER_BLOCK_KV) ||
-            emit(rep, FINAL_NAME("next.v"), value + prefill_kv_codes, DECODER_BLOCK_KV)) {
+            emit(rep, FINAL_NAME("next.v"), value + prefill_kv_codes, DECODER_BLOCK_KV)
+#endif
+            ) {
             free(dump); free(stage_next); free(stage); return -1;
         }
 #undef FINAL_NAME

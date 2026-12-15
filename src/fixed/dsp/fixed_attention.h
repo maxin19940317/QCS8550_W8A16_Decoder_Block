@@ -18,6 +18,7 @@ struct fixed_attention {
     float scale;
     int first;                 // the L0 graph has no mask
     uint16_t *out;             // av codes of every head
+    uint16_t *dump_qk, *dump_probabilities;  // Optional [head][len] diagnostic outputs.
 };
 
 struct fixed_attention_scratch {

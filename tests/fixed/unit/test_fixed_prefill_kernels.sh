@@ -15,6 +15,7 @@ OPENBLAS_NUM_THREADS=1 PYTHONPATH="$root/tools/fixed:$root/tools/common" /usr/bi
     "$trial" "$root/build/device-inputs/hidden_short.f32" "$fixture"
 
 gcc -std=c11 -O2 -ffp-contract=off -Wall -Wextra -Werror -I"$root/src/fixed/dsp" \
+    "$root/src/fixed/dsp/fixed_kernels.c" \
     "$root/src/fixed/dsp/fixed_prefill_kernels.c" \
     "$root/tests/fixed/unit/test_fixed_prefill_kernels.c" -lm -o "$out/test"
 "$out/test" "$root/build/device-inputs/hidden_short.f32" "$fixture"
@@ -22,6 +23,7 @@ gcc -std=c11 -O2 -ffp-contract=off -Wall -Wextra -Werror -I"$root/src/fixed/dsp"
 for mutation in 1 2 3 4 5; do
     gcc -std=c11 -O2 -ffp-contract=off -Wall -Wextra -Werror \
         -DFIXED_PREFILL_MUTATION="$mutation" -I"$root/src/fixed/dsp" \
+        "$root/src/fixed/dsp/fixed_kernels.c" \
         "$root/src/fixed/dsp/fixed_prefill_kernels.c" \
         "$root/tests/fixed/unit/test_fixed_prefill_kernels.c" -lm -o "$out/mutation-$mutation"
     if "$out/mutation-$mutation" "$root/build/device-inputs/hidden_short.f32" "$fixture" \

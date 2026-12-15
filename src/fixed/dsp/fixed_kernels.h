@@ -16,6 +16,9 @@ static inline float fixed_real(int32_t code, struct fixed_encoding e) {
     return (float)e.scale * (float)(code + e.offset);
 }
 
+// QNN host-input U16 mapping. Validation completes before any output is written.
+int fixed_encode_host_input(const float *input, size_t count, struct fixed_encoding out, uint16_t *codes);
+
 // One output of a matrix product, as a U16 code of `out`. `product` is sum(w * u) over unsigned input codes.
 uint16_t fixed_product_code(int64_t product, int64_t weight_sum, int32_t input_offset, double multiplier,
                             struct fixed_encoding out);
@@ -31,6 +34,9 @@ void fixed_narrow(const uint16_t *x, size_t n, struct fixed_encoding in, struct 
 // RmsNorm follows the independently adjudicated FP64 node expression and floors its output codes.
 int fixed_rmsnorm(const uint16_t *x, struct fixed_encoding in, const double *gamma, const double *bias, size_t n,
                   double epsilon, struct fixed_encoding out, uint16_t *y);
+// Exact QNN Eltwise_Binary multiply from two quantized inputs; `b` repeats every `period` elements.
+void fixed_mul_codes(const uint16_t *a, struct fixed_encoding ea, const uint16_t *b, struct fixed_encoding eb,
+                     size_t period, size_t n, struct fixed_encoding out, uint16_t *y);
 // Remaining floating-point nodes use FP32.
 void fixed_mul(const uint16_t *a, struct fixed_encoding ea, const float *b, size_t period, size_t n,
                struct fixed_encoding out, uint16_t *y);

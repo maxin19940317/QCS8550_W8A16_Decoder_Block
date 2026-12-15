@@ -14,23 +14,7 @@ import compare_fixed_t512 as compare
 
 class CompareFixedT512Test(unittest.TestCase):
     CANONICAL_INTERMEDIATE = {
-        "prefill.rms1": ([512, 896], {"scale": 0.0010729968780651689, "offset": -28632}),
-        "prefill.q": ([512, 896], {"scale": 0.0006013261736370623, "offset": -23270}),
-        "prefill.k": ([512, 128], {"scale": 0.00035004038363695145, "offset": -31262}),
-        "prefill.v": ([512, 128], {"scale": 0.00012457260163500905, "offset": -34128}),
-        "prefill.q_rope": ([14, 512, 64], {"scale": 0.0007360749295912683, "offset": -31007}),
-        "prefill.k_out": ([512, 2, 64], {"scale": 0.0004804637865163386, "offset": -30388}),
-        "prefill.qk": ([14, 512, 512], {"scale": 0.006726051680743694, "offset": -36830}),
-        "prefill.attention_probs": ([14, 512, 512], {"scale": 1.52587890625e-05, "offset": 0}),
-        "prefill.av": ([14, 512, 64], {"scale": 0.00011635835835477337, "offset": -34090}),
-        "prefill.o": ([512, 896], {"scale": 8.895684004528448e-05, "offset": -19260}),
-        "prefill.residual1": ([512, 896], {"scale": 0.026798732578754425, "offset": -3859}),
-        "prefill.rms2": ([512, 896], {"scale": 0.000702570891007781, "offset": -26969}),
-        "prefill.gate": ([512, 4864], {"scale": 0.00023143597354646772, "offset": -36625}),
-        "prefill.up": ([512, 4864], {"scale": 0.00014188297791406512, "offset": -30356}),
-        "prefill.silu_product": ([512, 4864], {"scale": 0.00019785032782237977, "offset": -34305}),
-        "prefill.down": ([512, 896], {"scale": 0.0001339116570306942, "offset": -36801}),
-        "prefill.hidden_out": ([512, 896], {"scale": 0.026809655129909515, "offset": -3848}),
+        name: value for name, value in compare.CANONICAL_TENSORS.items() if not name.startswith("final.")
     }
     REQUIRED = {
         "final.prefill.hidden_out": ([512, 896], 4),

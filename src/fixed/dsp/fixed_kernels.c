@@ -11,6 +11,26 @@ static uint16_t clamp16(int64_t code) {
     return (uint16_t)(code < 0 ? 0 : code > 65535 ? 65535 : code);
 }
 
+int fixed_encode_host_input(const float *input, size_t count, struct fixed_encoding out, uint16_t *codes) {
+    if (!input || !codes || !count || !isfinite(out.scale) || !(out.scale > 0.0) ||
+        out.offset > 0 || out.offset < -65535) return -1;
+    const float low = (float)(out.offset * out.scale);
+    const double high = ((int64_t)65535 + out.offset) * out.scale;
+    const float span = (float)high - low;
+    if (!isfinite(low) || !isfinite(high) || !isfinite(span) || !(span > 0.0f)) return -1;
+    for (size_t i = 0; i < count; ++i)
+        if (!isfinite(input[i])) return -1;
+    for (size_t i = 0; i < count; ++i) {
+#ifdef FIXED_HOST_INPUT_MUTATION
+        const double code = floor((double)input[i] / out.scale - out.offset + 0.5);
+#else
+        const double code = floor(65535.0 * ((double)input[i] - (double)low) / (double)span + 0.5);
+#endif
+        codes[i] = (uint16_t)(code < 0.0 ? 0 : code > 65535.0 ? 65535 : code);
+    }
+    return 0;
+}
+
 int32_t fixed_quantize(float real, struct fixed_encoding e, int32_t top) {
     const float value = roundf(real / (float)e.scale - (float)e.offset);
     return value < 0 ? 0 : value > (float)top ? top : (int32_t)value;
@@ -104,6 +124,20 @@ int fixed_rmsnorm(const uint16_t *x, struct fixed_encoding in, const double *gam
 void fixed_mul(const uint16_t *a, struct fixed_encoding ea, const float *b, size_t period, size_t n,
                struct fixed_encoding out, uint16_t *y) {
     for (size_t i = 0; i < n; ++i) y[i] = (uint16_t)fixed_quantize(fixed_real(a[i], ea) * b[i % period], out, 65535);
+}
+
+void fixed_mul_codes(const uint16_t *a, struct fixed_encoding ea, const uint16_t *b, struct fixed_encoding eb,
+                     size_t period, size_t n, struct fixed_encoding out, uint16_t *y) {
+    for (size_t i = 0; i < n; ++i) {
+#ifdef FIXED_MUL_CODES_MUTATION
+        y[i] = (uint16_t)fixed_quantize(fixed_real(a[i], ea) * fixed_real(b[i % period], eb), out, 65535);
+#else
+        const double left = ((int64_t)a[i] + ea.offset) * ea.scale;
+        const double right = ((int64_t)b[i % period] + eb.offset) * eb.scale;
+        const double code = floor(left * right / out.scale - out.offset + 0.5);
+        y[i] = clamp16((int64_t)code);
+#endif
+    }
 }
 
 void fixed_softmax(const uint16_t *x, size_t n, struct fixed_encoding in, struct fixed_encoding out, float *scratch,

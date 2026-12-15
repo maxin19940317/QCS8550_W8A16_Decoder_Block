@@ -67,9 +67,10 @@ struct fixed_block {
     struct graph graphs[GRAPHS];
     struct fixed_encoding masked_qk, mask, k8, v8;  // masked_qk and mask exist only with history.
     struct fixed_encoding bias_q, bias_k, bias_v;
-    uint16_t q_bias[HIDDEN], k_bias[KV], v_bias[KV], mask_code;
+    uint16_t q_bias[HIDDEN], k_bias[KV], v_bias[KV], rope_sign_codes[HEAD], mask_code;
     double gamma1[HIDDEN], gamma2[HIDDEN], norm_bias1[HIDDEN], norm_bias2[HIDDEN];
     float rope_sign[HEAD], attention_scale;
+    struct fixed_encoding rope_sign_encoding;
     struct fixed_projection w[7];
     struct fixed_projector *projector;
     uint16_t *cos, *sin, *keys, *values;
@@ -81,6 +82,10 @@ struct fixed_block {
     uint16_t *prefill_hidden, *prefill_keys, *prefill_values;
     struct fixed_encoding attention_scale_encoding;
     uint16_t attention_scale_code;
+#endif
+#ifdef DECODER_BLOCK_FIXED_NEXT_DUMP
+    uint16_t *next_dump;
+    int next_dump_ready;
 #endif
     struct scratch s;
 };
@@ -295,6 +300,8 @@ static int load_profile(struct fixed_block *b, const uint8_t *p, size_t bytes) {
     CONSTANT("rms2_bias_reshape", 3, HIDDEN);
     real_values_exact(&c, b->norm_bias2);
     CONSTANT("rope_sign", 2, HEAD);
+    b->rope_sign_encoding = c.e;
+    memcpy(b->rope_sign_codes, c.codes, sizeof b->rope_sign_codes);
     real_values(&c, b->rope_sign);
     CONSTANT("attention_scale", 2, 1);
     real_values(&c, &b->attention_scale);
@@ -370,6 +377,9 @@ static int load_weights(struct fixed_block *b, const uint8_t *image) {
 
 void fixed_block_destroy(struct fixed_block *b) {
     if (!b) return;
+#ifdef DECODER_BLOCK_FIXED_NEXT_DUMP
+    free(b->next_dump);
+#endif
 #ifdef DECODER_BLOCK_FIXED_T512
     fixed_prefill_destroy(b->prefill);
     free(b->prefill_values);
@@ -505,6 +515,12 @@ int fixed_block_create(const void *weights, size_t weight_bytes, const void *pro
 #endif
         }
     }
+#ifdef DECODER_BLOCK_FIXED_NEXT_DUMP
+    if (!status) {
+        b->next_dump = memalign(128, (size_t)FIXED_NEXT_DUMP_CODES * sizeof(*b->next_dump));
+        if (!b->next_dump) status = DECODER_BLOCK_RESOURCE;
+    }
+#endif
     if (status) {
         fixed_block_destroy(b);
         return status;
@@ -554,7 +570,7 @@ void fixed_block_read_kv(const struct fixed_block *b, uint16_t *k, uint16_t *v) 
 
 // RoPE of `heads` heads: x * cos + [high half, low half of x] * sign * sin.
 static void rope(struct fixed_block *b, const struct fixed_encoding *t, const uint16_t *x, size_t heads,
-                 int signed_id, const float *cos, const float *sin, struct fixed_encoding in,
+                 int signed_id, const uint16_t *cos, const uint16_t *sin, struct fixed_encoding in,
                  struct fixed_encoding out, uint16_t *y) {
     struct scratch *s = &b->s;
     const size_t n = heads * HEAD;
@@ -563,79 +579,159 @@ static void rope(struct fixed_block *b, const struct fixed_encoding *t, const ui
         memcpy(s->swap + h * HEAD, x + h * HEAD + HALF, HALF * sizeof *x);
         memcpy(s->swap + h * HEAD + HALF, x + h * HEAD, HALF * sizeof *x);
     }
-    fixed_mul(s->swap, in, b->rope_sign, HEAD, n, t[signed_id], s->signed_);
-    fixed_mul(x, in, cos, HEAD, n, t[by_cos], s->by_cos);
-    fixed_mul(s->signed_, t[signed_id], sin, HEAD, n, t[by_sin], s->by_sin);
+    fixed_mul_codes(s->swap, in, b->rope_sign_codes, b->rope_sign_encoding,
+                    HEAD, n, t[signed_id], s->signed_);
+    fixed_mul_codes(x, in, cos, t[T_cos], HEAD, n, t[by_cos], s->by_cos);
+    fixed_mul_codes(s->signed_, t[signed_id], sin, t[T_sin], HEAD, n, t[by_sin], s->by_sin);
     fixed_add(s->by_cos, t[by_cos], s->by_sin, t[by_sin], n, n, out, y);
 }
 
 static int run_one(struct fixed_block *b, unsigned expected, const float *hidden, uint16_t *output) {
     if (!b || !hidden || !output || expected != b->length || expected >= b->capacity || expected < b->rope_first ||
-        expected - b->rope_first >= b->rope_rows || (!expected && !b->has_first))
+        expected - b->rope_first >= b->rope_rows || (!expected && !b->has_first)
+#ifdef DECODER_BLOCK_FIXED_NEXT_DUMP
+        || expected != DECODER_BLOCK_BATCH
+#endif
+        )
         return DECODER_BLOCK_ARGUMENT;
     for (size_t i = 0; i < HIDDEN; ++i)
         if (!isfinite(hidden[i])) return DECODER_BLOCK_NONFINITE;
     struct scratch *s = &b->s;
     const int first = expected == 0;
     const struct fixed_encoding *t = b->graphs[first ? FIRST : STATEFUL].t;
+#ifdef DECODER_BLOCK_FIXED_NEXT_DUMP
+    uint8_t saved_k8[KV], saved_v8[KV];
+    int32_t saved_sums[KV_HEADS];
+    int converted = 0;
+    b->next_dump_ready = 0;
+#define RESTORE_CURRENT_ROW() do { \
+    if (converted) { \
+        for (size_t g_ = 0; g_ < KV_HEADS; ++g_) { \
+            const size_t at_ = (g_ * b->capacity + expected) * HEAD; \
+            memcpy(b->k8_rows + at_, saved_k8 + g_ * HEAD, HEAD); \
+            memcpy(b->v8_rows + at_, saved_v8 + g_ * HEAD, HEAD); \
+            b->k_sums[g_ * b->capacity + expected] = saved_sums[g_]; \
+        } \
+    } \
+} while (0)
+#define NEXT_DUMP(id_, source_, count_) do { \
+    if (DECODER_BLOCK_FIXED_NEXT_DUMP == (id_)) { \
+        memcpy(b->next_dump, (source_), (size_t)(count_) * sizeof(*b->next_dump)); \
+        RESTORE_CURRENT_ROW(); \
+        b->next_dump_ready = 1; \
+        return DECODER_BLOCK_DIAGNOSTIC_STOP; \
+    } \
+} while (0)
+#define NEXT_DUMP_READY(id_) do { \
+    if (DECODER_BLOCK_FIXED_NEXT_DUMP == (id_)) { \
+        RESTORE_CURRENT_ROW(); \
+        b->next_dump_ready = 1; \
+        return DECODER_BLOCK_DIAGNOSTIC_STOP; \
+    } \
+} while (0)
+#else
+#define NEXT_DUMP(id_, source_, count_) do { (void)(source_); } while (0)
+#define NEXT_DUMP_READY(id_) do { } while (0)
+#endif
     FIXED_START();
 
-    for (size_t i = 0; i < HIDDEN; ++i) {
-        // The input conversion is the one FP64 quantization: it defines the codes every later node reads.
-        const double code = round((double)hidden[i] / t[T_hidden_in].scale - t[T_hidden_in].offset);
-        s->hidden[i] = (uint16_t)(code < 0 ? 0 : code > 65535 ? 65535 : code);
-    }
+    if (fixed_encode_host_input(hidden, HIDDEN, t[T_hidden_in], s->hidden)) return DECODER_BLOCK_FORMAT;
     if (fixed_rmsnorm(s->hidden, t[T_hidden_in], b->gamma1, b->norm_bias1,
                       HIDDEN, b->epsilon, t[T_rms1], s->rms)) return DECODER_BLOCK_FORMAT;
+    NEXT_DUMP(FIXED_T512_DUMP_RMS1, s->rms, HIDDEN);
     FIXED_LAP(PREP);
     project(b, W_q, s->rms, t[T_rms1], t[T_q_matmul_split], s->q_split);
     fixed_add(s->q_split, t[T_q_matmul_split], b->q_bias, b->bias_q, HIDDEN, HIDDEN, t[T_q], s->q);
+    NEXT_DUMP(FIXED_T512_DUMP_Q, s->q, HIDDEN);
     project(b, W_k, s->rms, t[T_rms1], t[T_k_matmul_split], s->k_split);
     fixed_add(s->k_split, t[T_k_matmul_split], b->k_bias, b->bias_k, KV, KV, t[T_k], s->k);
+    NEXT_DUMP(FIXED_T512_DUMP_K, s->k, KV);
     project(b, W_v, s->rms, t[T_rms1], t[T_v_matmul_split], s->v_split);
+#if defined(DECODER_BLOCK_FIXED_NEXT_DUMP) && DECODER_BLOCK_FIXED_NEXT_DUMP == FIXED_T512_DUMP_V
+    fixed_add(s->v_split, t[T_v_matmul_split], b->v_bias, b->bias_v, KV, KV, t[T_v], b->next_dump);
+    b->next_dump_ready = 1;
+    return DECODER_BLOCK_DIAGNOSTIC_STOP;
+#endif
     // v_out comes from the BiasAdd inputs, not from a quantized (and possibly saturated) v.
     fixed_add(s->v_split, t[T_v_matmul_split], b->v_bias, b->bias_v, KV, KV, t[T_v_out], s->v_out);
 
-    float cos[HEAD], sin[HEAD];
     const size_t row = (size_t)(expected - b->rope_first) * HEAD;
-    for (size_t i = 0; i < HEAD; ++i) {
-        cos[i] = fixed_real(b->cos[row + i], t[T_cos]);
-        sin[i] = fixed_real(b->sin[row + i], t[T_sin]);
-    }
-    rope(b, t, s->q, HEADS, T_q_rope_signed, cos, sin, t[T_q], t[T_q_rope], s->q_rope);
-    rope(b, t, s->k, KV_HEADS, T_k_rope_signed, cos, sin, t[T_k], t[T_k_out], s->k_out);
+    rope(b, t, s->q, HEADS, T_q_rope_signed, b->cos + row, b->sin + row,
+         t[T_q], t[T_q_rope], s->q_rope);
+    NEXT_DUMP(FIXED_T512_DUMP_Q_ROPE, s->q_rope, HIDDEN);
+    rope(b, t, s->k, KV_HEADS, T_k_rope_signed, b->cos + row, b->sin + row,
+         t[T_k], t[T_k_out], s->k_out);
+    NEXT_DUMP(FIXED_T512_DUMP_K_OUT, s->k_out, KV);
     FIXED_LAP(BIAS_ROPE);
 
     // The current row lies past the committed length until the call succeeds.
+#ifdef DECODER_BLOCK_FIXED_NEXT_DUMP
+    for (size_t g = 0; g < KV_HEADS; ++g) {
+        const size_t at = (g * b->capacity + expected) * HEAD;
+        memcpy(saved_k8 + g * HEAD, b->k8_rows + at, HEAD);
+        memcpy(saved_v8 + g * HEAD, b->v8_rows + at, HEAD);
+        saved_sums[g] = b->k_sums[g * b->capacity + expected];
+    }
+#endif
     convert_row(b, expected, s->k_out, s->v_out);
+#ifdef DECODER_BLOCK_FIXED_NEXT_DUMP
+    converted = 1;
+#endif
     FIXED_LAP(BIAS_ROPE);
     const struct fixed_attention attention = {
-        b->k8_rows, b->v8_rows, b->k_sums, b->capacity, (size_t)expected + 1, s->q_rope,
-        t[T_q_rope], b->k8, b->v8, t[T_qk], t[T_scaled_qk], b->masked_qk, b->mask, t[T_attention_probs], t[T_av],
-        b->mask_code, b->attention_scale, first, s->av};
+        .k8 = b->k8_rows, .v8 = b->v8_rows, .k_sums = b->k_sums, .capacity = b->capacity,
+        .len = (size_t)expected + 1, .q = s->q_rope, .q_in = t[T_q_rope], .k = b->k8, .v = b->v8,
+        .qk = t[T_qk], .scaled = t[T_scaled_qk], .masked = b->masked_qk, .mask = b->mask,
+        .probabilities = t[T_attention_probs], .av = t[T_av], .mask_code = b->mask_code,
+        .scale = b->attention_scale, .first = first, .out = s->av,
+#if defined(DECODER_BLOCK_FIXED_NEXT_DUMP) && DECODER_BLOCK_FIXED_NEXT_DUMP == FIXED_T512_DUMP_QK
+        .dump_qk = b->next_dump,
+#elif defined(DECODER_BLOCK_FIXED_NEXT_DUMP) && DECODER_BLOCK_FIXED_NEXT_DUMP == FIXED_T512_DUMP_ATTENTION_PROBS
+        .dump_probabilities = b->next_dump,
+#endif
+    };
     fixed_pool_attend(b->projector, &attention);
+    NEXT_DUMP_READY(FIXED_T512_DUMP_QK);
+    NEXT_DUMP_READY(FIXED_T512_DUMP_ATTENTION_PROBS);
+    NEXT_DUMP(FIXED_T512_DUMP_AV, s->av, HIDDEN);
     FIXED_LAP(ATTENTION);
 
     project(b, W_o, s->av, t[T_o_in_2d], t[T_o], s->o);
+    NEXT_DUMP(FIXED_T512_DUMP_O, s->o, HIDDEN);
     fixed_add(s->o, t[T_o], s->hidden, t[T_hidden_in], HIDDEN, HIDDEN, t[T_residual1], s->residual);
+    NEXT_DUMP(FIXED_T512_DUMP_RESIDUAL1, s->residual, HIDDEN);
     if (fixed_rmsnorm(s->residual, t[T_residual1], b->gamma2, b->norm_bias2,
                       HIDDEN, b->epsilon, t[T_rms2], s->rms)) return DECODER_BLOCK_FORMAT;
+    NEXT_DUMP(FIXED_T512_DUMP_RMS2, s->rms, HIDDEN);
     project(b, W_gate, s->rms, t[T_rms2], t[T_gate], s->gate);
+    NEXT_DUMP(FIXED_T512_DUMP_GATE, s->gate, FFN);
     project(b, W_up, s->rms, t[T_rms2], t[T_up], s->up);
+    NEXT_DUMP(FIXED_T512_DUMP_UP, s->up, FFN);
     FIXED_LAP(MIDDLE);
     const struct fixed_ffn ffn = {s->gate, s->up, b->silu[first ? FIRST : STATEFUL], t[T_silu], t[T_up],
                                   t[T_silu_product], s->product};
     fixed_pool_swiglu(b->projector, &ffn);
+    NEXT_DUMP(FIXED_T512_DUMP_SILU_PRODUCT, s->product, FFN);
     FIXED_LAP(SWIGLU);
     // `gate` is reused for the down output.
     project(b, W_down, s->product, t[T_silu_product], t[T_down], s->gate);
+    NEXT_DUMP(FIXED_T512_DUMP_DOWN, s->gate, HIDDEN);
     fixed_add(s->gate, t[T_down], s->residual, t[T_residual1], HIDDEN, HIDDEN, t[T_hidden_out], s->out);
+    NEXT_DUMP(FIXED_T512_DUMP_HIDDEN_OUT, s->out, HIDDEN);
 
     memcpy(b->keys + (size_t)expected * KV, s->k_out, sizeof s->k_out);
     memcpy(b->values + (size_t)expected * KV, s->v_out, sizeof s->v_out);
     memcpy(output, s->out, sizeof s->out);
     b->length = expected + 1;
     FIXED_LAP(COMMIT);
+#ifdef DECODER_BLOCK_FIXED_NEXT_DUMP
+#undef NEXT_DUMP
+#undef NEXT_DUMP_READY
+#undef RESTORE_CURRENT_ROW
+#else
+#undef NEXT_DUMP
+#undef NEXT_DUMP_READY
+#endif
     return DECODER_BLOCK_OK;
 }
 
@@ -678,14 +774,20 @@ int fixed_block_run(struct fixed_block *b, unsigned expected, unsigned rows,
     return DECODER_BLOCK_ARGUMENT;
 }
 
-#ifdef DECODER_BLOCK_FIXED_T512_DUMP
+#if defined(DECODER_BLOCK_FIXED_T512_DUMP) || defined(DECODER_BLOCK_FIXED_NEXT_DUMP)
 int fixed_block_read_dump(const struct fixed_block *b, uint16_t *output, size_t count) {
+#ifdef DECODER_BLOCK_FIXED_NEXT_DUMP
+    if (!b || !output || !b->next_dump_ready || count != FIXED_NEXT_DUMP_CODES) return DECODER_BLOCK_ARGUMENT;
+    memcpy(output, b->next_dump, count * sizeof(*output));
+    return DECODER_BLOCK_OK;
+#else
     if (!b || !b->prefill || !output) return DECODER_BLOCK_ARGUMENT;
     size_t available = 0;
     const uint16_t *dump = fixed_prefill_dump(b->prefill, &available);
     if (!dump || count != available) return DECODER_BLOCK_ARGUMENT;
     memcpy(output, dump, count * sizeof(*output));
     return DECODER_BLOCK_OK;
+#endif
 }
 #endif
 

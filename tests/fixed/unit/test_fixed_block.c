@@ -101,6 +101,17 @@ int main(int argc, char **argv) {
     CHECK(fixed_block_length(block) == 1 && fixed_block_test_state_digest(block) == nonempty_digest);
     CHECK(!memcmp(output512, output512_before, sizeof output512));
     CHECK(fixed_block_truncate(block, 0) == DECODER_BLOCK_OK);
+    const uint64_t empty_digest = fixed_block_test_state_digest(block);
+    const size_t positions[] = {0, 256 * 896, 512 * 896 - 1};
+    const float rejected[] = {NAN, INFINITY, -INFINITY};
+    for (size_t i = 0; i < sizeof positions / sizeof positions[0]; ++i) {
+        hidden512[positions[i]] = rejected[i];
+        CHECK(fixed_block_run(block, 0, 512, hidden512, output512) == DECODER_BLOCK_NONFINITE);
+        CHECK(!fixed_block_length(block));
+        CHECK(fixed_block_test_state_digest(block) == empty_digest);
+        CHECK(!memcmp(output512, output512_before, sizeof output512));
+        hidden512[positions[i]] = 0;
+    }
     for (int i = 0; i < 3; ++i) {
         static const int tile[] = {0, 3, 7};
         static const int stage[] = {FIXED_PREFILL_STAGE_QKV, FIXED_PREFILL_STAGE_AV, FIXED_PREFILL_STAGE_DOWN};

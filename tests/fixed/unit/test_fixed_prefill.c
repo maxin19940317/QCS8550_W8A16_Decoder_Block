@@ -2,6 +2,7 @@
 #include "fixed_prefill.h"
 #include "fixed_prefill_kernels.h"
 
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -115,7 +116,41 @@ static void test_order_and_first_error_are_atomic(void) {
     CHECK(fixed_prefill_reverse_cleanup_ok());
 }
 
+#ifdef DECODER_BLOCK_FIXED_T512_INPUT_PARALLEL
+static void test_input_encode_parts(void) {
+    struct fixed_projector *pool = NULL;
+    CHECK(fixed_projector_create(&pool) == DECODER_BLOCK_OK);
+    float input[107] __attribute__((aligned(128)));
+    uint16_t expected[105], actual[105], original[105];
+    const struct fixed_encoding format = {0.03349481150507927, -3852};
+    for (size_t i = 0; i < 107; ++i) input[i] = (float)(i * 31) - 273.25f;
+    const size_t indexes[] = {0, 31, 32, 63, 64, 104};
+    const float rejected[] = {NAN, INFINITY, -INFINITY};
+    CHECK(fixed_encode_host_input(input + 1, 105, format, expected) == 0);
+    CHECK(fixed_prefill_encode_parallel(pool, input + 1, 5, 21, format, actual) == 0);
+    CHECK(!memcmp(expected, actual, sizeof actual));
+    memset(original, 0x5a, sizeof original);
+    for (size_t i = 0; i < sizeof indexes / sizeof indexes[0]; ++i) {
+        const size_t at = indexes[i] + 1;
+        const float saved = input[at];
+        for (size_t j = 0; j < sizeof rejected / sizeof rejected[0]; ++j) {
+            input[at] = rejected[j];
+            memcpy(actual, original, sizeof actual);
+            CHECK(fixed_prefill_encode_parallel(pool, input + 1, 5, 21, format, actual) != 0);
+            CHECK(!memcmp(actual, original, sizeof actual));
+        }
+        input[at] = saved;
+    }
+    CHECK(fixed_prefill_encode_parallel(pool, input + 1, 5, 21, format, actual) == 0);
+    CHECK(!memcmp(expected, actual, sizeof actual));
+    fixed_projector_destroy(pool);
+}
+#endif
+
 int main(void) {
+#ifdef DECODER_BLOCK_FIXED_T512_INPUT_PARALLEL
+    test_input_encode_parts();
+#endif
     test_rope_rejects_in_place_output();
     test_create_failure_cleans_in_reverse();
     test_order_and_first_error_are_atomic();

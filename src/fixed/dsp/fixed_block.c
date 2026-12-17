@@ -741,8 +741,12 @@ int fixed_block_run(struct fixed_block *b, unsigned expected, unsigned rows,
 #ifdef DECODER_BLOCK_FIXED_T512
     if (rows == DECODER_BLOCK_BATCH) {
         if (!b || !b->prefill || !hidden || !output || expected || b->length) return DECODER_BLOCK_ARGUMENT;
+#ifdef DECODER_BLOCK_FIXED_T512_INPUT_HVX
+        if (!fixed_input_finite_hvx(hidden, (size_t)DECODER_BLOCK_BATCH * HIDDEN)) return DECODER_BLOCK_NONFINITE;
+#else
         for (size_t i = 0; i < (size_t)DECODER_BLOCK_BATCH * HIDDEN; ++i)
             if (!isfinite(hidden[i])) return DECODER_BLOCK_NONFINITE;
+#endif
         const int status = fixed_prefill_run(b->prefill, hidden, b->prefill_hidden, b->prefill_keys, b->prefill_values);
         if (status) return status;
         const size_t kv_codes = (size_t)DECODER_BLOCK_BATCH * KV;

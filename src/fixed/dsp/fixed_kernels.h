@@ -19,6 +19,19 @@ static inline float fixed_real(int32_t code, struct fixed_encoding e) {
 // QNN host-input U16 mapping. Validation completes before any output is written.
 int fixed_encode_host_input(const float *input, size_t count, struct fixed_encoding out, uint16_t *codes);
 
+#ifdef DECODER_BLOCK_FIXED_T512_INPUT_HVX
+int fixed_input_finite_hvx(const float *input, size_t count);
+int fixed_encode_host_input_hvx(const float *input, size_t count, struct fixed_encoding out, uint16_t *codes);
+#endif
+#ifdef DECODER_BLOCK_FIXED_T512_INPUT_PARALLEL
+struct fixed_input_range { float low, span; };
+int fixed_input_range_prepare(struct fixed_encoding out, struct fixed_input_range *range);
+// Converts a previously validated finite range and input with the reference expression.
+void fixed_input_encode_finite(const float *input, size_t count, struct fixed_input_range range,
+                               struct fixed_encoding out, uint16_t *codes);
+#endif
+
+
 // One output of a matrix product, as a U16 code of `out`. `product` is sum(w * u) over unsigned input codes.
 uint16_t fixed_product_code(int64_t product, int64_t weight_sum, int32_t input_offset, double multiplier,
                             struct fixed_encoding out);

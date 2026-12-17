@@ -4,6 +4,7 @@
 #include <malloc.h>  // memalign; the Hexagon library declares it in stdlib.h.
 #endif
 #include <stdlib.h>
+#include <math.h>
 #include <string.h>
 #ifdef __HVX__
 #include "linear_hvx.h"
@@ -28,7 +29,20 @@ struct prefill_softmax_job {
 };
 #endif
 
+#ifdef DECODER_BLOCK_FIXED_T512_INPUT_PARALLEL
+struct prefill_encode_job {
+    const float *input;
+    uint16_t *codes;
+    size_t rows, width;
+    struct fixed_encoding out;
+    struct fixed_input_range range;
+};
+#endif
+
 struct job {
+#ifdef DECODER_BLOCK_FIXED_T512_INPUT_PARALLEL
+    const struct prefill_encode_job *encode;
+#endif
     const struct fixed_projection *w;
     const uint16_t *x;
     const int16_t *centered;  // x - 32768, read by the HVX dot.
@@ -64,6 +78,20 @@ struct fixed_projector {
 };
 
 static void run_part(const struct job *j, int index, struct part *scratch) {
+#ifdef DECODER_BLOCK_FIXED_T512_INPUT_PARALLEL
+    if (j->encode) {
+        const struct prefill_encode_job *work = j->encode;
+        const size_t part = (size_t)index;
+        const size_t count = work->rows / PARTS, extra = work->rows % PARTS;
+        const size_t first = part * count + (part < extra ? part : extra);
+        const size_t length = count + (part < extra);
+        const size_t at = first * work->width;
+        fixed_input_encode_finite(work->input + at, length * work->width,
+                                  work->range, work->out, work->codes + at);
+        return;
+    }
+#endif
+
 #ifdef FIXED_PREFILL_SOFTMAX
     if (j->prefill_softmax) {
         const struct prefill_softmax_job *a = j->prefill_softmax;
@@ -206,6 +234,25 @@ static void dispatch(struct fixed_projector *p, const struct job *job) {
     for (int i = 0; i < PARTS; ++i) run_part(job, i, p->part[i]);
 #endif
 }
+
+#ifdef DECODER_BLOCK_FIXED_T512_INPUT_PARALLEL
+int fixed_prefill_encode_parallel(struct fixed_projector *pool, const float *input, size_t rows,
+                                  size_t width, struct fixed_encoding out, uint16_t *codes) {
+    struct prefill_encode_job work = {.input = input, .codes = codes, .rows = rows, .width = width, .out = out};
+    if (!pool || !input || !codes || !rows || !width || rows > SIZE_MAX / width ||
+        fixed_input_range_prepare(out, &work.range)) return -1;
+    const size_t count = rows * width;
+#ifdef DECODER_BLOCK_FIXED_T512_INPUT_HVX
+    if (!fixed_input_finite_hvx(input, count)) return -1;
+#else
+    for (size_t i = 0; i < count; ++i)
+        if (!isfinite(input[i])) return -1;
+#endif
+    const struct job job = {.encode = &work};
+    dispatch(pool, &job);
+    return 0;
+}
+#endif
 
 void fixed_project(struct fixed_projector *p, const struct fixed_projection *w, const uint16_t *x,
                    struct fixed_encoding in, struct fixed_encoding out, uint16_t *y) {

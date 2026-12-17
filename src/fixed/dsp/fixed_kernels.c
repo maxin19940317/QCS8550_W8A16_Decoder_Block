@@ -3,6 +3,11 @@
 #include "fixed_profile.h"
 #include <math.h>
 
+#ifdef __HVX__
+#include <hexagon_types.h>
+#include <hvx_hexagon_protos.h>
+#endif
+
 #ifdef DECODER_BLOCK_PROFILE
 uint64_t fixed_ticks[FIXED_SEGMENT_COUNT], fixed_mark;
 #endif
@@ -11,25 +16,95 @@ static uint16_t clamp16(int64_t code) {
     return (uint16_t)(code < 0 ? 0 : code > 65535 ? 65535 : code);
 }
 
-int fixed_encode_host_input(const float *input, size_t count, struct fixed_encoding out, uint16_t *codes) {
-    if (!input || !codes || !count || !isfinite(out.scale) || !(out.scale > 0.0) ||
-        out.offset > 0 || out.offset < -65535) return -1;
+#ifdef DECODER_BLOCK_FIXED_T512_INPUT_HVX
+int fixed_input_finite_hvx(const float *input, size_t count) {
+#ifdef __HVX__
+    while (count && ((uintptr_t)input & 127)) {
+        if (!isfinite(*input++)) return 0;
+        --count;
+    }
+    const HVX_Vector exponent = Q6_V_vsplat_R(0x7f800000);
+    const HVX_Vector zero = Q6_V_vzero(), one = Q6_V_vsplat_R(1);
+    HVX_Vector bad = zero;
+    while (count >= 32) {
+        const HVX_Vector bits = Q6_V_vand_VV(*(const HVX_Vector *)input, exponent);
+        bad = Q6_V_vor_VV(bad, Q6_V_vmux_QVV(Q6_Q_vcmp_eq_VwVw(bits, exponent), one, zero));
+        input += 32;
+        count -= 32;
+    }
+    uint32_t lanes[32] __attribute__((aligned(128)));
+    *(HVX_Vector *)lanes = bad;
+    for (size_t lane = 0; lane < 32; ++lane)
+        if (lanes[lane]) return 0;
+#endif
+    for (size_t i = 0; i < count; ++i)
+        if (!isfinite(input[i])) return 0;
+    return 1;
+}
+#endif
+
+#ifndef DECODER_BLOCK_FIXED_T512_INPUT_PARALLEL
+struct fixed_input_range { float low, span; };
+static
+#endif
+int fixed_input_range_prepare(struct fixed_encoding out, struct fixed_input_range *range) {
+    if (!isfinite(out.scale) || !(out.scale > 0.0) || out.offset > 0 || out.offset < -65535) return -1;
     const float low = (float)(out.offset * out.scale);
     const double high = ((int64_t)65535 + out.offset) * out.scale;
     const float span = (float)high - low;
     if (!isfinite(low) || !isfinite(high) || !isfinite(span) || !(span > 0.0f)) return -1;
-    for (size_t i = 0; i < count; ++i)
-        if (!isfinite(input[i])) return -1;
+    *range = (struct fixed_input_range){low, span};
+    return 0;
+}
+
+#ifndef DECODER_BLOCK_FIXED_T512_INPUT_PARALLEL
+static
+#endif
+void fixed_input_encode_finite(const float *input, size_t count, struct fixed_input_range range,
+                               struct fixed_encoding out, uint16_t *codes) {
+#ifdef FIXED_HOST_INPUT_MUTATION
+    (void)range;
+#else
+    (void)out;
+#endif
     for (size_t i = 0; i < count; ++i) {
 #ifdef FIXED_HOST_INPUT_MUTATION
         const double code = floor((double)input[i] / out.scale - out.offset + 0.5);
 #else
-        const double code = floor(65535.0 * ((double)input[i] - (double)low) / (double)span + 0.5);
+        const double code = floor(65535.0 * ((double)input[i] - (double)range.low) / (double)range.span + 0.5);
 #endif
         codes[i] = (uint16_t)(code < 0.0 ? 0 : code > 65535.0 ? 65535 : code);
     }
+}
+
+static int encode_host_input(const float *input, size_t count, struct fixed_encoding out,
+                              uint16_t *codes, int hvx) {
+    struct fixed_input_range range;
+    if (!input || !codes || !count || fixed_input_range_prepare(out, &range)) return -1;
+#ifdef DECODER_BLOCK_FIXED_T512_INPUT_HVX
+    if (hvx) {
+        if (!fixed_input_finite_hvx(input, count)) return -1;
+    } else
+#else
+    (void)hvx;
+#endif
+    {
+        for (size_t i = 0; i < count; ++i)
+            if (!isfinite(input[i])) return -1;
+    }
+    fixed_input_encode_finite(input, count, range, out, codes);
     return 0;
 }
+
+int fixed_encode_host_input(const float *input, size_t count, struct fixed_encoding out, uint16_t *codes) {
+    return encode_host_input(input, count, out, codes, 0);
+}
+
+#ifdef DECODER_BLOCK_FIXED_T512_INPUT_HVX
+int fixed_encode_host_input_hvx(const float *input, size_t count, struct fixed_encoding out, uint16_t *codes) {
+    return encode_host_input(input, count, out, codes, 1);
+}
+#endif
 
 int32_t fixed_quantize(float real, struct fixed_encoding e, int32_t top) {
     const float value = roundf(real / (float)e.scale - (float)e.offset);

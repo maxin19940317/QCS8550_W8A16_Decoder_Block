@@ -225,7 +225,13 @@ static int run_tile(struct fixed_prefill *p, const float *input, size_t first) {
     const int tile = (int)(first / TILE);
 #define STAGE(name) do { int status_ = stage_gate(tile, FIXED_PREFILL_STAGE_##name); if (status_) return status_; } while (0)
     STAGE(ENCODE);
+#if defined(DECODER_BLOCK_FIXED_T512_INPUT_PARALLEL) && \
+    (!defined(FIXED_RMSNORM_INPUT_MUTATION) || FIXED_RMSNORM_INPUT_MUTATION != 1)
+    if (fixed_prefill_encode_parallel(p->projector, input, TILE, HIDDEN,
+                                       t[FIXED_PREFILL_HIDDEN_IN], p->hidden)) return DECODER_BLOCK_RESOURCE;
+#else
     if (fixed_prefill_encode_rows(input, TILE, HIDDEN, t[FIXED_PREFILL_HIDDEN_IN], p->hidden)) return DECODER_BLOCK_RESOURCE;
+#endif
     STAGE(RMS1);
     if (rms_rows(p->hidden, t[FIXED_PREFILL_HIDDEN_IN], c->gamma1, c->bias1,
                  c->epsilon, t[FIXED_PREFILL_RMS1], p->rms)) return DECODER_BLOCK_FORMAT;

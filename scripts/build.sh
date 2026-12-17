@@ -9,7 +9,7 @@ usage() {
 }
 [[ $# -ge 1 ]] || usage
 # --profile pairs the segment-timing DSP build with the attribution host.
-host_src=benchmark.c; profile=(); route=dynamic_a16_v1; hmx=1; linear_option=; swiglu_hvx=; fixed_t512=; fixed_t512_dump=; fixed_next_dump=
+host_src=benchmark.c; profile=(); route=dynamic_a16_v1; hmx=1; linear_option=; swiglu_hvx=; fixed_t512=; fixed_t512_input_hvx=; fixed_t512_input_parallel=; fixed_t512_dump=; fixed_next_dump=
 for arg in "${@:2}"; do
     case $arg in
         --profile) host_src=profile.c; profile+=(-DDECODER_BLOCK_PROFILE) ;;
@@ -36,6 +36,8 @@ for arg in "${@:2}"; do
         -DDECODER_BLOCK_T512_PROJ_AB|-DDECODER_BLOCK_T512_PREFILL_64|-DDECODER_BLOCK_T512_PROJ_OPT=[12]|-DDECODER_BLOCK_T512_PREP|-DDECODER_BLOCK_T512_ROPE_PAR) profile+=("$arg") ;;
         -DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16) route=qnn_aligned_fixed_a16_v1; profile+=("$arg") ;;
         -DDECODER_BLOCK_FIXED_T512) [[ ! $fixed_t512 ]] || usage; fixed_t512=1; profile+=("$arg") ;;
+        -DDECODER_BLOCK_FIXED_T512_INPUT_HVX) [[ ! $fixed_t512_input_hvx ]] || usage; fixed_t512_input_hvx=1; profile+=("$arg") ;;
+        -DDECODER_BLOCK_FIXED_T512_INPUT_PARALLEL) [[ ! $fixed_t512_input_parallel ]] || usage; fixed_t512_input_parallel=1; profile+=("$arg") ;;
         -DDECODER_BLOCK_FIXED_T512_DUMP=[1-9]|-DDECODER_BLOCK_FIXED_T512_DUMP=1[0-7])
             [[ ! $fixed_t512_dump ]] || usage; fixed_t512_dump=1; profile+=("$arg") ;;
         -DDECODER_BLOCK_FIXED_NEXT_DUMP=[1-9]|-DDECODER_BLOCK_FIXED_NEXT_DUMP=1[0-7])
@@ -49,10 +51,12 @@ done
 [[ $route == qnn_aligned_fixed_a16_v1 || ! $fixed_t512 ]] || usage
 [[ $fixed_t512 || (! $fixed_t512_dump && ! $fixed_next_dump) ]] || usage
 [[ ! $fixed_t512_dump || ! $fixed_next_dump ]] || usage
+[[ ! $fixed_t512_input_hvx || $fixed_t512 ]] || usage
+[[ ! $fixed_t512_input_parallel || $fixed_t512 ]] || usage
 if [[ $route == qnn_aligned_fixed_a16_v1 ]]; then
     for option in "${profile[@]}"; do
         case $option in
-            -DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16|-DDECODER_BLOCK_PROFILE|-DDECODER_BLOCK_FIXED_T512|-DDECODER_BLOCK_FIXED_T512_DUMP=*|-DDECODER_BLOCK_FIXED_NEXT_DUMP=*) ;;
+            -DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16|-DDECODER_BLOCK_PROFILE|-DDECODER_BLOCK_FIXED_T512|-DDECODER_BLOCK_FIXED_T512_INPUT_HVX|-DDECODER_BLOCK_FIXED_T512_INPUT_PARALLEL|-DDECODER_BLOCK_FIXED_T512_DUMP=*|-DDECODER_BLOCK_FIXED_NEXT_DUMP=*) ;;
             *) usage ;;
         esac
     done

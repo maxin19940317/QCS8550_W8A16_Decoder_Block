@@ -16,6 +16,10 @@ struct fixed_projection {
 };
 
 struct fixed_projector;
+#ifdef DECODER_BLOCK_FIXED_T512_INPUT_PARALLEL
+int fixed_prefill_encode_parallel(struct fixed_projector *pool, const float *input, size_t rows,
+                                  size_t width, struct fixed_encoding out, uint16_t *codes);
+#endif
 
 int fixed_projector_create(struct fixed_projector **out);  // A decoder_block.h status.
 void fixed_projector_destroy(struct fixed_projector *p);

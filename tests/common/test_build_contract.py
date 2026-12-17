@@ -97,6 +97,22 @@ class BuildContractTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertIn(expected, result.stdout)
 
+    def test_t512_input_candidates_are_fixed_only(self) -> None:
+        fixed = "-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16"
+        prefill = "-DDECODER_BLOCK_FIXED_T512"
+        scan = "-DDECODER_BLOCK_FIXED_T512_INPUT_HVX"
+        parallel = "-DDECODER_BLOCK_FIXED_T512_INPUT_PARALLEL"
+        cases = (((scan,), "usage"), ((fixed, parallel), "usage"),
+                 ((fixed, prefill, scan, parallel), "under build"))
+        for args, expected in cases:
+            with self.subTest(args=args):
+                result = subprocess.run(
+                    ["bash", str(BUILD), str(ROOT / "outside-build"), *args],
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(expected, result.stdout + result.stderr)
+
     def test_fixed_t512_is_explicit_and_fixed_only(self) -> None:
         text = BUILD.read_text(encoding="utf-8")
         flag = "-DDECODER_BLOCK_FIXED_T512"

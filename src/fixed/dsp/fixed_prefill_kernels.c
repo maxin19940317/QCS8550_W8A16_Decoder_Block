@@ -30,7 +30,11 @@ int fixed_prefill_encode_rows(const float *input, size_t rows, size_t width,
     if (!input || !codes || !rows || !width || rows > SIZE_MAX / width || !valid_u16_encoding(out)) return -1;
     const size_t count = rows * width;
 #if !defined(FIXED_RMSNORM_INPUT_MUTATION) || FIXED_RMSNORM_INPUT_MUTATION != 1
+#ifdef DECODER_BLOCK_FIXED_T512_INPUT_HVX
+    return fixed_encode_host_input_hvx(input, count, out, codes);
+#else
     return fixed_encode_host_input(input, count, out, codes);
+#endif
 #else
     const float low = (float)(out.offset * out.scale);
     const double high = ((int64_t)65535 + out.offset) * out.scale;

@@ -9,7 +9,11 @@ struct fixed_block;
 // `weights` is fixed_weights.bin and `profile` one fixed_c*.bin; both are copied.
 int fixed_block_create(const void *weights, size_t weight_bytes, const void *profile, size_t profile_bytes,
                        struct fixed_block **block);
-void fixed_block_destroy(struct fixed_block *block);
+// Direct callers must serialize access; a busy destroy retains all resources for retry.
+int fixed_block_destroy(struct fixed_block *block);
+int fixed_block_busy(const struct fixed_block *block);
+int fixed_block_cleanup_pending(const struct fixed_block *block);
+size_t fixed_block_vtcm_bytes(const struct fixed_block *block);
 // Replaces the history with `rows` encoded KV rows of 128 codes each.
 int fixed_block_write_kv(struct fixed_block *block, unsigned rows, const uint16_t *k, const uint16_t *v);
 // `expected` must be the current length and lie inside the RoPE range of the profile. Ordinary fixed

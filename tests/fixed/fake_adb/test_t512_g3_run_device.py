@@ -31,9 +31,16 @@ def report(arm):
     for phase, reps in (('warmup', range(1)), ('measured', range(5))):
         for rep in reps:
             bad = 1 if case == 'measurement-error' and arm == 'B' and phase == 'measured' and rep == 3 else 0
-            lines.append(f'arm={arm} workers={workers} phase={phase} rep={rep} ticks={19200*(workers+rep+1)} '
+            line = (f'arm={arm} workers={workers} phase={phase} rep={rep} ticks={19200*(workers+rep+1)} '
                 f'qk_codes=1838592 score_codes=1838592 p16_codes=1838592 av_codes=458752 '
                 f'qk_bad={bad} score_bad=0 p16_bad=0 av_bad=0 digest={hashlib.sha256((arm+phase+str(rep)).encode()).hexdigest()}')
+            if os.environ.get('FIXED_G3_AV_BLOCK_LUT') == '1':
+                line += ' av_batch_rows=14336 av_scalar_rows=0 av_lut_hits=458752 av_lut_misses=0'
+                if os.environ.get('FIXED_G3_AV_LUT_WIDE') == '1':
+                    line += ' av_lut_half=32768'
+            if os.environ.get('FIXED_G3_AV_SYNC_PROFILE') == '1':
+                line += ' av_pack_ticks=10 av_hmx_api_ticks=20 av_readback_api_ticks=30 av_hmx_readback_ticks=50 av_requant_ticks=40'
+            lines.append(line)
     status = 1 if case == 'measurement-error' and arm == 'B' else 0
     lines.append(f'FIXED_T512_G3_ATTENTION arm={arm} workers={workers} status={status} '
                  f'verified_passes={0 if status else 6} measured_passes={0 if status else 5}')
@@ -69,7 +76,7 @@ elif verb == 'shell':
             print(hashlib.sha256((root / name).read_bytes()).hexdigest() + '  ' + name)
     elif 'run_main_on_hexagon' in cmd:
         arm = 'A' if 'g3_a.so' in cmd else 'B'
-        raise SystemExit(report(arm))
+        report(arm)
     else: raise SystemExit('unknown shell command: ' + cmd)
 else: raise SystemExit(91)
 '''
@@ -84,9 +91,10 @@ out = Path(sys.argv[sys.argv.index('-o') + 1]); out.write_bytes(('fake binary ' 
 '''
 
 FAKE_GIT = r'''#!/usr/bin/env python3
-import sys
+import os, sys
 if sys.argv[1:] == ['rev-parse', 'HEAD']: print('4b99e5185c73e1e006a725f3b494f3c0653014bc')
-elif sys.argv[1:] == ['status', '--porcelain', '--untracked-files=no']: pass
+elif sys.argv[1:] == ['status', '--porcelain', '--untracked-files=no']:
+    if os.environ.get('FIXED_G3_FAKE_DIRTY') == '1': print(' M src/fixed/dsp/fixed_prefill_hmx.c')
 else: raise SystemExit(2)
 '''
 
@@ -103,7 +111,7 @@ class T512G3RunDeviceTest(unittest.TestCase):
         for name, text in (("adb", FAKE_ADB), ("git", FAKE_GIT)):
             path = self.bin / name; path.write_text(text); path.chmod(0o755)
         wslpath = self.bin / "wslpath"
-        wslpath.write_text("#!/bin/sh\nprintf '%s\\n' \"$2\"\n"); wslpath.chmod(0o755)
+        wslpath.write_text("#!/bin/sh\nif [ -n \"$FIXED_G3_FAKE_WSLPATH_LOG\" ]; then printf '%s\\n' \"$2\" >> \"$FIXED_G3_FAKE_WSLPATH_LOG\"; fi\nprintf '%s\\n' \"$2\"\n"); wslpath.chmod(0o755)
         self.sdk = self.work / "sdk"
         tool = self.sdk / "tools/HEXAGON_Tools/19.0.07/Tools/bin"
         tool.mkdir(parents=True)
@@ -155,7 +163,11 @@ class T512G3RunDeviceTest(unittest.TestCase):
             FIXED_G3_CONTRACT=str(self.contract), FIXED_G3_FAKE_DEVICE=str(self.device_root),
             FIXED_G3_FAKE_CASE=case, FIXED_G3_CLANG_SHA256=digest(clang.read_bytes()),
             FIXED_G3_HEXKL_HEADER_SHA256=digest(header.read_bytes()),
-            FIXED_G3_HEXKL_LIBRARY_SHA256=digest(library.read_bytes()))
+            FIXED_G3_HEXKL_LIBRARY_SHA256=digest(library.read_bytes()),
+            FIXED_G3_FAKE_DIRTY="0", FIXED_G3_AV_BLOCK_LUT="0",
+            FIXED_G3_AV_LUT_WIDE="0", FIXED_G3_AV_SYNC_PROFILE="0", FIXED_G3_AV_ZP0="0",
+            FIXED_G3_ALLOW_DIRTY="0",
+            FIXED_G3_FAKE_WSLPATH_LOG=str(self.work / "wslpath.log"))
         if optimize: result["PYTHONOPTIMIZE"] = "1"
         return result
 
@@ -171,6 +183,83 @@ class T512G3RunDeviceTest(unittest.TestCase):
     def test_missing_adb_is_rejected(self):
         env = self.env(); env["ADB"] = str(self.work / "missing-adb")
         self.assertNotEqual(self.invoke("missing-adb", env).returncode, 0)
+
+    def test_dirty_source_requires_explicit_opt_in(self):
+        env = self.env(); env["FIXED_G3_FAKE_DIRTY"] = "1"
+        result = self.invoke("dirty-rejected", env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("tracked source tree is dirty", result.stdout + result.stderr)
+
+    def test_dirty_av_lut_candidate_is_bound_and_replayed(self):
+        env = self.env()
+        env["FIXED_G3_FAKE_DIRTY"] = "1"
+        env["FIXED_G3_ALLOW_DIRTY"] = "1"
+        env["FIXED_G3_AV_BLOCK_LUT"] = "1"
+        result = self.invoke("dirty-av-lut", env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        replay = json.loads((self.work / "dirty-av-lut/replay.json").read_text())
+        self.assertTrue(replay["av_block_lut"])
+        self.assertEqual(replay["source_dirty"], "dirty")
+        identity = (self.work / "dirty-av-lut/build-identity.txt").read_text()
+        self.assertIn("-DDECODER_BLOCK_FIXED_T512_AV_BLOCK_LUT", identity)
+
+    def test_av_sync_profile_is_recorded_and_replayed(self):
+        env = self.env()
+        env["FIXED_G3_FAKE_DIRTY"] = "1"
+        env["FIXED_G3_ALLOW_DIRTY"] = "1"
+        env["FIXED_G3_AV_BLOCK_LUT"] = "1"
+        env["FIXED_G3_AV_SYNC_PROFILE"] = "1"
+        result = self.invoke("av-sync-profile", env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        identity = (self.work / "av-sync-profile/build-identity.txt").read_text()
+        self.assertIn("av_sync_profile 1", identity)
+        self.assertIn("-DFIXED_G3_AV_SYNC_PROFILE", identity)
+        probe = (self.work / "av-sync-profile/probe.c").read_text()
+        self.assertIn("av_hmx_readback_ticks", probe)
+        report = (self.work / "av-sync-profile/report.txt").read_text()
+        self.assertIn("av_hmx_api_ticks=20 av_readback_api_ticks=30 av_hmx_readback_ticks=50", report)
+        metadata = json.loads((self.work / "av-sync-profile/evidence-stage/metadata.json").read_text())
+        self.assertTrue(metadata["av_sync_profile"])
+
+    def test_wide_av_lut_is_bound_and_replayed(self):
+        env = self.env()
+        env["FIXED_G3_FAKE_DIRTY"] = "1"
+        env["FIXED_G3_ALLOW_DIRTY"] = "1"
+        env["FIXED_G3_AV_BLOCK_LUT"] = "1"
+        env["FIXED_G3_AV_LUT_WIDE"] = "1"
+        result = self.invoke("wide-av-lut", env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        replay = json.loads((self.work / "wide-av-lut/replay.json").read_text())
+        self.assertTrue(replay["av_block_lut"])
+        self.assertTrue(replay["av_lut_wide"])
+        identity = (self.work / "wide-av-lut/build-identity.txt").read_text()
+        self.assertIn("av_lut_wide 1", identity)
+        self.assertIn("-DDECODER_BLOCK_FIXED_T512_AV_LUT_WIDE", identity)
+
+    def test_av_zero_offset_is_bound_and_requires_lut(self):
+        env = self.env()
+        env["FIXED_G3_AV_ZP0"] = "1"
+        result = self.invoke("zp0-without-lut", env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("requires FIXED_G3_AV_BLOCK_LUT", result.stderr)
+        env["FIXED_G3_AV_BLOCK_LUT"] = "1"
+        result = self.invoke("zp0-with-lut", env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        identity = (self.work / "zp0-with-lut/build-identity.txt").read_text()
+        self.assertIn("-DDECODER_BLOCK_FIXED_T512_AV_ZP0", identity)
+        metadata = json.loads((self.work / "zp0-with-lut/evidence-stage/metadata.json").read_text())
+        self.assertTrue(metadata["av_zp0"])
+
+    def test_linux_adb_uses_posix_paths(self):
+        result = self.invoke("linux-adb-paths")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        converted = (self.work / "wslpath.log").read_text().splitlines()
+        self.assertFalse(any("run_main_on_hexagon" in path or
+                             "librun_main_on_hexagon_skel.so" in path
+                             for path in converted))
+        for arm in ("a", "b"):
+            self.assertEqual(sum("libfixed_t512_g3_{}.so".format(arm) in path
+                                 for path in converted), 1)
 
     def test_missing_soc_identity_is_rejected(self):
         self.assertNotEqual(self.invoke("missing-identity", self.env("missing-identity")).returncode, 0)
@@ -203,6 +292,9 @@ class T512G3RunDeviceTest(unittest.TestCase):
     def test_one_measured_error_is_rejected_and_not_summarized(self):
         result = self.invoke("measurement", self.env("measurement-error"))
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("FIXED_T512_G3_ATTENTION status=1", result.stdout)
+        self.assertIn("FIXED_T512_G3_ATTENTION_DEVICE FAIL", result.stderr)
+        self.assertNotIn("FIXED_T512_G3_ATTENTION status=0", result.stdout)
         self.assertFalse((self.work / "measurement/summary.tsv").exists())
 
 

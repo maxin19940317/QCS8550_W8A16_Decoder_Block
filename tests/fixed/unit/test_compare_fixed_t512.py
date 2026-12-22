@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "tools" / name) for name in ("common", "dynamic", "fixed")]
@@ -110,6 +111,31 @@ class CompareFixedT512Test(unittest.TestCase):
         path.write_text(json.dumps(identity, sort_keys=True) + "\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "manifest-bound source"):
             compare.compare(self.reference, self.actual, "prefill.qk")
+
+    def test_reference_accepts_only_append_only_manifest_growth(self):
+        self.complete({"prefill.qk": ([1, 2, 3], [3])})
+        snapshot = (ROOT / "artifacts/manifest.sha256").read_bytes()
+        manifest = self.root / "artifacts/manifest.sha256"
+        manifest.parent.mkdir()
+        manifest.write_bytes(snapshot + b"0" * 64 + b"  source/test-next-evidence.tar.gz\n")
+        source = self.root / "tools/fixed/run_qnn_prefill_candidate.py"
+        source.parent.mkdir(parents=True)
+        source.write_bytes((ROOT / "tools/fixed/run_qnn_prefill_candidate.py").read_bytes())
+        with patch.object(compare, "ROOT", self.root):
+            self.assertTrue(compare.compare(self.reference, self.actual, "prefill.qk").ok)
+            first, rest = manifest.read_bytes().split(b"\n", 1)
+            identity_path = self.reference / "identity.json"
+            identity = json.loads(identity_path.read_text())
+            captured = identity["source"]["manifest_sha256"]
+            identity["source"]["manifest_sha256"] = hashlib.sha256(first + b"\n").hexdigest()
+            identity_path.write_text(json.dumps(identity))
+            with self.assertRaisesRegex(ValueError, "manifest-bound source"):
+                compare.compare(self.reference, self.actual, "prefill.qk")
+            identity["source"]["manifest_sha256"] = captured
+            identity_path.write_text(json.dumps(identity))
+            manifest.write_bytes((b"1" if first[0:1] == b"0" else b"0") + first[1:] + b"\n" + rest)
+            with self.assertRaisesRegex(ValueError, "manifest-bound source"):
+                compare.compare(self.reference, self.actual, "prefill.qk")
 
     def test_reports_first_code_mismatch(self):
         self.complete({"prefill.qk": ([1, 2, 3], [3])})

@@ -230,7 +230,7 @@ enum {
     DECODER_BLOCK_WORKERS = DECODER_BLOCK_GATE_UP_WORKERS > DECODER_BLOCK_DOWN_WORKERS ? DECODER_BLOCK_GATE_UP_WORKERS : DECODER_BLOCK_DOWN_WORKERS,
     DECODER_BLOCK_OK = 0, DECODER_BLOCK_ARGUMENT = 1, DECODER_BLOCK_NONFINITE = 2, DECODER_BLOCK_RESOURCE = 3,
     DECODER_BLOCK_BLOCK_NUMERIC = 4, DECODER_BLOCK_LINEAR_NUMERIC = 5, DECODER_BLOCK_FORMAT = 6,
-    DECODER_BLOCK_DIAGNOSTIC_STOP = 7,
+    DECODER_BLOCK_DIAGNOSTIC_STOP = 7, DECODER_BLOCK_ENGINE_FAULT = 8,
 };
 
 // Dynamic default builds run projection sums on HMX; the reply reports which backend ran.
@@ -255,8 +255,10 @@ enum {
     DECODER_BLOCK_SEG_PROJ_PACK, DECODER_BLOCK_SEG_PROJ_MOVE, DECODER_BLOCK_SEG_PROJ_HMX,
     DECODER_BLOCK_SEG_PROJ_READBACK, DECODER_BLOCK_SEG_PROJ_TAIL,
     DECODER_BLOCK_SEG_PROJ_CLEAR,     // accumulator clears, split out of PROJ_HMX
+#ifndef DECODER_BLOCK_FIXED_T512
     DECODER_BLOCK_SEG_O_QUANT,        // attention output copy and quantization before O
     DECODER_BLOCK_SEG_DOWN_RESIDUAL,  // residual add and finiteness check after down
+#endif
 #ifdef DECODER_BLOCK_T512_PROJ_AB
     DECODER_BLOCK_SEG_INPUT_CHECK,
 #endif
@@ -280,6 +282,18 @@ enum {
     DECODER_BLOCK_SEG_AV16_P16_WORKERS, DECODER_BLOCK_SEG_AV16_P_PACK,
     DECODER_BLOCK_SEG_AV16_HMX, DECODER_BLOCK_SEG_AV16_RESTORE,
     DECODER_BLOCK_SEG_AV16_TAIL, DECODER_BLOCK_SEG_AV16_DIVIDE, DECODER_BLOCK_SEG_AV16_FINAL_WALL,
+#endif
+#ifdef DECODER_BLOCK_FIXED_T512
+    // Nested profile-only timings within the T512 input, residual, and AV segments.
+    DECODER_BLOCK_SEG_FIXED_T512_INPUT_CHECK, DECODER_BLOCK_SEG_FIXED_T512_INPUT_ENCODE,
+    DECODER_BLOCK_SEG_FIXED_T512_RESIDUAL1_WORK, DECODER_BLOCK_SEG_FIXED_T512_RESIDUAL2_WORK,
+    DECODER_BLOCK_SEG_FIXED_T512_AV_PACK_WORK, DECODER_BLOCK_SEG_FIXED_T512_AV_HMX_WORK,
+    DECODER_BLOCK_SEG_FIXED_T512_AV_READBACK_WORK, DECODER_BLOCK_SEG_FIXED_T512_AV_REQUANT_WORK,
+#endif
+#ifdef DECODER_BLOCK_FIXED_T512_PRODUCER_PROFILE
+    DECODER_BLOCK_SEG_FIXED_PROJ_ACT_PACK, DECODER_BLOCK_SEG_FIXED_PROJ_WEIGHT_COPY,
+    DECODER_BLOCK_SEG_FIXED_PROJ_HMX_MM, DECODER_BLOCK_SEG_FIXED_PROJ_READBACK,
+    DECODER_BLOCK_SEG_FIXED_PROJ_MERGE,
 #endif
     DECODER_BLOCK_SEGMENTS,
 };
@@ -314,10 +328,61 @@ enum { DECODER_AV16_DETAIL_WORKERS = 4 };
 } while (0)
 #endif
 
+#ifdef DECODER_BLOCK_FIXED_T512_MEMORY_TRACE
+#if !defined(DECODER_BLOCK_QNN_ALIGNED_FIXED_A16) || !defined(DECODER_BLOCK_FIXED_T512) || \
+    !defined(DECODER_BLOCK_PROFILE)
+#error "fixed T512 memory tracing requires the fixed T512 profile build"
+#endif
+enum { DECODER_FIXED_MEMORY_TILES = 8, DECODER_FIXED_MEMORY_STAGES = 4,
+       DECODER_FIXED_MEMORY_QK = 0, DECODER_FIXED_MEMORY_SCORE, DECODER_FIXED_MEMORY_SOFTMAX,
+       DECODER_FIXED_MEMORY_AV };
+struct decoder_fixed_memory_tile {
+    uint64_t start[DECODER_FIXED_MEMORY_STAGES], end[DECODER_FIXED_MEMORY_STAGES];
+    uint64_t activation[2], weights[2], readback[2];
+};
+struct decoder_fixed_memory_trace {
+    struct decoder_fixed_memory_tile tile[DECODER_FIXED_MEMORY_TILES];
+};
+#endif
+
+#ifdef DECODER_BLOCK_FIXED_RUNTIME_DIAGNOSTICS
+struct decoder_fixed_runtime_sample {
+    uint64_t qtimer, pcycles;
+    uint32_t q6_hz, hmx_hz, dcvs_enabled;
+    int32_t q6_rc, hmx_rc, dcvs_rc;
+    uint32_t stack_base, stack_size;
+    int32_t stack_base_rc, stack_size_rc;
+    uint32_t attr_stack_addr, attr_stack_size;
+    int32_t attr_rc;
+    uint32_t vtcm_plan_bytes, vtcm_total_bytes, vtcm_avail_bytes;
+    int32_t vtcm_query_rc;
+};
+#endif
+#ifdef DECODER_BLOCK_FIXED_T512_SWIGLU_LUT_PROFILE
+struct decoder_fixed_swiglu_sample {
+    uint64_t lookup_ticks, math_ticks, fallback_ticks, samples, rejected_blocks;
+};
+#endif
+#ifdef DECODER_BLOCK_FIXED_T512_RMS_PROFILE
+struct decoder_fixed_rms_sample {
+    uint64_t rows, whole_rows, fallback_lanes, exact_roots, root_ticks, fallback_ticks, worker_ticks;
+    uint64_t helper_calls, empty_helpers, skipped_helpers, inspected_lanes;
+};
+#endif
+
 struct decoder_block_response {
     uint32_t magic, version, status, backend, workers, length;
 #ifdef DECODER_BLOCK_PROFILE
     uint64_t ticks[DECODER_BLOCK_SEGMENTS];
+#ifdef DECODER_BLOCK_FIXED_T512_RMS_PROFILE
+    struct decoder_fixed_rms_sample rms[2][4];
+#endif
+#ifdef DECODER_BLOCK_FIXED_T512_SWIGLU_LUT_PROFILE
+    struct decoder_fixed_swiglu_sample swiglu[4];
+#endif
+#ifdef DECODER_BLOCK_FIXED_RUNTIME_DIAGNOSTICS
+    struct decoder_fixed_runtime_sample runtime[2];
+#endif
     uint64_t exp_calls[DECODER_BLOCK_EXP_KINDS], exp_skippable[DECODER_BLOCK_EXP_KINDS];
 #ifdef DECODER_BLOCK_T512_AV16_SOFTMAX_DETAIL
     uint64_t av16_detail[DECODER_AV16_DETAIL_WORKERS][DECODER_AV16_DETAIL_FIELDS];
@@ -327,6 +392,9 @@ struct decoder_block_response {
 #endif
 #ifdef DECODER_BLOCK_T512_PROJ_AB
     uint64_t proj_packs, proj_narrow;
+#endif
+#ifdef DECODER_BLOCK_FIXED_T512_MEMORY_TRACE
+    struct decoder_fixed_memory_trace memory;
 #endif
 #endif
 #ifdef DECODER_BLOCK_ATTN_AUDIT

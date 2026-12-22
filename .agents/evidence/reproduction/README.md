@@ -1,0 +1,3 @@
+# Historical reviewer companion files
+
+These are exact copies of supplied reviewer probes and recomputation tools/results, not new test execution or portable production tools. The C probes require matching historical project source/headers (see R6/R7 reports). The Python recomputations expect matching extracted R8/R9 bundle layouts, not the skill library. Review scripts before use on trusted data; this distribution does not ship original archives, SDK libraries, device logs or tensors. The portable CLI in `tools/` is preferred for new experiments. Do not execute historical scripts against arbitrary directories or treat their archived outputs as new evidence.

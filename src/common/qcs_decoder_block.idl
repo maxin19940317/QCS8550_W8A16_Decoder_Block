@@ -13,4 +13,8 @@ interface qcs_decoder_block : remote_handle64 {
     long read_dump(rout bytes dump);
     // Replaces the history with encoded rows. Only the fixed-encoding route supports it.
     long write_kv(in long length, in bytes key, in bytes value, rout long status);
+#ifdef QCS_DECODER_FIXED_SESSION
+    // Retryable resource teardown; close the remote handle only after status==0.
+    long release(rout long status);
+#endif
 };

@@ -1,0 +1,31 @@
+{
+  "reps_per_arm": 2,
+  "warmup_reps": 1,
+  "phase": "measured",
+  "magic": 1463239217,
+  "backend": 2,
+  "workers": 4,
+  "arms": [
+    {
+      "label": "A1",
+      "variant": "A",
+      "path": "ctrl1.tsv"
+    },
+    {
+      "label": "B1",
+      "variant": "B",
+      "path": "cand1.tsv"
+    },
+    {
+      "label": "B2",
+      "variant": "B",
+      "path": "cand2.tsv"
+    },
+    {
+      "label": "A2",
+      "variant": "A",
+      "path": "ctrl2.tsv"
+    }
+  ],
+  "note": "Synthetic illustrative data; not device measurement"
+}

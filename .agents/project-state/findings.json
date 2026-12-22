@@ -1,0 +1,54 @@
+{
+  "as_of": "2026-12-21",
+  "source": "evidence/reviews/R14.md",
+  "findings": [
+    {
+      "id": "R13-P1-01",
+      "severity": "P1",
+      "state": "CLOSED",
+      "deliverable": "4-layer BUILDING/READY/CLEANUP_PENDING lifecycle + hmx_lock rollback fix + 6-mutation ASan/LSan matrix PASS"
+    },
+    {
+      "id": "R13-P1-02",
+      "severity": "P1",
+      "state": "CLOSED",
+      "deliverable": "R13 3 historical snapshots recovered (0 mismatch); 13 R14 builds + TSan from single frozen snapshot (0 mismatch); dynamic 114/114 disassembly zero-regression"
+    },
+    {
+      "id": "R13-P1-03",
+      "severity": "P1",
+      "state": "CLOSED",
+      "deliverable": "v73 65536/65536 SwiGLU + 32768/32768 QK Gather hit_bitmap + 8 mutations PASS; QCS8550 real-silicon multi-PD/multi-session/owner_thread/4-worker probe PASS"
+    },
+    {
+      "id": "R13-P1-04",
+      "severity": "P1",
+      "state": "PARTIAL_BLOCKED_PRODUCTION",
+      "deliverable": "formal --scenes short long bundle=PASS + 6/6 numeric PASS + 2/2 repeat PASS; production release remains BLOCKED on formal build contract and external-symbol stack budgets"
+    },
+    {
+      "id": "R13-P2-01",
+      "severity": "P2",
+      "state": "CLOSED",
+      "deliverable": "Clean retained Base profile (r14-diag-max-base) + separate RMS subprofile + QK_VTCM_LUT / QKVO stage attribution"
+    },
+    {
+      "id": "R13-P2-02",
+      "severity": "P2",
+      "state": "CLOSED",
+      "deliverable": "HAP_compute_res_query_VTCM proved QKVO crosses 4 MiB page cliff (vtcm_avail 4 MiB -> 0 B) -> REJECT; QK_VTCM_LUT stays inside 4 MiB page -> RETAIN experimental"
+    },
+    {
+      "id": "R13-P2-03",
+      "severity": "P2",
+      "state": "CLOSED",
+      "deliverable": "Unified CLOCK_MONOTONIC TIMER_ABSTIME 1.000 Hz thermal telemetry (0.000 s offset, 98.5-100% overlap, 0 missed/errors, 120s/90s sustained zero throttling)"
+    },
+    {
+      "id": "R13-P2-04",
+      "severity": "P2",
+      "state": "CLOSED",
+      "deliverable": "Same-config TURBO/Base vs MAX/Base 2xABBA (69.823 -> 62.314 ms, 400/400) and TURBO/QK_VTCM vs MAX/QK_VTCM (69.041 -> 61.783 ms, 400/400)"
+    }
+  ]
+}

@@ -26,6 +26,7 @@ static struct fixed_encoding encoding(void) {
 
 static void fixture(struct fixed_prefill_config *config) {
     memset(config, 0, sizeof(*config));
+    for (size_t i = 0; i < FFN; ++i) projection_scale[i] = 1.0f;
     for (int op = 0; op < FIXED_PREFILL_OPS; ++op) {
         projection[op].codes = &weight_byte[op];
         projection[op].scales = projection_scale;
@@ -61,8 +62,8 @@ static void test_create_failure_cleans_in_reverse(void) {
     fixed_prefill_test_reset();
 }
 
-static void test_rope_rejects_in_place_output(void) {
-    uint16_t codes[64], cos_codes[64], sin_codes[64];
+static void test_rope_in_place_output(void) {
+    uint16_t codes[64], expected[64], cos_codes[64], sin_codes[64];
     float rope_sign[64];
     for (int i = 0; i < 64; ++i) {
         codes[i] = (uint16_t)(30000 + i);
@@ -70,12 +71,32 @@ static void test_rope_rejects_in_place_output(void) {
         sin_codes[i] = 32768;
         rope_sign[i] = i < 32 ? -1.0f : 1.0f;
     }
-    uint16_t before[64];
-    memcpy(before, codes, sizeof(codes));
     const struct fixed_encoding e = encoding();
     const struct fixed_rope_encodings rope = {e, e, e, e, e, e, e, e, FIXED_ROPE_ROW_MAJOR};
-    CHECK(fixed_prefill_rope_rows(codes, 1, 1, cos_codes, sin_codes, rope_sign, &rope, codes) != 0);
-    CHECK(!memcmp(codes, before, sizeof(codes)));
+    CHECK(fixed_prefill_rope_rows(codes, 1, 1, cos_codes, sin_codes, rope_sign, &rope, expected) == 0);
+    CHECK(fixed_prefill_rope_rows(codes, 1, 1, cos_codes, sin_codes, rope_sign, &rope, codes) == 0);
+    CHECK(!memcmp(codes, expected, sizeof(codes)));
+}
+
+static size_t check_trace(int fail_tile, int fail_stage) {
+    size_t at = 0;
+    for (int first = 0; first < ROWS / TILE; first += FIXED_PREFILL_FFN_TILES) {
+        for (int tile = first; tile < first + FIXED_PREFILL_FFN_TILES; ++tile) {
+            for (int stage = 0; stage <= FIXED_PREFILL_STAGE_RMS2; ++stage) {
+                CHECK(fixed_prefill_test_trace_tile(at) == tile);
+                CHECK(fixed_prefill_test_trace_stage(at++) == stage);
+                if (tile == fail_tile && stage == fail_stage) return at;
+            }
+        }
+        for (int stage = FIXED_PREFILL_STAGE_GATE_UP; stage < FIXED_PREFILL_STAGE_COUNT; ++stage) {
+            for (int tile = first; tile < first + FIXED_PREFILL_FFN_TILES; ++tile) {
+                CHECK(fixed_prefill_test_trace_tile(at) == tile);
+                CHECK(fixed_prefill_test_trace_stage(at++) == stage);
+                if (tile == fail_tile && stage == fail_stage) return at;
+            }
+        }
+    }
+    return at;
 }
 
 static void test_order_and_first_error_are_atomic(void) {
@@ -89,32 +110,61 @@ static void test_order_and_first_error_are_atomic(void) {
     uint16_t *value = malloc((size_t)ROWS * KV * sizeof(*value));
     CHECK(hidden && out && key && value);
 
-    for (int stage = 0; stage < FIXED_PREFILL_STAGE_COUNT; ++stage) {
-        memset(out, 0x5a, (size_t)ROWS * HIDDEN * sizeof(*out));
-        memset(key, 0x5a, (size_t)ROWS * KV * sizeof(*key));
-        memset(value, 0x5a, (size_t)ROWS * KV * sizeof(*value));
-        fixed_prefill_test_fail_stage(3, stage);
-        CHECK(fixed_prefill_run(prefill, hidden, out, key, value) == DECODER_BLOCK_RESOURCE);
-        CHECK(fixed_prefill_test_trace_count() == (size_t)(3 * FIXED_PREFILL_STAGE_COUNT + stage + 1));
-        for (size_t i = 0; i < (size_t)ROWS * HIDDEN; ++i) CHECK(out[i] == 0x5a5a);
-        for (size_t i = 0; i < (size_t)ROWS * KV; ++i) CHECK(key[i] == 0x5a5a && value[i] == 0x5a5a);
+    const int error_tiles[] = {0, 3, 7};
+    for (size_t i = 0; i < sizeof error_tiles / sizeof error_tiles[0]; ++i) {
+        const int tile = error_tiles[i];
+        for (int stage = 0; stage < FIXED_PREFILL_STAGE_COUNT; ++stage) {
+            memset(out, 0x5a, (size_t)ROWS * HIDDEN * sizeof(*out));
+            memset(key, 0x5a, (size_t)ROWS * KV * sizeof(*key));
+            memset(value, 0x5a, (size_t)ROWS * KV * sizeof(*value));
+            fixed_prefill_test_fail_stage(tile, stage);
+            CHECK(fixed_prefill_run(prefill, hidden, out, key, value) == DECODER_BLOCK_RESOURCE);
+            CHECK(fixed_prefill_test_trace_count() == check_trace(tile, stage));
+            for (size_t j = 0; j < (size_t)ROWS * HIDDEN; ++j) CHECK(out[j] == 0x5a5a);
+            for (size_t j = 0; j < (size_t)ROWS * KV; ++j) CHECK(key[j] == 0x5a5a && value[j] == 0x5a5a);
+        }
     }
 
     fixed_prefill_test_fail_stage(-1, -1);
     CHECK(fixed_prefill_run(prefill, hidden, out, key, value) == DECODER_BLOCK_OK);
-    CHECK(fixed_prefill_test_trace_count() == 8u * FIXED_PREFILL_STAGE_COUNT);
-    for (size_t tile = 0; tile < 8; ++tile)
-        for (int stage = 0; stage < FIXED_PREFILL_STAGE_COUNT; ++stage) {
-            size_t at = tile * FIXED_PREFILL_STAGE_COUNT + (size_t)stage;
-            CHECK(fixed_prefill_test_trace_tile(at) == (int)tile);
-            CHECK(fixed_prefill_test_trace_stage(at) == stage);
+    CHECK(fixed_prefill_test_trace_count() == check_trace(-1, -1));
+    for (size_t row = 0; row < ROWS; ++row) {
+        for (size_t col = 0; col < HIDDEN; ++col) CHECK(out[row * HIDDEN + col] == 32768 + row / TILE);
+        for (size_t col = 0; col < KV; ++col) {
+            CHECK(key[row * KV + col] == 32768 + row / TILE);
+            CHECK(value[row * KV + col] == 32768 - row / TILE);
         }
+    }
 
     free(value); free(key); free(out); free(hidden);
     fixed_prefill_destroy(prefill);
     CHECK(fixed_prefill_live_allocations() == 0);
     CHECK(fixed_prefill_reverse_cleanup_ok());
 }
+
+#ifdef DECODER_BLOCK_FIXED_T512_PARALLEL_ROWS
+static void test_row_dispatch(void) {
+    struct fixed_projector *pool = NULL;
+    CHECK(fixed_projector_create(&pool) == DECODER_BLOCK_OK);
+    uint16_t input[5 * HIDDEN], actual[5 * HIDDEN], expected[5 * HIDDEN];
+    for (size_t i = 0; i < 5 * HIDDEN; ++i) input[i] = (uint16_t)(30000 + i);
+    for (size_t i = 0; i < HIDDEN; ++i) gamma1[i] = 0.25;
+    const struct fixed_encoding e = encoding();
+    const struct fixed_prefill_rms_work work = {input, gamma1, bias1, e, e, 1e-5, actual};
+    for (size_t rows = 1; rows <= 5; ++rows) {
+        memset(actual, 0x5a, sizeof actual);
+        CHECK(fixed_pool_prefill_rows(pool, rows, FIXED_PREFILL_ROWS_RMS, &work) == 0);
+        for (size_t row = 0; row < rows; ++row)
+            CHECK(fixed_rmsnorm(input + row * HIDDEN, e, gamma1, bias1, HIDDEN,
+                                1e-5, e, expected + row * HIDDEN) == 0);
+        CHECK(!memcmp(actual, expected, rows * HIDDEN * sizeof(*actual)));
+        for (size_t i = rows * HIDDEN; i < 5 * HIDDEN; ++i) CHECK(actual[i] == 0x5a5a);
+    }
+    const struct fixed_prefill_rms_work invalid = {input, gamma1, bias1, e, e, 0.0, actual};
+    CHECK(fixed_pool_prefill_rows(pool, 5, FIXED_PREFILL_ROWS_RMS, &invalid) != 0);
+    fixed_projector_destroy(pool);
+}
+#endif
 
 #ifdef DECODER_BLOCK_FIXED_T512_INPUT_PARALLEL
 static void test_input_encode_parts(void) {
@@ -147,11 +197,55 @@ static void test_input_encode_parts(void) {
 }
 #endif
 
+#ifdef DECODER_BLOCK_FIXED_T512_SWIGLU_PARALLEL
+static void test_swiglu_row_dispatch(void) {
+    enum { TEST_ROWS = 512 };
+    static uint16_t gate[TEST_ROWS * FFN] __attribute__((aligned(128)));
+    static uint16_t up[TEST_ROWS * FFN] __attribute__((aligned(128)));
+    static uint16_t expected[TEST_ROWS * FFN] __attribute__((aligned(128)));
+    static uint16_t actual[TEST_ROWS * FFN] __attribute__((aligned(128)));
+    static uint16_t table[65536] __attribute__((aligned(128)));
+    struct fixed_projector *pool = NULL;
+    CHECK(fixed_projector_create(&pool) == DECODER_BLOCK_OK);
+    uint32_t seed = 0x18273645;
+    for (size_t i = 0; i < 65536; ++i) table[i] = (uint16_t)(i * 13);
+    for (size_t i = 0; i < (size_t)TEST_ROWS * FFN; ++i) {
+        seed = seed * 1664525u + 1013904223u; gate[i] = (uint16_t)(seed >> 16);
+        seed = seed * 1664525u + 1013904223u; up[i] = (uint16_t)(seed >> 16);
+    }
+    const struct fixed_encoding silu = {0.001, -12345}, up_encoding = {0.002, -54321};
+    const struct fixed_encoding out = {0.0007, -34305};
+    const struct fixed_prefill_swiglu_work work = {gate, up, table, silu, up_encoding, out, actual};
+    const size_t row_counts[] = {1, 3, 5, 64, 256, 512};
+    for (size_t i = 0; i < sizeof row_counts / sizeof row_counts[0]; ++i) {
+        const size_t rows = row_counts[i], count = rows * FFN;
+        memset(actual, 0x5a, sizeof actual);
+        CHECK(!fixed_prefill_swiglu_hvx(gate, up, count, table, silu, up_encoding, out, expected));
+        CHECK(!fixed_pool_prefill_rows(pool, rows, FIXED_PREFILL_ROWS_SWIGLU, &work));
+        CHECK(!memcmp(actual, expected, count * sizeof(*actual)));
+        if (count < (size_t)TEST_ROWS * FFN) CHECK(actual[count] == 0x5a5a);
+    }
+    struct fixed_prefill_swiglu_work invalid = work;
+    invalid.out.scale = NAN;
+    actual[0] = 1234;
+    CHECK(fixed_pool_prefill_rows(pool, 5, FIXED_PREFILL_ROWS_SWIGLU, &invalid) != 0);
+    CHECK(actual[0] == 1234);
+    CHECK(fixed_prefill_swiglu_part(&work, 511, 2, 0) != 0);
+    fixed_projector_destroy(pool);
+}
+#endif
+
 int main(void) {
+#ifdef DECODER_BLOCK_FIXED_T512_PARALLEL_ROWS
+    test_row_dispatch();
+#endif
 #ifdef DECODER_BLOCK_FIXED_T512_INPUT_PARALLEL
     test_input_encode_parts();
 #endif
-    test_rope_rejects_in_place_output();
+#ifdef DECODER_BLOCK_FIXED_T512_SWIGLU_PARALLEL
+    test_swiglu_row_dispatch();
+#endif
+    test_rope_in_place_output();
     test_create_failure_cleans_in_reverse();
     test_order_and_first_error_are_atomic();
     puts("FIXED_PREFILL_UNIT PASS");

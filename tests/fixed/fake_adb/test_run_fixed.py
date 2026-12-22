@@ -265,6 +265,30 @@ class FixedRouteRunTest(unittest.TestCase):
                 self.assertTrue((raw / "rep0.prefill.hidden_out.u16").is_file())
                 self.assertTrue((raw / "rep0.next.v.u16").is_file())
 
+    def test_prefill_memory_trace_requires_device_output(self):
+        identity = self.tmp / "build-identity.txt"
+        text = identity.read_text()
+        text = text.replace("-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16\n",
+                            "-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16 -DDECODER_BLOCK_FIXED_T512 "
+                            "-DDECODER_BLOCK_FIXED_T512_MEMORY_TRACE\n")
+        identity.write_text(text)
+        run = self.collect(mode="smoke", scenes=("prefill",))
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("missing or empty device output", run.stderr)
+
+    def test_prefill_memory_trace_is_collected(self):
+        identity = self.tmp / "build-identity.txt"
+        text = identity.read_text()
+        text = text.replace("-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16\n",
+                            "-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16 -DDECODER_BLOCK_FIXED_T512 "
+                            "-DDECODER_BLOCK_FIXED_T512_MEMORY_TRACE\n")
+        identity.write_text(text)
+        trace = self.tmp / "device/outputs/prefill/memory-stages.tsv"
+        trace.parent.mkdir(parents=True)
+        trace.write_text("trace\n")
+        run = self.collect(mode="smoke", scenes=("prefill",))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual((self.tmp / "run/prefill/raw/memory-stages.tsv").read_text(), "trace\n")
     def test_prefill_fails_closed_on_identity_and_device_hash(self):
         identity = self.tmp / "build-identity.txt"
         original = identity.read_text()

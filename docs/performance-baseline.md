@@ -116,3 +116,65 @@ T512 后续 decode 把有效长度推进到 513。以上为历史记录。
 
 长时间降频、功耗和并发负载未测。
 
+## Fixed T512 AV 与输入子段 profile
+
+2026-12-16 在 QCS8550 / kalama、transport 1 上，以 fixed T512 profile build 对空 KV prefill
+预热一次并测五次。19.2 MHz QTimer 分段显示 `AV_WORK` P50 为 382.500 ms，其中按样本先求和
+再取中位数的 AV 子段为 380.873 ms：pack 75.256 ms、HMX clear/MM API 0.276 ms、readback
+0.435 ms、requant 304.649 ms。输入检查、编码和两次残差子段的样本和 P50 为 446.703 ms。
+这些是 profile 归因值，不是无 profile 性能 A/B；设备未锁频，均为 ADVISORY。采集身份、
+输入哈希、分项范围和未测项见 [Fixed T512 profile 报告](fixed/evidence/t512-av-breakdown-profile-20261216.md)。
+
+原始 profile TSV 与构建/设备身份归档于仓库外：
+`/home/maxin/.copilot/session-state/89e6f48e-41a9-4df0-bcd5-1d670d305235/files/fixed-t512-av-breakdown-profile-r2-20261216.tar.gz`，
+SHA-256 `7d6aeac468c6e4b30d12654df1e97cf66e05c18e00d46ebb827f5c0027854142`。
+
+## Fixed T512 SoA HVX 投影 profile
+
+2026-12-18 的 fixed T512 实验候选单独 profile 中，rep1–5 的投影重定标字段
+`ROPE_WORK` p50 为 67.553 ms，RMS 的 `PREP` 为 262.819 ms，RoPE 的
+`BIAS_ROPE` 为 288.012 ms。字段含嵌套，独立中位数不能相加；非正式、
+未锁频，不能取代无 profile 的完整调用对照。身份、正确性与 ABBA 结果见
+[SoA HVX 报告](fixed/evidence/t512-soa-hvx-projection-abba-20261218.md)。
+
+原始 profile TSV、完整设备输出与构建/设备身份归档于仓库外：
+`/home/maxin/Code/QNN/QCS8550_evidence/t512-soa-hvx-profile-20261218.tar.gz`，
+SHA-256 `43c60d1ea843c85cdf326c13fcd443621d95e20c99e93ee65796c3d10c5315fc`。
+其中 `run/prefill/raw/profile.tsv` SHA-256 为
+`fd0a72fac68e331fda43cca10962d9d2a344bc9382f1ea3a2c2b736b20ee606d`。
+
+## Fixed T512 内存与 AXI 观测
+
+2026-12-17 对 fixed T512 实验候选采集 SysMon CDSP AXI；第二轮每次调用的
+采样覆盖率为 97.99%–99.50%，不把缺失区间外推为完整调用流量。数据为
+ADVISORY，分阶段逻辑字节数和 QNN counter 的口径差异见
+[内存观测报告](fixed/evidence/t512-memory-observation-20261217.md)。
+两轮原始 SysMon 及 parser 输出保存在仓库外
+`/home/maxin/Code/QNN/QCS8550_evidence/fixed-t512-memory-sysmon-20261217.tar.gz`，
+SHA-256 `6346eab94967556ba1a26ef9d570c2abf3eabebf2d4aac0dcf35f4bbf55c8c86`。
+
+后续显式 AV block-LUT 候选已在真实 HMX 上逐码通过，并完成无 profile 整块 ABBA：
+control pooled P50 为 2515.283 ms，candidate 为 2323.338 ms（快 7.631%）。这只是 fixed T512
+性能候选，设备未锁频、无 Q6/HMX active-time 计数，不改默认基线。输入、build identity、样本、
+输出字节和归档 SHA-256 见 [AV block-LUT ABBA 报告](fixed/evidence/t512-av-block-lut-abba-20261217.md)。
+
+2026-12-17 按 AV prefix、block-LUT、panel 与输入 HVX/并行开关重采 profile，rep1–5 的
+AV_WORK P50 为 149.920 ms；AV 子段逐样本先求和后的 P50 为 148.434 ms，其中 pack 11.276 ms、
+HMX API 与 accumulator readback API 合计 0.680 ms、重定标 136.478 ms。完整 profile-call
+P50 为 2022.478 ms，不能与无 profile 的 2.010 秒候选 wall 混作同一数据。
+
+另以真实 HMX 逐码探针测 API 边界，458,752 个 AV 码两 worker 配置均与 fixture 完全一致；
+该 probe 不含 AV panel 且请求 turbo，其计时仅作诊断，不与整块 profile 直接比较。当前证据将
+下一优化优先级指向 AV 重定标，而不是 HMX issue/readback 搬运；尚无 HMX active-time、
+有效频率或同步 DDR 带宽计数。分段边界、API 计时限制及逐码结果见
+[AV 同步与读回报告](fixed/evidence/t512-av-sync-readback-20261218.md)。原始数据包 SHA-256
+`0002f83b413529e5ee27defaab36618434de98b1c8fbb714961e85caebd348e1`，已登记于
+`artifacts/manifest.sha256`。
+
+fixed T512 实验组合的 QK、score、softmax 和 AV 已增加显式诊断构建，并完成
+逐 tile QTimer、选定逻辑搬运计数和同窗 SysMon 采样；这是插桩结果，不更新默认
+性能基线。范围与限制见 [阶段内存观测](fixed/evidence/t512-memory-stage-capture-20261217.md)。
+原始 SysMon 归档位于
+`/home/maxin/Code/QNN/QCS8550_evidence/fixed-t512-memory-stages-sysmon-20261217.tar.gz`，
+SHA-256 `39596b157a9c8ead2fce417076d1883f0811dcefd497727934c564e573f388ba`。
+

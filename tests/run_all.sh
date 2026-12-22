@@ -18,6 +18,13 @@ bash tests/fixed/integration/test_fixed_service.sh
 rm -rf build/test-fixed-t512-sim-contract
 bash tests/fixed/integration/test_fixed_t512_sim.sh --contract-only build/test-fixed-t512-sim-contract
 bash tests/fixed/unit/test_fixed_prefill_kernels.sh
+bash tests/fixed/unit/test_fixed_prefill_swiglu_integer.sh --synthetic
+bash tests/fixed/unit/test_fixed_decode_hmx.sh
+bash tests/fixed/unit/test_fixed_softmax_lut.sh
+bash tests/fixed/unit/test_fixed_attention_lut.sh
+bash tests/fixed/unit/test_fixed_qk_fast_code.sh
+bash tests/fixed/unit/test_fixed_proj_multiplier_cache.sh
+bash tests/fixed/unit/test_hvx_reduce4.sh
 bash tests/fixed/unit/test_fixed_prefill_attention_clean_inputs.sh
 bash tests/fixed/unit/test_fixed_host_input.sh
 bash tests/fixed/unit/test_fixed_mul_codes.sh

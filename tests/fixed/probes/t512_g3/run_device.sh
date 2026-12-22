@@ -27,10 +27,30 @@ common=$root/src/common
 replay=$root/tools/fixed/replay_t512_g3.py
 wslpath_command=${WSLPATH:-wslpath}
 w() { "$wslpath_command" -w "$1"; }
+a_path() {
+    case "$adb" in
+        *.exe) w "$1" ;;
+        *) printf '%s\n' "$1" ;;
+    esac
+}
 a() { "$adb" -t "$transport" "$@"; }
 
 source_commit=$(git rev-parse HEAD)
-test -z "$(git status --porcelain --untracked-files=no)" || { echo "tracked source tree is dirty" >&2; exit 1; }
+source_dirty=clean
+if [[ -n $(git status --porcelain --untracked-files=no) ]]; then
+    [[ ${FIXED_G3_ALLOW_DIRTY:-0} == 1 ]] || { echo "tracked source tree is dirty" >&2; exit 1; }
+    source_dirty=dirty
+fi
+av_block_lut=${FIXED_G3_AV_BLOCK_LUT:-0}
+[[ $av_block_lut == 0 || $av_block_lut == 1 ]] || { echo "FIXED_G3_AV_BLOCK_LUT must be 0 or 1" >&2; exit 2; }
+av_lut_wide=${FIXED_G3_AV_LUT_WIDE:-0}
+[[ $av_lut_wide == 0 || $av_lut_wide == 1 ]] || { echo "FIXED_G3_AV_LUT_WIDE must be 0 or 1" >&2; exit 2; }
+[[ $av_lut_wide == 0 || $av_block_lut == 1 ]] || { echo "FIXED_G3_AV_LUT_WIDE requires FIXED_G3_AV_BLOCK_LUT=1" >&2; exit 2; }
+av_zp0=${FIXED_G3_AV_ZP0:-0}
+[[ $av_zp0 == 0 || $av_zp0 == 1 ]] || { echo "FIXED_G3_AV_ZP0 must be 0 or 1" >&2; exit 2; }
+[[ $av_zp0 == 0 || $av_block_lut == 1 ]] || { echo "FIXED_G3_AV_ZP0 requires FIXED_G3_AV_BLOCK_LUT=1" >&2; exit 2; }
+av_sync_profile=${FIXED_G3_AV_SYNC_PROFILE:-0}
+[[ $av_sync_profile == 0 || $av_sync_profile == 1 ]] || { echo "FIXED_G3_AV_SYNC_PROFILE must be 0 or 1" >&2; exit 2; }
 expected_clang=${FIXED_G3_CLANG_SHA256:-039c2fc1840b06a3601fa63972d86d1b575d7a1afeae2f3504a1843df147c047}
 expected_header=${FIXED_G3_HEXKL_HEADER_SHA256:-ca3dc5b2a68c78eb96a1316877847ac194a45d319d59cd98d19301f57da9e14c}
 expected_library=${FIXED_G3_HEXKL_LIBRARY_SHA256:-e7ffdccc39cb313b923f3ebd548407c99e546ec9dec798f590502e79ed1d3262}
@@ -76,6 +96,9 @@ import sys
 Path(sys.argv[1]).write_text(r'''#include "fixed_prefill_hmx.h"
 #include "fixed_prefill_softmax.h"
 #include "fixed_project.h"
+#ifdef FIXED_G3_AV_SYNC_PROFILE
+#include "fixed_profile.h"
+#endif
 #include <HAP_perf.h>
 #include <HAP_power.h>
 #include <math.h>
@@ -92,6 +115,9 @@ Path(sys.argv[1]).write_text(r'''#include "fixed_prefill_hmx.h"
 #endif
 #ifndef G3_REPS
 #define G3_REPS 5
+#endif
+#ifdef FIXED_G3_AV_SYNC_PROFILE
+uint64_t fixed_ticks_now(void) { return HAP_perf_get_qtimer_count(); }
 #endif
 enum { ALIGN=128, ROWS=64, ALL_ROWS=512, HEADS=14, GROUPS=2, DIM=64, HIDDEN=896 };
 enum { SCORE_CODES=HEADS*ROWS*ALL_ROWS, ATTENTION_CODES=ROWS*HIDDEN, OPS=7 };
@@ -143,6 +169,14 @@ int main(int argc,char **argv) {
  int arm_status=0;
  for(int pass=0;pass<=G3_REPS;++pass){ unsigned qb=0,sb=0,pb=0,ab=0; size_t qc=0,sc=0,pc=0,ac=0; uint64_t elapsed=0;
   uint64_t h0=1469598103934665603ull,h1=1099511628211ull,h2=7809847782465536322ull,h3=9650029242287828579ull;
+#ifdef FIXED_G3_AV_SYNC_PROFILE
+  for(int i=0;i<FIXED_SEGMENT_COUNT;++i) fixed_ticks[i]=0;
+  fixed_mark=0;
+#endif
+#ifdef FIXED_PREFILL_AV_LUT_STATS
+  uint64_t av_batch_rows=0,av_scalar_rows=0,av_lut_hits=0,av_lut_misses=0;
+  fixed_prefill_av_lut_stats_reset(hmx);
+#endif
   for(size_t first=0;first<ALL_ROWS;first+=ROWS){ memset(actual_qk,0x5a,(size_t)SCORE_CODES*2); memset(actual_score,0x5a,(size_t)SCORE_CODES*2); memset(prob,0,(size_t)SCORE_CODES*2); memset(attention,0x5a,(size_t)ATTENTION_CODES*2);
    uint64_t at=HAP_perf_get_qtimer_count();
    int status=fixed_prefill_hmx_qk(hmx,query+first*HIDDEN,ROWS,first,key,key_sum,enc(&m,E_QUERY),enc(&m,E_KEY),enc(&m,E_QK),actual_qk);
@@ -157,10 +191,31 @@ int main(int argc,char **argv) {
    ab+=compare(attention,av_expected+first*HIDDEN,ATTENTION_CODES,&h3); ac+=ATTENTION_CODES;
   }
 pass_done:
+#ifdef FIXED_PREFILL_AV_LUT_STATS
+  fixed_prefill_av_lut_stats(hmx,&av_batch_rows,&av_scalar_rows,&av_lut_hits,&av_lut_misses);
+  arm_status|=av_batch_rows+av_scalar_rows!=14336||av_lut_hits+av_lut_misses!=av_batch_rows*32;
+#endif
   arm_status|=qb||sb||pb||ab||qc!=1838592||sc!=1838592||pc!=1838592||ac!=458752;
-  fprintf(report,"arm=%c workers=%d phase=%s rep=%d ticks=%llu qk_codes=%zu score_codes=%zu p16_codes=%zu av_codes=%zu qk_bad=%u score_bad=%u p16_bad=%u av_bad=%u digest=%016llx%016llx%016llx%016llx\n",
+  fprintf(report,"arm=%c workers=%d phase=%s rep=%d ticks=%llu qk_codes=%zu score_codes=%zu p16_codes=%zu av_codes=%zu qk_bad=%u score_bad=%u p16_bad=%u av_bad=%u digest=%016llx%016llx%016llx%016llx",
    G3_ARM,G3_WORKERS,pass?"measured":"warmup",pass?pass-1:0,(unsigned long long)elapsed,qc,sc,pc,ac,qb,sb,pb,ab,
-   (unsigned long long)h0,(unsigned long long)h1,(unsigned long long)h2,(unsigned long long)h3); fflush(report);
+   (unsigned long long)h0,(unsigned long long)h1,(unsigned long long)h2,(unsigned long long)h3);
+#ifdef FIXED_G3_AV_SYNC_PROFILE
+  fprintf(report," av_pack_ticks=%llu av_hmx_api_ticks=%llu av_readback_api_ticks=%llu av_hmx_readback_ticks=%llu av_requant_ticks=%llu",
+   (unsigned long long)fixed_ticks[FIXED_SEG_AV_PACK_WORK],
+   (unsigned long long)fixed_ticks[FIXED_SEG_AV_HMX_WORK],
+   (unsigned long long)fixed_ticks[FIXED_SEG_AV_READBACK_WORK],
+   (unsigned long long)(fixed_ticks[FIXED_SEG_AV_HMX_WORK]+fixed_ticks[FIXED_SEG_AV_READBACK_WORK]),
+   (unsigned long long)fixed_ticks[FIXED_SEG_AV_REQUANT_WORK]);
+#endif
+#ifdef FIXED_PREFILL_AV_LUT_STATS
+  fprintf(report," av_batch_rows=%llu av_scalar_rows=%llu av_lut_hits=%llu av_lut_misses=%llu",
+   (unsigned long long)av_batch_rows,(unsigned long long)av_scalar_rows,
+   (unsigned long long)av_lut_hits,(unsigned long long)av_lut_misses);
+#ifdef DECODER_BLOCK_FIXED_T512_AV_LUT_WIDE
+  fprintf(report," av_lut_half=%d",FIXED_PREFILL_AV_LUT_HALF);
+#endif
+#endif
+  fputc('\n',report); fflush(report);
   if(arm_status) break;
  }
  fprintf(report,"FIXED_T512_G3_ATTENTION arm=%c workers=%d status=%d verified_passes=%d measured_passes=%d\n",G3_ARM,G3_WORKERS,arm_status,arm_status?0:G3_REPS+1,arm_status?0:G3_REPS);
@@ -221,6 +276,19 @@ PY
 inc=()
 for directory in "$fixed" "$common" "$hexkl/include" "$sdk/incs" "$sdk/incs/stddef" "$sdk/rtos/qurt/computev73/include" "$sdk/rtos/qurt/computev73/include/qurt" "$sdk/rtos/qurt/computev73/include/posix"; do inc+=("-I$(w "$directory")"); done
 base_flags=(-mcpu=hexagonv73 -mhvx -mhvx-length=128B -mhmx -fPIC -O2 -std=gnu99 -ffp-contract=off -fno-fast-math -Wall -Wextra -Werror -DFIXED_PREFILL_HMX_PROBE_CROP -DFIXED_PREFILL_SOFTMAX -DG3_REPS=5)
+if [[ $av_block_lut == 1 ]]; then
+    base_flags+=(-DDECODER_BLOCK_FIXED_T512 -DDECODER_BLOCK_FIXED_T512_AV_PREFIX \
+        -DDECODER_BLOCK_FIXED_T512_AV_BLOCK_LUT -DFIXED_PREFILL_AV_LUT_STATS)
+fi
+if [[ $av_lut_wide == 1 ]]; then
+    base_flags+=(-DDECODER_BLOCK_FIXED_T512_AV_LUT_WIDE)
+fi
+if [[ $av_zp0 == 1 ]]; then
+    base_flags+=(-DDECODER_BLOCK_FIXED_T512_AV_ZP0)
+fi
+if [[ $av_sync_profile == 1 ]]; then
+    base_flags+=(-DDECODER_BLOCK_PROFILE -DDECODER_BLOCK_FIXED_T512 -DFIXED_G3_AV_SYNC_PROFILE)
+fi
 sources=("$fixed/fixed_prefill_hmx.c" "$fixed/fixed_prefill_softmax.c" "$fixed/fixed_project.c" "$fixed/fixed_attention.c" "$fixed/fixed_kernels.c" "$common/linear_hvx.c" "$out/probe.c")
 identity_sources=("$fixed/fixed_prefill_hmx.c" "$fixed/fixed_prefill_hmx.h" "$fixed/fixed_prefill_softmax.c" "$fixed/fixed_prefill_softmax.h" "$fixed/fixed_project.c" "$fixed/fixed_project.h" "$fixed/fixed_attention.c" "$fixed/fixed_attention.h" "$fixed/fixed_kernels.c" "$fixed/fixed_kernels.h" "$common/linear_hvx.c" "$common/linear_hvx.h" "$root/tests/fixed/probes/t512_g3/run_device.sh" "$replay")
 build_arm() {
@@ -235,7 +303,7 @@ build_arm() {
 build_arm A 1 ''
 build_arm B 4 -DFIXED_THREADS
 {
-    printf 'source_commit %s\nsource_dirty clean\nscope %s\ntiming_scope %s\narm_A_workers 1\narm_B_workers 4\n' "$source_commit" "$scope" "$timing_scope"
+    printf 'source_commit %s\nsource_dirty %s\nscope %s\ntiming_scope %s\nav_lut_wide %s\nav_sync_profile %s\narm_A_workers 1\narm_B_workers 4\n' "$source_commit" "$source_dirty" "$scope" "$timing_scope" "$av_lut_wide" "$av_sync_profile"
     printf 'dsp_flags %s\n' "${base_flags[*]}"
     printf 'arm_A_flags %s\n' "${base_flags[*]}"
     printf 'arm_B_flags %s -DFIXED_THREADS\n' "${base_flags[*]}"
@@ -253,7 +321,7 @@ a shell "mkdir '$remote'"
 files=("$run_main/android_aarch64/run_main_on_hexagon" "$run_main/hexagon_toolv19_v73/librun_main_on_hexagon_skel.so" "$out/libfixed_t512_g3_a.so" "$out/libfixed_t512_g3_b.so")
 while IFS= read -r file; do files+=("$file"); done < <(find "$fixture" -maxdepth 1 -type f ! -name identity.json -print | sort)
 names=()
-for file in "${files[@]}"; do a push "$(w "$file")" "$remote/" >> "$out/push.log" 2>&1; names+=("${file##*/}"); printf '%s  %s\n' "$(sha256sum "$file" | cut -d ' ' -f1)" "${file##*/}" >> "$out/inputs.sha256"; done
+for file in "${files[@]}"; do a push "$(a_path "$file")" "$remote/" >> "$out/push.log" 2>&1; names+=("${file##*/}"); printf '%s  %s\n' "$(sha256sum "$file" | cut -d ' ' -f1)" "${file##*/}" >> "$out/inputs.sha256"; done
 a shell "cd '$remote' && sha256sum ${names[*]}" | tr -d '\r' > "$out/device-inputs.sha256"
 cmp "$out/inputs.sha256" "$out/device-inputs.sha256"
 printf 'scope=%s\ntiming_scope=%s\n' "$scope" "$timing_scope" > "$out/report.txt"
@@ -263,16 +331,26 @@ for arm in a b; do
     commands+=("$command")
     printf '%s\n' "$command" >> "$out/command.txt"
     a shell "$command" >> "$out/console.txt" 2>&1
-    a pull "$remote/report-${arm}.txt" "$(w "$out/report-${arm}.txt")" >> "$out/console.txt" 2>&1
+    a pull "$remote/report-${arm}.txt" "$(a_path "$out/report-${arm}.txt")" >> "$out/console.txt" 2>&1
     cat "$out/report-${arm}.txt" >> "$out/report.txt"
 done
-printf 'FIXED_T512_G3_ATTENTION status=0\n' >> "$out/report.txt"
+overall_status=0
+if grep -q '^FIXED_T512_G3_ATTENTION arm=.* status=[1-9]' "$out/report.txt"; then
+    overall_status=1
+fi
+printf 'FIXED_T512_G3_ATTENTION status=%s\n' "$overall_status" >> "$out/report.txt"
 cat "$out/report.txt"
+if [[ $overall_status != 0 ]]; then
+    echo 'FIXED_T512_G3_ATTENTION_DEVICE FAIL' >&2
+    exit 1
+fi
 PYTHONPATH="$root/tools/fixed" python3 - "$out/report.txt" > "$out/summary.tmp" <<'PY'
-import sys
+import os, sys
 from pathlib import Path
 from replay_t512_g3 import measurements
-result = measurements(Path(sys.argv[1]).read_bytes())
+result = measurements(Path(sys.argv[1]).read_bytes(),
+                      os.environ.get("FIXED_G3_AV_BLOCK_LUT", "0") == "1",
+                      os.environ.get("FIXED_G3_AV_LUT_WIDE", "0") == "1")
 print("arm\tworkers\tp50_ticks\tp50_ms")
 for arm in ("A", "B"):
     row=result[arm]; print("{}\t{}\t{}\t{:.6f}".format(arm,row["workers"],row["p50_ticks"],row["p50_ms"]))
@@ -286,12 +364,12 @@ cp "$out/build-identity.txt" "$out/probe.c" "$out/libfixed_t512_g3_a.so" "$out/l
 cp "$fixture"/* "$stage/fixture/"
 cp "$out/report.txt" "$out/summary.tsv" "$out/console.txt" "$out/command.txt" "$stage/execution/"
 for source in "${identity_sources[@]}"; do relative=${source#$root/}; mkdir -p "$stage/source/$(dirname "$relative")"; cp "$source" "$stage/source/$relative"; done
-python3 - "$stage/metadata.json" "$source_commit" "$fixture/identity.json" "$scope" "$timing_scope" <<'PY'
+python3 - "$stage/metadata.json" "$source_commit" "$fixture/identity.json" "$scope" "$timing_scope" "$source_dirty" "$av_lut_wide" "$av_sync_profile" "$av_zp0" <<'PY'
 from hashlib import sha256
 import json,sys
 from pathlib import Path
 out,commit,fixture=Path(sys.argv[1]),sys.argv[2],Path(sys.argv[3])
-data={"scope":sys.argv[4],"timing_scope":sys.argv[5],"source_commit":commit,"source_dirty":"clean","target":"hexagonv73","fixture_identity_sha256":sha256(fixture.read_bytes()).hexdigest()}
+data={"scope":sys.argv[4],"timing_scope":sys.argv[5],"source_commit":commit,"source_dirty":sys.argv[6],"av_lut_wide":sys.argv[7]=="1","av_sync_profile":sys.argv[8]=="1","av_zp0":sys.argv[9]=="1","target":"hexagonv73","fixture_identity_sha256":sha256(fixture.read_bytes()).hexdigest()}
 out.write_text(json.dumps(data,indent=2,sort_keys=True)+"\n")
 PY
 (cd "$stage" && find . -type f ! -name archive-manifest.sha256 -printf '%P\0' | sort -z | xargs -0 sha256sum > archive-manifest.sha256)

@@ -24,21 +24,6 @@ static inline int64_t merge(HVX_Vector l, HVX_Vector h) {
 
 // 一次归约 4 个累加向量：两级 2×2 转置相加后，每 4 个 lane 依次为四个输出的部分和，再做三次循环移位相加；
 // 返回向量的 lane 0..3 即四个总和。中间值都是各自 32 lane 的子集和，沿用文件头的 INT32 界。
-static inline HVX_Vector reduce4(HVX_Vector a, HVX_Vector b, HVX_Vector c, HVX_Vector d) {
-    HVX_VectorPair p = Q6_W_vshuff_VVR(b, a, 4);
-    const HVX_Vector ab = Q6_Vw_vadd_VwVw(Q6_V_lo_W(p), Q6_V_hi_W(p));
-    p = Q6_W_vshuff_VVR(d, c, 4);
-    const HVX_Vector cd = Q6_Vw_vadd_VwVw(Q6_V_lo_W(p), Q6_V_hi_W(p));
-    p = Q6_W_vshuff_VVR(cd, ab, 8);
-    HVX_Vector r = Q6_Vw_vadd_VwVw(Q6_V_lo_W(p), Q6_V_hi_W(p));
-    r = Q6_Vw_vadd_VwVw(r, Q6_V_vror_VR(r, 64));
-    r = Q6_Vw_vadd_VwVw(r, Q6_V_vror_VR(r, 32));
-#if !(defined(RED_MUT) && RED_MUT == 1)   // 负向核对变异：省最后一步归约
-    r = Q6_Vw_vadd_VwVw(r, Q6_V_vror_VR(r, 16));
-#endif
-    return r;
-}
-
 static inline void merge4(HVX_Vector l, HVX_Vector h, int64_t *S) {
     int32_t vl[32] __attribute__((aligned(128))), vh[32] __attribute__((aligned(128)));
     *(HVX_Vector *)vl = l;
@@ -94,7 +79,8 @@ void decoder_linear_dot(const int8_t *w, const int16_t *aq, int K, int N, uint8_
             h3 = Q6_Vw_vrmpyacc_VwVbVb(h3, v3, y);
         }
         if (vred) {
-            merge4(reduce4(l0, l1, l2, l3), reduce4(h0, h1, h2, h3), S + n);
+            merge4(decoder_hvx_reduce4_words(l0, l1, l2, l3),
+                   decoder_hvx_reduce4_words(h0, h1, h2, h3), S + n);
         } else {
             S[n] = merge(l0, h0);
             S[n + 1] = merge(l1, h1);

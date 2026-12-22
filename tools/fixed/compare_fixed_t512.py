@@ -86,7 +86,47 @@ def registered_sources():
 
 
 def validate_source(identity):
-    require(identity.get("source") == registered_sources(), "manifest-bound source identity mismatch")
+    expected = registered_sources()
+    source = identity.get("source")
+    require(isinstance(source, dict), "manifest-bound source identity mismatch")
+    captured = source.get("manifest_sha256")
+    if captured != expected["manifest_sha256"]:
+        # Evidence entries are appended after capture. Accept an exact complete earlier manifest
+        # only while the graph, input and reference-source hashes still match the current entries.
+        required = {
+            **expected["inputs"],
+            "source/q3-t512-reset-range-trial-identity.txt": expected["trial_identity_sha256"],
+            "source/q3-prefill-smoke-graph-identity.txt": expected["decode_identity_sha256"],
+        }
+        prefix = hashlib.sha256()
+        seen = {}
+        found = False
+        for line in (ROOT / "artifacts/manifest.sha256").read_bytes().splitlines(keepends=True):
+            prefix.update(line)
+            sha, name = line.decode().rstrip("\n").split(None, 1)
+            seen[name] = sha
+            if line.endswith(b"\n") and prefix.hexdigest() == captured:
+                found = all(seen.get(name) == sha for name, sha in required.items())
+                break
+        require(found, "manifest-bound source identity mismatch")
+        expected["manifest_sha256"] = captured
+    require(source == expected, "manifest-bound source identity mismatch")
+
+
+def validate_reference_tensors(root, names):
+    root = Path(root)
+    identity = json.loads((root / "identity.json").read_text(encoding="utf-8"))
+    require(identity.get("scope") == SCOPE, "reference scope mismatch")
+    validate_source(identity)
+    for name in names:
+        shape, encoding = CANONICAL_TENSORS[name]
+        metadata = identity["tensors"][name]
+        filename = name + ".u16"
+        require(metadata.get("file") == filename and metadata.get("shape") == shape and
+                metadata.get("encoding") == encoding, "canonical tensor identity mismatch: " + name)
+        payload = (root / filename).read_bytes()
+        require(len(payload) == product(shape) * 2 and digest(payload) == metadata.get("sha256"),
+                "reference tensor bytes mismatch: " + name)
 
 
 def read_lengths(path):

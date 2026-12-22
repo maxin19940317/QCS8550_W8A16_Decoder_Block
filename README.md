@@ -43,6 +43,64 @@ bash tests/run_all.sh
 bash scripts/build.sh build/default
 bash scripts/build.sh build/profile --profile
 bash scripts/build.sh build/hvx-reference -DDECODER_BLOCK_LINEAR_HVX
+bash scripts/build.sh build/fixed-hmx-decode \
+    -DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16 -DDECODER_BLOCK_FIXED_HMX_PROJ
+```
+
+`DECODER_BLOCK_FIXED_HMX_PROJ` 是 fixed-route 的显式 decode 投影实验构建，不改变默认实现；
+其单元回归可用 `bash tests/fixed/unit/test_fixed_decode_hmx.sh` 运行。该选项与
+`DECODER_BLOCK_FIXED_T512` 不可组合。当前板测输出与 HVX 逐字节一致，但 full P1 profile 约慢 4.51 倍；
+它仅用于诊断，不代表性能复刻。详细数据见
+[`qnn-aligned-fixed-p1-rerun-20261215.md`](./docs/common/evidence/qnn-aligned-fixed-p1-rerun-20261215.md)。
+
+`DECODER_BLOCK_FIXED_T512_AV_PREFIX` 是需与 fixed T512 同时启用的实验开关，按 KV 组共享
+AV 的整数前缀和；它不改变默认路径。单次逐码 smoke 和限制见
+[`t512-av-prefix-smoke-20261216.md`](./docs/fixed/evidence/t512-av-prefix-smoke-20261216.md)。
+七投影全尺寸分段探针及未分段生产投影对照见
+[`t512-full-project-probe-20261216.md`](./docs/fixed/evidence/t512-full-project-probe-20261216.md)；
+该探针不是整块计时或 HMX 硬件理论下限。
+`DECODER_BLOCK_FIXED_T512_PROJ_PRECOMPUTE` 和 `DECODER_BLOCK_FIXED_T512_KV_PANELS`
+是显式实验开关；后者还要求 `DECODER_BLOCK_FIXED_T512_AV_PREFIX`。权重复用探针、
+逐码检查与完整调用的范围及限制见
+[`t512-projection-reuse-panels-20261216.md`](./docs/fixed/evidence/t512-projection-reuse-panels-20261216.md)。
+`DECODER_BLOCK_FIXED_T512_PROJ_INTEGER` 要求同时启用投影预计算；它仅在整数区间
+能够证明双层舍入一致时使用快路径，否则回退原算法。实验结果和 T512 互斥分段见
+[`t512-integer-requant-profile-20261216.md`](./docs/fixed/evidence/t512-integer-requant-profile-20261216.md)。
+`DECODER_BLOCK_FIXED_T512_SCORE_LUT` 是另一个仅适用于 fixed T512 的显式实验开关，
+以 128 KiB 的精确码表替换可见区 score 重定标与排布，不改变默认路径。
+验证范围、真机结果及限制见
+[`t512-score-lut-20261216.md`](./docs/fixed/evidence/t512-score-lut-20261216.md)。
+`DECODER_BLOCK_FIXED_T512_QK_INTEGER` 是 fixed T512 的显式 QK 整数重定标候选；
+无法证明逐码等价的码仍走原双层浮点舍入。实验范围及结果见
+[`t512-qk-integer-20261216.md`](./docs/fixed/evidence/t512-qk-integer-20261216.md)。
+`DECODER_BLOCK_FIXED_T512_SWIGLU_INTEGER` 是 fixed T512 的显式 SwiGLU 码域乘法候选，
+舍入边界和不适用的输入回退原浮点路径；逐码及整块结果见
+[`t512-swiglu-integer-20261216.md`](./docs/fixed/evidence/t512-swiglu-integer-20261216.md)。
+`DECODER_BLOCK_FIXED_T512_ROPE_MAP` 是 fixed T512 的 RoPE 精确映射实验开关；
+`DECODER_BLOCK_FIXED_T512_ROPE_COS_INTEGER` 和 `DECODER_BLOCK_FIXED_T512_ROPE_SIN_INTEGER`
+分别启用带回退的整数乘法，均要求同时启用映射开关，不改变默认路径。
+验证范围、真机结果及限制见
+[`t512-rope-integer-20261216.md`](./docs/fixed/evidence/t512-rope-integer-20261216.md)。
+`DECODER_BLOCK_FIXED_T512_ROPE_INPLACE` 是 fixed T512 的显式原地 RoPE 候选，
+只支持 row-major Q/K；逐码正确，但当前完整调用收益低于样本波动，未晋级默认。
+ABBA 数据、分段归因与限制见
+[`t512-rope-inplace-20261218.md`](./docs/fixed/evidence/t512-rope-inplace-20261218.md)。
+`DECODER_BLOCK_FIXED_T512_PROJ_CACHED` 与 `DECODER_BLOCK_FIXED_T512_PROJ_HVX` 是
+fixed T512 的显式投影重定标实验开关；后者依赖前者，均不改变默认路径。
+验证范围、真机结果及限制见
+[`t512-projection-hvx-20261216.md`](./docs/fixed/evidence/t512-projection-hvx-20261216.md)。
+
+fixed-route 的长 KV attention 另有显式实验开关 `DECODER_BLOCK_FIXED_SOFTMAX_LUT` 和
+`DECODER_BLOCK_FIXED_ATTN_SCALE_MASK_LUT`，均不改变默认构建。后者将已有 QK scale 与 mask 量化步骤预计算为
+逐码等价查表；单测可用 `bash tests/fixed/unit/test_fixed_attention_lut.sh` 运行。两者组合的 P2 设备 A/B/A/B
+观测到 23.29% P50 改善，但 HTP 时钟未锁且与 QNN 不是同步采样，仍为 ADVISORY；详见
+[`qnn-aligned-fixed-p1-rerun-20261215.md`](./docs/common/evidence/qnn-aligned-fixed-p1-rerun-20261215.md)。
+
+`DECODER_BLOCK_FIXED_QK_UNROLL4` 是 fixed-route 的显式 QK 四行展开实验，不改变默认构建。两轮 P2 ABBA
+共 20 个样本观测到 1.16% P50 改善，逐码输出不变；新的 QNN burst 交错复测仍慢 32.52%，且 HTP 时钟未锁，
+因此仍属 ADVISORY，详见同一份证据报告。
+
+```bash
 g++ -std=c++17 -O2 -ffp-contract=off tools/dynamic/decoder_block_ref.cpp \
     -o build/decoder_block_ref
 ```

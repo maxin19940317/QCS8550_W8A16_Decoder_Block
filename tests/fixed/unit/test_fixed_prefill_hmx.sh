@@ -17,14 +17,58 @@ ac5f649299a1a2e54e5d8c0964122875d84a918fe69f47bdaeae97ecaa60e044  $fixture/swigl
 EOF
 
 gcc -std=c11 -O2 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200112L -DFIXED_PREFILL_HMX_FAKE \
-    -DFIXED_PREFILL_HMX_PROBE_CROP \
+    -DFIXED_PREFILL_HMX_PROBE_CROP -DFIXED_PREFILL_HMX_PLAN_TEST \
     -I"$root/src/fixed/dsp" "$root/src/fixed/dsp/fixed_prefill_hmx.c" \
+    "$root/src/fixed/dsp/fixed_kernels.c" \
     "$root/src/fixed/dsp/fixed_prefill_kernels.c" \
     "$root/tests/fixed/unit/test_fixed_prefill_hmx.c" -lm -o "$out/test"
 "$out/test" "$fixture"
 
+gcc -std=c11 -O2 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200112L \
+    -DDECODER_BLOCK_FIXED_T512 -DDECODER_BLOCK_FIXED_T512_PROJ_PRECOMPUTE \
+    -DDECODER_BLOCK_FIXED_T512_PROJ_INTEGER -DDECODER_BLOCK_FIXED_T512_PROJ_CACHED \
+    -DDECODER_BLOCK_FIXED_T512_PROJ_DIRECT -DFIXED_PREFILL_HMX_FAKE \
+    -DFIXED_PREFILL_HMX_PROBE_CROP \
+    -I"$root/src/fixed/dsp" "$root/src/fixed/dsp/fixed_prefill_hmx.c" \
+    "$root/src/fixed/dsp/fixed_kernels.c" \
+    "$root/src/fixed/dsp/fixed_prefill_kernels.c" \
+    "$root/tests/fixed/unit/test_fixed_prefill_hmx.c" -lm -o "$out/proj-direct"
+"$out/proj-direct" "$fixture"
+
+gcc -std=c11 -O2 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200112L \
+    -DDECODER_BLOCK_FIXED_T512 -DDECODER_BLOCK_FIXED_T512_AV_BLOCK_LUT \
+    -DFIXED_PREFILL_HMX_FAKE -DFIXED_PREFILL_HMX_PROBE_CROP \
+    -I"$root/src/fixed/dsp" "$root/src/fixed/dsp/fixed_prefill_hmx.c" \
+    "$root/src/fixed/dsp/fixed_kernels.c" \
+    "$root/src/fixed/dsp/fixed_prefill_kernels.c" \
+    "$root/tests/fixed/unit/test_fixed_prefill_hmx.c" -lm -o "$out/av-block-lut"
+"$out/av-block-lut" "$fixture"
+
+gcc -std=c11 -O2 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200112L \
+    -DDECODER_BLOCK_FIXED_T512 -DDECODER_BLOCK_FIXED_T512_AV_BLOCK_LUT \
+    -DDECODER_BLOCK_FIXED_T512_AV_LUT_WIDE \
+    -DFIXED_PREFILL_HMX_FAKE -DFIXED_PREFILL_HMX_PROBE_CROP \
+    -I"$root/src/fixed/dsp" "$root/src/fixed/dsp/fixed_prefill_hmx.c" \
+    "$root/src/fixed/dsp/fixed_kernels.c" \
+    "$root/src/fixed/dsp/fixed_prefill_kernels.c" \
+    "$root/tests/fixed/unit/test_fixed_prefill_hmx.c" -lm -o "$out/av-block-lut-wide"
+"$out/av-block-lut-wide" "$fixture"
+
+gcc -std=c11 -O2 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200112L \
+    -DDECODER_BLOCK_FIXED_T512 -DDECODER_BLOCK_FIXED_T512_PROJ_PRECOMPUTE \
+    -DDECODER_BLOCK_FIXED_T512_PROJ_INTEGER -DDECODER_BLOCK_FIXED_T512_PROJ_CACHED \
+    -DDECODER_BLOCK_FIXED_T512_PROJ_BLOCKS32 -DFIXED_PREFILL_HMX_FAKE \
+    -DFIXED_PREFILL_HMX_PLAN_TEST \
+    -DFIXED_PREFILL_HMX_PROBE_CROP \
+    -I"$root/src/fixed/dsp" "$root/src/fixed/dsp/fixed_prefill_hmx.c" \
+    "$root/src/fixed/dsp/fixed_kernels.c" \
+    "$root/src/fixed/dsp/fixed_prefill_kernels.c" \
+    "$root/tests/fixed/unit/test_fixed_prefill_hmx.c" -lm -o "$out/proj-blocks32"
+"$out/proj-blocks32" "$fixture"
+
 gcc -std=c11 -O2 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200112L -DFIXED_PREFILL_HMX_FAKE \
     -I"$root/src/fixed/dsp" "$root/src/fixed/dsp/fixed_prefill_hmx.c" \
+    "$root/src/fixed/dsp/fixed_kernels.c" \
     "$root/src/fixed/dsp/fixed_prefill_kernels.c" \
     "$root/tests/fixed/unit/test_fixed_prefill_hmx.c" -lm -o "$out/real-shapes"
 "$out/real-shapes" shape-only
@@ -32,6 +76,7 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200112L -DFIXED_PREFILL
 gcc -std=c11 -O2 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200112L -DFIXED_PREFILL_HMX_FAKE \
     -DFIXED_PREFILL_HMX_PROBE_CROP -DFIXED_PREFILL_HMX_SWAP_PLANES \
     -I"$root/src/fixed/dsp" "$root/src/fixed/dsp/fixed_prefill_hmx.c" \
+    "$root/src/fixed/dsp/fixed_kernels.c" \
     "$root/src/fixed/dsp/fixed_prefill_kernels.c" \
     "$root/tests/fixed/unit/test_fixed_prefill_hmx.c" -lm -o "$out/swap-planes"
 if "$out/swap-planes" "$fixture" >"$out/swap-planes.txt" 2>&1; then
@@ -56,6 +101,13 @@ flags=(-mcpu=hexagonv73 -mhvx -mhvx-length=128B -mhmx -fPIC -O2 -std=gnu99 \
     -c "$(w "$root/src/fixed/dsp/fixed_prefill_hmx.c")" -o "$(w "$out/fixed_prefill_hmx.o")"
 "$tool/hexagon-clang.exe" "${flags[@]}" "${includes[@]}" \
     -c "$(w "$root/src/fixed/dsp/fixed_prefill_kernels.c")" -o "$(w "$out/fixed_prefill_kernels.o")"
+direct_flags=("${flags[@]}" -DDECODER_BLOCK_FIXED_T512 -DDECODER_BLOCK_FIXED_T512_PROJ_PRECOMPUTE \
+              -DDECODER_BLOCK_FIXED_T512_PROJ_INTEGER -DDECODER_BLOCK_FIXED_T512_PROJ_CACHED \
+              -DDECODER_BLOCK_FIXED_T512_PROJ_DIRECT)
+"$tool/hexagon-clang.exe" "${direct_flags[@]}" "${includes[@]}" \
+    -c "$(w "$root/src/fixed/dsp/fixed_prefill_hmx.c")" -o "$(w "$out/fixed_prefill_hmx-direct.o")"
+"$tool/hexagon-clang.exe" "${direct_flags[@]}" "${includes[@]}" \
+    -c "$(w "$root/src/fixed/dsp/fixed_prefill_kernels.c")" -o "$(w "$out/fixed_prefill_kernels-direct.o")"
 echo "fixed prefill Hexagon compile: PASS"
 
 winsdk=$(w "$sdk")
@@ -64,6 +116,7 @@ sim_flags=(-mcpu=hexagonv73 -mhvx -mhvx-length=128B -fPIC -O2 -std=gnu99 \
            -DFIXED_PREFILL_HMX_FAKE -DFIXED_PREFILL_HMX_PROBE_CROP)
 sim_objects=()
 for source in "$root/src/fixed/dsp/fixed_prefill_hmx.c" \
+              "$root/src/fixed/dsp/fixed_kernels.c" \
               "$root/src/fixed/dsp/fixed_prefill_kernels.c" \
               "$root/tests/fixed/unit/test_fixed_prefill_hmx.c"; do
     object=$out/sim-$(basename "$source" .c).o
@@ -112,6 +165,10 @@ run_real_hmx() {
 }
 run_real_hmx real-hmx
 tr -d '\r' < "$out/real-hmx.txt" | grep -q '^FIXED_PREFILL_HMX_REAL PASS$'
+run_real_hmx real-hmx-blocks32 '-DDECODER_BLOCK_FIXED_T512_PROJ_BLOCKS32 -DDECODER_BLOCK_FIXED_T512_PROJ_CACHED'
+tr -d '\r' < "$out/real-hmx-blocks32.txt" | grep -q '^FIXED_PREFILL_HMX_REAL PASS$'
+run_real_hmx real-hmx-blocks32-group4 '-DDECODER_BLOCK_FIXED_T512_PROJ_BLOCKS32 -DDECODER_BLOCK_FIXED_T512_PROJ_CACHED -DDECODER_BLOCK_FIXED_T512_FFN_GROUP=4'
+tr -d '\r' < "$out/real-hmx-blocks32-group4.txt" | grep -q '^FIXED_PREFILL_HMX_REAL PASS$'
 run_real_hmx real-hmx-mutation -DFIXED_PREFILL_HMX_SWAP_PLANES
 if tr -d '\r' < "$out/real-hmx-mutation.txt" | grep -q '^FIXED_PREFILL_HMX_REAL PASS$'; then
     echo "real HMX high/low-plane mutation survived" >&2

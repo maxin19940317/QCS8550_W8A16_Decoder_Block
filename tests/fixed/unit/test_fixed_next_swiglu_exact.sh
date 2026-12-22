@@ -8,6 +8,14 @@ trap 'rm -rf "$out"' EXIT
 
 test -f "$reference/identity.json" && test -f "$reference/next.gate.u16" \
     && test -f "$reference/next.up.u16" && test -f "$reference/next.silu_product.u16" && test -f "$profile"
+profile_sha=$(awk '$2 == "source/fixed-t512-profile-20261215.bin" {print $1}' "$root/artifacts/manifest.sha256")
+test -n "$profile_sha" && test "$(sha256sum "$profile" | awk '{print $1}')" = "$profile_sha"
+PYTHONPATH="$root/tools/fixed" python3 - "$reference" <<'PY_CHECK'
+from pathlib import Path
+import sys
+from compare_fixed_t512 import validate_reference_tensors
+validate_reference_tensors(Path(sys.argv[1]), ("next.gate", "next.up", "next.silu_product"))
+PY_CHECK
 mapfile -t encoding < <(PYTHONPATH="$root/tools/common:$root/tools/dynamic:$root/tools/fixed" python3 - "$profile" <<'PY'
 from pathlib import Path
 import sys

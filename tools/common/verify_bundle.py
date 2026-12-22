@@ -28,6 +28,11 @@ def parse_hashes(path: Path) -> Dict[str, str]:
 MANIFEST_PREFIXES = ("evidence", "source", "qnn-evidence", "fixed")
 
 
+def manifest_name(name: str) -> str:
+    # Historical engineering archives also use repository-relative source paths.
+    return name[len("artifacts/"):] if name.startswith("artifacts/source/") else name
+
+
 def manifest_entries(path: Path) -> Dict[str, str]:
     """Return every manifest entry after checking its namespace.
 
@@ -35,9 +40,14 @@ def manifest_entries(path: Path) -> Dict[str, str]:
     evidence/NAME an accepted device result, source/NAME a host-only source and qnn-evidence/NAME raw QNN
     evidence; nothing else is allowed."""
     entries = parse_hashes(path)
+    seen = set()
     for name in entries:
-        prefix, slash, rest = name.partition("/")
-        if slash and (prefix not in MANIFEST_PREFIXES or not rest or "/" in rest):
+        canonical = manifest_name(name)
+        prefix, slash, rest = canonical.partition("/")
+        if canonical in seen:
+            raise ValueError("duplicate manifest alias: {}".format(name))
+        seen.add(canonical)
+        if slash and (prefix not in MANIFEST_PREFIXES or not rest or "/" in rest or rest in (".", "..")):
             raise ValueError("unknown path in manifest: {}".format(path))
     return entries
 
@@ -51,8 +61,8 @@ def manifest_group(path: Path, prefix: str) -> Dict[str, str]:
     if prefix not in MANIFEST_PREFIXES:
         raise ValueError("unknown manifest prefix: {}".format(prefix))
     marker = prefix + "/"
-    return {name[len(marker):]: value for name, value in manifest_entries(path).items()
-            if name.startswith(marker)}
+    return {manifest_name(name)[len(marker):]: value for name, value in manifest_entries(path).items()
+            if manifest_name(name).startswith(marker)}
 
 
 def verify(root: Path) -> List[str]:
@@ -70,10 +80,13 @@ def verify(root: Path) -> List[str]:
     identity = root / "build-identity.txt"
     fixed = identity.is_file() and bool(re.search(r"^route qnn_aligned_fixed_a16_v1$",
                                                   identity.read_text(encoding="utf-8"), re.M))
-    scenes = ("short", "long") if fixed else ("short", "long", "prefill")
-    if fields not in (("smoke",) + scenes, ("formal",) + scenes):
+    allowed_scenes = ("short", "long") if fixed else ("short", "long", "prefill")
+    selected_scenes = fields[1:]
+    if (not fields or fields[0] not in ("smoke", "formal") or not selected_scenes or
+            len(set(selected_scenes)) != len(selected_scenes) or
+            any(scene not in allowed_scenes for scene in selected_scenes)):
         return errors + ["invalid completed.txt"]
-    mode = fields[0]
+    mode, scenes = fields[0], selected_scenes
     try:
         local = parse_hashes(root / "inputs.sha256")
         device = parse_hashes(root / "device-inputs.sha256")

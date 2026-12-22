@@ -1,0 +1,78 @@
+{
+  "id": "EXPERIMENT-ID",
+  "hypothesis": "",
+  "decision_rule": "",
+  "scope": "",
+  "source": {
+    "commit": null,
+    "dirty_diff_sha256": null
+  },
+  "sdk": null,
+  "compiler": null,
+  "firmware": null,
+  "device": null,
+  "route": null,
+  "inputs_sha256": {},
+  "weights_sha256": {},
+  "constants_sha256": {},
+  "policy": {
+    "requested_corner": null,
+    "observed_clocks_log": null,
+    "thermal_log": null,
+    "power_log": null
+  },
+  "measurement": {
+    "boundary": null,
+    "warmup_reps": null,
+    "reps_per_arm": null,
+    "phase": null,
+    "p95": "nearest-rank"
+  },
+  "arms": [
+    {
+      "label": "A1",
+      "variant": "A",
+      "artifact_sha256": null,
+      "build_identity_path": null,
+      "input_identity_path": null,
+      "raw_steps_path": null,
+      "start_time": null
+    },
+    {
+      "label": "B1",
+      "variant": "B",
+      "artifact_sha256": null,
+      "build_identity_path": null,
+      "input_identity_path": null,
+      "raw_steps_path": null,
+      "start_time": null
+    },
+    {
+      "label": "B2",
+      "variant": "B",
+      "artifact_sha256": null,
+      "build_identity_path": null,
+      "input_identity_path": null,
+      "raw_steps_path": null,
+      "start_time": null
+    },
+    {
+      "label": "A2",
+      "variant": "A",
+      "artifact_sha256": null,
+      "build_identity_path": null,
+      "input_identity_path": null,
+      "raw_steps_path": null,
+      "start_time": null
+    }
+  ],
+  "oracle": {
+    "reference_identity": null,
+    "raw_diff": null,
+    "target_test_logs": null
+  },
+  "stack": null,
+  "concurrency": null,
+  "decision": null,
+  "limitations": []
+}

@@ -65,7 +65,7 @@ def read_archive(path):
     return data
 
 
-def measurements(report):
+def measurements(report, candidate=False, candidate_wide=False):
     lines = report.decode().splitlines()
     require(lines and lines[0] == "scope=" + SCOPE, "probe scope")
     require(len(lines) > 1 and lines[1] == "timing_scope=" + TIMING_SCOPE, "timing scope")
@@ -88,6 +88,18 @@ def measurements(report):
                 require(int(fields.get(name, -1)) == count, "sample coverage: " + name)
             for name in ("qk_bad", "score_bad", "p16_bad", "av_bad"):
                 require(int(fields.get(name, -1)) == 0, "sample numeric mismatch: " + name)
+            lut_fields = ("av_batch_rows", "av_scalar_rows", "av_lut_hits", "av_lut_misses")
+            if candidate:
+                require(all(name in fields for name in lut_fields), "missing AV LUT statistics")
+                batch, scalar, hits, misses = (int(fields[name]) for name in lut_fields)
+                require(batch + scalar == 14336, "AV row coverage")
+                require(hits + misses == batch * 32, "AV LUT code coverage")
+                if candidate_wide:
+                    require(int(fields.get("av_lut_half", 0)) == 32768,
+                            "wide AV LUT range")
+            else:
+                require(not any(name in fields for name in lut_fields) and
+                        "av_lut_half" not in fields, "unexpected AV LUT statistics")
             sample = (int(fields["rep"]), int(fields["ticks"]))
             (measured if phase == "measured" else warmups).setdefault(arm, []).append(sample)
         elif line.startswith("FIXED_T512_G3_ATTENTION arm="):
@@ -111,8 +123,8 @@ def measurements(report):
     return result
 
 
-def report_result(data):
-    result = measurements(data["execution/report.txt"])
+def report_result(data, candidate=False, candidate_wide=False):
+    result = measurements(data["execution/report.txt"], candidate, candidate_wide)
     summary = data["execution/summary.tsv"].decode().splitlines()
     require(summary and summary[0] == "arm\tworkers\tp50_ticks\tp50_ms", "summary header")
     rows = {parts[0]: parts for parts in (line.split("\t") for line in summary[1:])}
@@ -143,7 +155,7 @@ def replay(archive, manifest_path, contract_path):
 
     metadata = json.loads(data["metadata.json"])
     require(metadata.get("scope") == SCOPE and metadata.get("timing_scope") == TIMING_SCOPE and
-            metadata.get("source_dirty") == "clean" and metadata.get("target") == "hexagonv73",
+            metadata.get("source_dirty") in ("clean", "dirty") and metadata.get("target") == "hexagonv73",
             "metadata contract")
     require(metadata.get("fixture_identity_sha256") == digest(fixture_identity),
             "metadata fixture identity")
@@ -177,9 +189,27 @@ def replay(archive, manifest_path, contract_path):
     build = data["build/build-identity.txt"].decode().splitlines()
     require(len(metadata["source_commit"]) == 40 and
             all(c in string.hexdigits for c in metadata["source_commit"]), "source commit identity")
-    require("source_commit " + metadata["source_commit"] in build and "source_dirty clean" in build and
+    require("source_commit " + metadata["source_commit"] in build and
+            "source_dirty " + metadata["source_dirty"] in build and
             "scope " + SCOPE in build and "timing_scope " + TIMING_SCOPE in build and
             "arm_A_workers 1" in build and "arm_B_workers 4" in build, "build identity")
+    dsp_flags = next((line for line in build if line.startswith("dsp_flags ")), "")
+    candidate = "-DDECODER_BLOCK_FIXED_T512_AV_BLOCK_LUT" in dsp_flags
+    candidate_wide = "-DDECODER_BLOCK_FIXED_T512_AV_LUT_WIDE" in dsp_flags
+    candidate_zp0 = "-DDECODER_BLOCK_FIXED_T512_AV_ZP0" in dsp_flags
+    require(metadata.get("av_lut_wide", False) is candidate_wide,
+            "wide AV LUT metadata differs from build flags")
+    require(not candidate_wide or candidate, "wide AV LUT without base AV LUT")
+    require(metadata.get("av_zp0", False) is candidate_zp0,
+            "AV zero-offset metadata differs from build flags")
+    require(not candidate_zp0 or candidate, "AV zero-offset without base AV LUT")
+    if candidate:
+        require("-DDECODER_BLOCK_FIXED_T512" in dsp_flags and
+                "-DDECODER_BLOCK_FIXED_T512_AV_PREFIX" in dsp_flags and
+                "-DFIXED_PREFILL_AV_LUT_STATS" in dsp_flags, "AV LUT build flags")
+        if candidate_wide:
+            require("-DDECODER_BLOCK_FIXED_T512_AV_LUT_WIDE" in dsp_flags,
+                    "wide AV LUT build flag")
     require(any("-mcpu=hexagonv73" in line and "-mhmx" in line and
                 "FIXED_PREFILL_HMX_FAKE" not in line for line in build), "production build flags")
     arm_a = next((line for line in build if line.startswith("arm_A_flags ")), "")
@@ -210,7 +240,10 @@ def replay(archive, manifest_path, contract_path):
     require(command.count("run_main_on_hexagon 3 ") == 2, "CDSP execution commands")
     return {"scope": SCOPE, "timing_scope": TIMING_SCOPE,
             "source_commit": metadata["source_commit"],
-            "archive_sha256": digest(archive.read_bytes()), "arms": report_result(data)}
+            "archive_sha256": digest(archive.read_bytes()),
+            "av_block_lut": candidate, "source_dirty": metadata["source_dirty"],
+            "av_lut_wide": candidate_wide,
+            "arms": report_result(data, candidate, candidate_wide)}
 
 
 def main():

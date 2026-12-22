@@ -7,6 +7,9 @@
 #ifdef DECODER_BLOCK_FIXED_T512
 #include "fixed_prefill.h"
 #endif
+#ifdef DECODER_BLOCK_FIXED_HMX_PROJ
+#include "fixed_prefill_hmx.h"
+#endif
 #include "decoder_block.h"
 #ifndef __hexagon__
 #include <malloc.h>  // memalign; the Hexagon library declares it in stdlib.h.
@@ -14,6 +17,11 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(DECODER_BLOCK_FIXED_T512_COMMIT_OPT) && defined(__HVX__)
+#include <hexagon_protos.h>
+#include <hexagon_types.h>
+#include <hvx_hexagon_protos.h>
+#endif
 
 enum {
     HIDDEN = DECODER_BLOCK_HIDDEN, KV = DECODER_BLOCK_KV, FFN = DECODER_BLOCK_FFN, HEAD = DECODER_BLOCK_HEAD,
@@ -60,18 +68,34 @@ struct scratch {
     uint16_t out[HIDDEN];
 };
 
+enum fixed_block_lifecycle {
+    FIXED_BLOCK_BUILDING = 1,
+    FIXED_BLOCK_READY = 2,
+    FIXED_BLOCK_CLEANUP_PENDING = 3,
+};
+
 struct fixed_block {
     unsigned capacity, rope_first, rope_rows, length;
+    enum fixed_block_lifecycle lifecycle;
     double epsilon;
     int has_first, has_prefill;
     struct graph graphs[GRAPHS];
     struct fixed_encoding masked_qk, mask, k8, v8;  // masked_qk and mask exist only with history.
     struct fixed_encoding bias_q, bias_k, bias_v;
+#ifdef DECODER_BLOCK_FIXED_SOFTMAX_LUT
+    uint16_t *softmax_exp_table[GRAPHS];
+#endif
+#ifdef DECODER_BLOCK_FIXED_ATTN_SCALE_MASK_LUT
+    uint16_t *scale_mask_table[GRAPHS];
+#endif
     uint16_t q_bias[HIDDEN], k_bias[KV], v_bias[KV], rope_sign_codes[HEAD], mask_code;
     double gamma1[HIDDEN], gamma2[HIDDEN], norm_bias1[HIDDEN], norm_bias2[HIDDEN];
     float rope_sign[HEAD], attention_scale;
     struct fixed_encoding rope_sign_encoding;
     struct fixed_projection w[7];
+#ifdef DECODER_BLOCK_FIXED_PROJ_MULTIPLIER_CACHE
+    double *projection_multipliers[2][7];
+#endif
     struct fixed_projector *projector;
     uint16_t *cos, *sin, *keys, *values;
     uint16_t *silu[GRAPHS];      // Gate code to silu code.
@@ -340,11 +364,26 @@ static const unsigned shapes[7][2] = {{HIDDEN, HIDDEN}, {KV, HIDDEN}, {KV, HIDDE
                                       {FFN, HIDDEN}, {FFN, HIDDEN}, {HIDDEN, FFN}};
 enum { W_q, W_k, W_v, W_o, W_gate, W_up, W_down };
 
-static void project(struct fixed_block *b, int which, const uint16_t *x, struct fixed_encoding in,
-                    struct fixed_encoding out, uint16_t *y) {
+#ifdef DECODER_BLOCK_FIXED_PROJ_MULTIPLIER_CACHE
+static struct fixed_projection projection_for(struct fixed_block *b, int which, int first) {
+    struct fixed_projection weight = b->w[which];
+    weight.multipliers = b->projection_multipliers[first ? FIRST : STATEFUL][which];
+    return weight;
+}
+#endif
+
+static int project(struct fixed_block *b, int which, int first, const uint16_t *x, struct fixed_encoding in,
+                   struct fixed_encoding out, uint16_t *y) {
     FIXED_LAP(MIDDLE);
-    fixed_project(b->projector, &b->w[which], x, in, out, y);
+#ifdef DECODER_BLOCK_FIXED_PROJ_MULTIPLIER_CACHE
+    const struct fixed_projection weight = projection_for(b, which, first);
+    const int status = fixed_project(b->projector, &weight, x, in, out, y);
+#else
+    (void)first;
+    const int status = fixed_project(b->projector, &b->w[which], x, in, out, y);
+#endif
     FIXED_LAP(PROJECT);
+    return status;
 }
 
 // Splits the image into aligned per-projection arrays and checks every row.
@@ -375,13 +414,67 @@ static int load_weights(struct fixed_block *b, const uint8_t *image) {
     return DECODER_BLOCK_OK;
 }
 
-void fixed_block_destroy(struct fixed_block *b) {
-    if (!b) return;
+#ifdef DECODER_BLOCK_FIXED_PROJ_MULTIPLIER_CACHE
+static int build_projection_multiplier_cache(struct fixed_block *b) {
+    static const unsigned input_tensor[7] = {
+        T_rms1, T_rms1, T_rms1, T_o_in_2d, T_rms2, T_rms2, T_silu_product,
+    };
+    static const unsigned output_tensor[7] = {
+        T_q_matmul_split, T_k_matmul_split, T_v_matmul_split, T_o, T_gate, T_up, T_down,
+    };
+    for (int graph = STATEFUL; graph <= FIRST; ++graph) {
+        if (graph == FIRST && !b->has_first) continue;
+        const struct fixed_encoding *t = b->graphs[graph].t;
+        for (int i = 0; i < 7; ++i) {
+            size_t bytes;
+            if (size_bytes(b->w[i].rows, sizeof(double), &bytes)) return DECODER_BLOCK_RESOURCE;
+            b->projection_multipliers[graph][i] = memalign(128, bytes);
+            if (!b->projection_multipliers[graph][i]) return DECODER_BLOCK_RESOURCE;
+            fixed_project_build_multiplier_cache(b->w[i].scales, b->w[i].rows,
+                                                 t[input_tensor[i]].scale, t[output_tensor[i]].scale,
+                                                 b->projection_multipliers[graph][i]);
+        }
+    }
+    return DECODER_BLOCK_OK;
+}
+#endif
+
+int fixed_block_busy(const struct fixed_block *b) {
+    if (!b) return 0;
+    if (fixed_projector_busy(b->projector)) return 1;
+#ifdef DECODER_BLOCK_FIXED_T512
+    if (fixed_prefill_busy(b->prefill)) return 1;
+#endif
+    return 0;
+}
+
+int fixed_block_cleanup_pending(const struct fixed_block *b) {
+    return b && b->lifecycle == FIXED_BLOCK_CLEANUP_PENDING;
+}
+
+size_t fixed_block_vtcm_bytes(const struct fixed_block *b) {
+#ifdef DECODER_BLOCK_FIXED_T512
+    return b && b->prefill ? fixed_prefill_vtcm_bytes(b->prefill) : 0;
+#else
+    (void)b;
+    return 0;
+#endif
+}
+
+int fixed_block_destroy(struct fixed_block *b) {
+    if (!b) return 0;
+    b->lifecycle = FIXED_BLOCK_CLEANUP_PENDING;
+    if (fixed_block_busy(b)) return -1;
+#ifdef DECODER_BLOCK_FIXED_T512
+    if (fixed_prefill_destroy(b->prefill)) return -1;
+    b->prefill = NULL;
+#endif
+    if (fixed_projector_destroy(b->projector)) return -1;
+    b->projector = NULL;
 #ifdef DECODER_BLOCK_FIXED_NEXT_DUMP
     free(b->next_dump);
 #endif
 #ifdef DECODER_BLOCK_FIXED_T512
-    fixed_prefill_destroy(b->prefill);
     free(b->prefill_values);
     free(b->prefill_keys);
     free(b->prefill_hidden);
@@ -394,13 +487,25 @@ void fixed_block_destroy(struct fixed_block *b) {
     free(b->keys);
     free(b->sin);
     free(b->cos);
+#ifdef DECODER_BLOCK_FIXED_PROJ_MULTIPLIER_CACHE
+    for (int graph = FIRST; graph >= STATEFUL; --graph)
+        for (int i = 6; i >= 0; --i) {
+            free(b->projection_multipliers[graph][i]);
+        }
+#endif
     for (int i = 6; i >= 0; --i) {
         free(b->w[i].row_sums);
         free(b->w[i].scales);
         free(b->w[i].codes);
     }
-    fixed_projector_destroy(b->projector);
+#ifdef DECODER_BLOCK_FIXED_SOFTMAX_LUT
+    for (int g = GRAPHS - 1; g >= 0; --g) free(b->softmax_exp_table[g]);
+#endif
+#ifdef DECODER_BLOCK_FIXED_ATTN_SCALE_MASK_LUT
+    for (int g = GRAPHS - 1; g >= 0; --g) free(b->scale_mask_table[g]);
+#endif
     free(b);
+    return 0;
 }
 
 static int build_tables(struct fixed_block *b) {
@@ -413,6 +518,41 @@ static int build_tables(struct fixed_block *b) {
     }
     return DECODER_BLOCK_OK;
 }
+
+#ifdef DECODER_BLOCK_FIXED_ATTN_SCALE_MASK_LUT
+static int build_decode_attention_tables(struct fixed_block *b) {
+    const int graphs[] = {STATEFUL, FIRST};
+    for (size_t i = 0; i < sizeof graphs / sizeof *graphs; ++i) {
+        const int graph = graphs[i];
+        if (graph == FIRST && !b->has_first) continue;
+        const struct fixed_encoding *t = b->graphs[graph].t;
+        b->scale_mask_table[graph] = malloc(65536 * sizeof(*b->scale_mask_table[graph]));
+        if (!b->scale_mask_table[graph]) return DECODER_BLOCK_RESOURCE;
+        if (fixed_decode_attention_score_table(b->attention_scale, t[T_qk], t[T_scaled_qk], b->mask_code, b->mask,
+                                               b->masked_qk, graph == STATEFUL,
+                                               b->scale_mask_table[graph]))
+            return DECODER_BLOCK_FORMAT;
+    }
+    return DECODER_BLOCK_OK;
+}
+#endif
+
+#ifdef DECODER_BLOCK_FIXED_SOFTMAX_LUT
+static int build_decode_softmax_tables(struct fixed_block *b) {
+    const int graphs[] = {STATEFUL, FIRST};
+    for (size_t i = 0; i < sizeof graphs / sizeof *graphs; ++i) {
+        const int graph = graphs[i];
+        if (graph == FIRST && !b->has_first) continue;
+        const float scale = (float)(graph == FIRST ? b->graphs[FIRST].t[T_scaled_qk].scale
+                                                   : b->masked_qk.scale);
+        b->softmax_exp_table[graph] = malloc(65536 * sizeof(*b->softmax_exp_table[graph]));
+        if (!b->softmax_exp_table[graph]) return DECODER_BLOCK_RESOURCE;
+        if (fixed_decode_softmax_exp_table(scale, b->softmax_exp_table[graph]))
+            return DECODER_BLOCK_FORMAT;
+    }
+    return DECODER_BLOCK_OK;
+}
+#endif
 
 #ifdef DECODER_BLOCK_FIXED_T512
 static int prefill_encoding(const uint8_t *table, uint32_t count, const char *name, struct fixed_encoding *out) {
@@ -483,7 +623,14 @@ int fixed_block_create(const void *weights, size_t weight_bytes, const void *pro
     if (!weights || !profile || weight_bytes != DECODER_BLOCK_WEIGHT_BYTES) return DECODER_BLOCK_ARGUMENT;
     struct fixed_block *b = calloc(1, sizeof *b);
     if (!b) return DECODER_BLOCK_RESOURCE;
+    b->lifecycle = FIXED_BLOCK_BUILDING;
     int status = load_profile(b, profile, profile_bytes);
+#ifdef DECODER_BLOCK_FIXED_ATTN_SCALE_MASK_LUT
+    if (!status) status = build_decode_attention_tables(b);
+#endif
+#ifdef DECODER_BLOCK_FIXED_SOFTMAX_LUT
+    if (!status) status = build_decode_softmax_tables(b);
+#endif
     if (!status) {
         const size_t rows = b->capacity;
         size_t kv_codes, kv_bytes, sum_codes, sum_bytes;
@@ -504,8 +651,14 @@ int fixed_block_create(const void *weights, size_t weight_bytes, const void *pro
             memset(b->k8_rows, 0, kv_codes);
             memset(b->v8_rows, 0, kv_codes);
             status = load_weights(b, weights);
+#ifdef DECODER_BLOCK_FIXED_PROJ_MULTIPLIER_CACHE
+            if (!status) status = build_projection_multiplier_cache(b);
+#endif
             if (!status) status = build_tables(b);
             if (!status) status = fixed_projector_create(&b->projector);
+#ifdef DECODER_BLOCK_FIXED_HMX_PROJ
+            if (!status) status = fixed_projector_enable_hmx(b->projector, b->w);
+#endif
 #ifdef DECODER_BLOCK_FIXED_T512
             if (!status) {
                 const uint32_t encodings = get32((const uint8_t *)profile + 20);
@@ -522,9 +675,20 @@ int fixed_block_create(const void *weights, size_t weight_bytes, const void *pro
     }
 #endif
     if (status) {
-        fixed_block_destroy(b);
+        int child_pending = 0;
+#ifdef DECODER_BLOCK_FIXED_T512
+        if (b->prefill && fixed_prefill_cleanup_pending(b->prefill)) child_pending = 1;
+#endif
+        if (b->projector && fixed_projector_cleanup_pending(b->projector)) child_pending = 1;
+        if (child_pending || fixed_block_destroy(b)) {
+#ifndef FIXED_BLOCK_MUTATION_DROP_FAILED_CREATE_OWNER
+            b->lifecycle = FIXED_BLOCK_CLEANUP_PENDING;
+            *out = b;
+#endif
+        }
         return status;
     }
+    b->lifecycle = FIXED_BLOCK_READY;
     *out = b;
     return DECODER_BLOCK_OK;
 }
@@ -543,7 +707,8 @@ static void convert_row(struct fixed_block *b, size_t row, const uint16_t *k, co
 }
 
 int fixed_block_write_kv(struct fixed_block *b, unsigned rows, const uint16_t *k, const uint16_t *v) {
-    if (!b || rows > b->capacity || (rows && (!k || !v))) return DECODER_BLOCK_ARGUMENT;
+    if (!b || b->lifecycle != FIXED_BLOCK_READY || rows > b->capacity || (rows && (!k || !v)))
+        return DECODER_BLOCK_ARGUMENT;
     if (rows) {
         memcpy(b->keys, k, (size_t)rows * KV * sizeof *k);
         memcpy(b->values, v, (size_t)rows * KV * sizeof *v);
@@ -554,7 +719,7 @@ int fixed_block_write_kv(struct fixed_block *b, unsigned rows, const uint16_t *k
 }
 
 int fixed_block_truncate(struct fixed_block *b, unsigned length) {
-    if (!b || length > b->length) return DECODER_BLOCK_ARGUMENT;
+    if (!b || b->lifecycle != FIXED_BLOCK_READY || length > b->length) return DECODER_BLOCK_ARGUMENT;
     b->length = length;
     return DECODER_BLOCK_OK;
 }
@@ -569,21 +734,39 @@ void fixed_block_read_kv(const struct fixed_block *b, uint16_t *k, uint16_t *v) 
 }
 
 // RoPE of `heads` heads: x * cos + [high half, low half of x] * sign * sin.
+static inline void rope_mul_codes(const uint16_t *a, struct fixed_encoding ea, const uint16_t *b,
+                                  struct fixed_encoding eb, size_t n, struct fixed_encoding out, uint16_t *y) {
+#ifdef DECODER_BLOCK_FIXED_ROPE_MUL_CACHE
+    fixed_mul_codes_head_reuse(a, ea, b, eb, n, out, y);
+#else
+    fixed_mul_codes(a, ea, b, eb, HEAD, n, out, y);
+#endif
+}
+
 static void rope(struct fixed_block *b, const struct fixed_encoding *t, const uint16_t *x, size_t heads,
                  int signed_id, const uint16_t *cos, const uint16_t *sin, struct fixed_encoding in,
                  struct fixed_encoding out, uint16_t *y) {
     struct scratch *s = &b->s;
     const size_t n = heads * HEAD;
     const int by_cos = signed_id + 1, by_sin = signed_id + 2;  // Same order as TENSORS.
+    FIXED_MEASURE_START(rope_swap_mark);
     for (size_t h = 0; h < heads; ++h) {
         memcpy(s->swap + h * HEAD, x + h * HEAD + HALF, HALF * sizeof *x);
         memcpy(s->swap + h * HEAD + HALF, x + h * HEAD, HALF * sizeof *x);
     }
-    fixed_mul_codes(s->swap, in, b->rope_sign_codes, b->rope_sign_encoding,
-                    HEAD, n, t[signed_id], s->signed_);
-    fixed_mul_codes(x, in, cos, t[T_cos], HEAD, n, t[by_cos], s->by_cos);
-    fixed_mul_codes(s->signed_, t[signed_id], sin, t[T_sin], HEAD, n, t[by_sin], s->by_sin);
+    FIXED_MEASURE_END(ROPE_SWAP_WORK, rope_swap_mark);
+    FIXED_MEASURE_START(rope_sign_mark);
+    rope_mul_codes(s->swap, in, b->rope_sign_codes, b->rope_sign_encoding, n, t[signed_id], s->signed_);
+    FIXED_MEASURE_END(ROPE_SIGN_MUL_WORK, rope_sign_mark);
+    FIXED_MEASURE_START(rope_cos_mark);
+    rope_mul_codes(x, in, cos, t[T_cos], n, t[by_cos], s->by_cos);
+    FIXED_MEASURE_END(ROPE_COS_MUL_WORK, rope_cos_mark);
+    FIXED_MEASURE_START(rope_sin_mark);
+    rope_mul_codes(s->signed_, t[signed_id], sin, t[T_sin], n, t[by_sin], s->by_sin);
+    FIXED_MEASURE_END(ROPE_SIN_MUL_WORK, rope_sin_mark);
+    FIXED_MEASURE_START(rope_add_mark);
     fixed_add(s->by_cos, t[by_cos], s->by_sin, t[by_sin], n, n, out, y);
+    FIXED_MEASURE_END(ROPE_ADD_WORK, rope_add_mark);
 }
 
 static int run_one(struct fixed_block *b, unsigned expected, const float *hidden, uint16_t *output) {
@@ -594,6 +777,10 @@ static int run_one(struct fixed_block *b, unsigned expected, const float *hidden
 #endif
         )
         return DECODER_BLOCK_ARGUMENT;
+#ifdef DECODER_BLOCK_FIXED_T512
+    // R11-P1-02: Explicit T1 policy on a faulted session — reject compute before touching workspace.
+    if (b->prefill && fixed_prefill_faulted(b->prefill)) return DECODER_BLOCK_ENGINE_FAULT;
+#endif
     for (size_t i = 0; i < HIDDEN; ++i)
         if (!isfinite(hidden[i])) return DECODER_BLOCK_NONFINITE;
     struct scratch *s = &b->s;
@@ -640,27 +827,40 @@ static int run_one(struct fixed_block *b, unsigned expected, const float *hidden
                       HIDDEN, b->epsilon, t[T_rms1], s->rms)) return DECODER_BLOCK_FORMAT;
     NEXT_DUMP(FIXED_T512_DUMP_RMS1, s->rms, HIDDEN);
     FIXED_LAP(PREP);
-    project(b, W_q, s->rms, t[T_rms1], t[T_q_matmul_split], s->q_split);
+    if (project(b, W_q, first, s->rms, t[T_rms1], t[T_q_matmul_split], s->q_split))
+        return DECODER_BLOCK_RESOURCE;
+    FIXED_MEASURE_START(q_bias_mark);
     fixed_add(s->q_split, t[T_q_matmul_split], b->q_bias, b->bias_q, HIDDEN, HIDDEN, t[T_q], s->q);
+    FIXED_MEASURE_END(QKV_BIAS_WORK, q_bias_mark);
     NEXT_DUMP(FIXED_T512_DUMP_Q, s->q, HIDDEN);
-    project(b, W_k, s->rms, t[T_rms1], t[T_k_matmul_split], s->k_split);
+    if (project(b, W_k, first, s->rms, t[T_rms1], t[T_k_matmul_split], s->k_split))
+        return DECODER_BLOCK_RESOURCE;
+    FIXED_MEASURE_START(k_bias_mark);
     fixed_add(s->k_split, t[T_k_matmul_split], b->k_bias, b->bias_k, KV, KV, t[T_k], s->k);
+    FIXED_MEASURE_END(QKV_BIAS_WORK, k_bias_mark);
     NEXT_DUMP(FIXED_T512_DUMP_K, s->k, KV);
-    project(b, W_v, s->rms, t[T_rms1], t[T_v_matmul_split], s->v_split);
+    if (project(b, W_v, first, s->rms, t[T_rms1], t[T_v_matmul_split], s->v_split))
+        return DECODER_BLOCK_RESOURCE;
 #if defined(DECODER_BLOCK_FIXED_NEXT_DUMP) && DECODER_BLOCK_FIXED_NEXT_DUMP == FIXED_T512_DUMP_V
     fixed_add(s->v_split, t[T_v_matmul_split], b->v_bias, b->bias_v, KV, KV, t[T_v], b->next_dump);
     b->next_dump_ready = 1;
     return DECODER_BLOCK_DIAGNOSTIC_STOP;
 #endif
     // v_out comes from the BiasAdd inputs, not from a quantized (and possibly saturated) v.
+    FIXED_MEASURE_START(v_bias_mark);
     fixed_add(s->v_split, t[T_v_matmul_split], b->v_bias, b->bias_v, KV, KV, t[T_v_out], s->v_out);
+    FIXED_MEASURE_END(QKV_BIAS_WORK, v_bias_mark);
 
     const size_t row = (size_t)(expected - b->rope_first) * HEAD;
+    FIXED_MEASURE_START(q_rope_mark);
     rope(b, t, s->q, HEADS, T_q_rope_signed, b->cos + row, b->sin + row,
          t[T_q], t[T_q_rope], s->q_rope);
+    FIXED_MEASURE_END(ROPE_WORK, q_rope_mark);
     NEXT_DUMP(FIXED_T512_DUMP_Q_ROPE, s->q_rope, HIDDEN);
+    FIXED_MEASURE_START(k_rope_mark);
     rope(b, t, s->k, KV_HEADS, T_k_rope_signed, b->cos + row, b->sin + row,
          t[T_k], t[T_k_out], s->k_out);
+    FIXED_MEASURE_END(ROPE_WORK, k_rope_mark);
     NEXT_DUMP(FIXED_T512_DUMP_K_OUT, s->k_out, KV);
     FIXED_LAP(BIAS_ROPE);
 
@@ -677,6 +877,7 @@ static int run_one(struct fixed_block *b, unsigned expected, const float *hidden
 #ifdef DECODER_BLOCK_FIXED_NEXT_DUMP
     converted = 1;
 #endif
+    FIXED_LAP(KV_CONVERT);
     FIXED_LAP(BIAS_ROPE);
     const struct fixed_attention attention = {
         .k8 = b->k8_rows, .v8 = b->v8_rows, .k_sums = b->k_sums, .capacity = b->capacity,
@@ -684,37 +885,47 @@ static int run_one(struct fixed_block *b, unsigned expected, const float *hidden
         .qk = t[T_qk], .scaled = t[T_scaled_qk], .masked = b->masked_qk, .mask = b->mask,
         .probabilities = t[T_attention_probs], .av = t[T_av], .mask_code = b->mask_code,
         .scale = b->attention_scale, .first = first, .out = s->av,
+#ifdef DECODER_BLOCK_FIXED_ATTN_SCALE_MASK_LUT
+        .scale_mask_table = b->scale_mask_table[first ? FIRST : STATEFUL],
+#endif
+#ifdef DECODER_BLOCK_FIXED_SOFTMAX_LUT
+        .softmax_exp_table = b->softmax_exp_table[first ? FIRST : STATEFUL],
+#endif
 #if defined(DECODER_BLOCK_FIXED_NEXT_DUMP) && DECODER_BLOCK_FIXED_NEXT_DUMP == FIXED_T512_DUMP_QK
         .dump_qk = b->next_dump,
 #elif defined(DECODER_BLOCK_FIXED_NEXT_DUMP) && DECODER_BLOCK_FIXED_NEXT_DUMP == FIXED_T512_DUMP_ATTENTION_PROBS
         .dump_probabilities = b->next_dump,
 #endif
     };
-    fixed_pool_attend(b->projector, &attention);
+    if (fixed_pool_attend(b->projector, &attention)) return DECODER_BLOCK_RESOURCE;
     NEXT_DUMP_READY(FIXED_T512_DUMP_QK);
     NEXT_DUMP_READY(FIXED_T512_DUMP_ATTENTION_PROBS);
     NEXT_DUMP(FIXED_T512_DUMP_AV, s->av, HIDDEN);
     FIXED_LAP(ATTENTION);
 
-    project(b, W_o, s->av, t[T_o_in_2d], t[T_o], s->o);
+    if (project(b, W_o, first, s->av, t[T_o_in_2d], t[T_o], s->o))
+        return DECODER_BLOCK_RESOURCE;
     NEXT_DUMP(FIXED_T512_DUMP_O, s->o, HIDDEN);
     fixed_add(s->o, t[T_o], s->hidden, t[T_hidden_in], HIDDEN, HIDDEN, t[T_residual1], s->residual);
     NEXT_DUMP(FIXED_T512_DUMP_RESIDUAL1, s->residual, HIDDEN);
     if (fixed_rmsnorm(s->residual, t[T_residual1], b->gamma2, b->norm_bias2,
                       HIDDEN, b->epsilon, t[T_rms2], s->rms)) return DECODER_BLOCK_FORMAT;
     NEXT_DUMP(FIXED_T512_DUMP_RMS2, s->rms, HIDDEN);
-    project(b, W_gate, s->rms, t[T_rms2], t[T_gate], s->gate);
+    if (project(b, W_gate, first, s->rms, t[T_rms2], t[T_gate], s->gate))
+        return DECODER_BLOCK_RESOURCE;
     NEXT_DUMP(FIXED_T512_DUMP_GATE, s->gate, FFN);
-    project(b, W_up, s->rms, t[T_rms2], t[T_up], s->up);
+    if (project(b, W_up, first, s->rms, t[T_rms2], t[T_up], s->up))
+        return DECODER_BLOCK_RESOURCE;
     NEXT_DUMP(FIXED_T512_DUMP_UP, s->up, FFN);
     FIXED_LAP(MIDDLE);
     const struct fixed_ffn ffn = {s->gate, s->up, b->silu[first ? FIRST : STATEFUL], t[T_silu], t[T_up],
                                   t[T_silu_product], s->product};
-    fixed_pool_swiglu(b->projector, &ffn);
+    if (fixed_pool_swiglu(b->projector, &ffn)) return DECODER_BLOCK_RESOURCE;
     NEXT_DUMP(FIXED_T512_DUMP_SILU_PRODUCT, s->product, FFN);
     FIXED_LAP(SWIGLU);
     // `gate` is reused for the down output.
-    project(b, W_down, s->product, t[T_silu_product], t[T_down], s->gate);
+    if (project(b, W_down, first, s->product, t[T_silu_product], t[T_down], s->gate))
+        return DECODER_BLOCK_RESOURCE;
     NEXT_DUMP(FIXED_T512_DUMP_DOWN, s->gate, HIDDEN);
     fixed_add(s->gate, t[T_down], s->residual, t[T_residual1], HIDDEN, HIDDEN, t[T_hidden_out], s->out);
     NEXT_DUMP(FIXED_T512_DUMP_HIDDEN_OUT, s->out, HIDDEN);
@@ -737,22 +948,64 @@ static int run_one(struct fixed_block *b, unsigned expected, const float *hidden
 
 int fixed_block_run(struct fixed_block *b, unsigned expected, unsigned rows,
                     const float *hidden, uint16_t *output) {
-    if (rows == 1) return run_one(b, expected, hidden, output);
+    if (!b) return DECODER_BLOCK_ARGUMENT;
+    if (b->lifecycle == FIXED_BLOCK_CLEANUP_PENDING) return DECODER_BLOCK_ENGINE_FAULT;
+    if (b->lifecycle != FIXED_BLOCK_READY) return DECODER_BLOCK_ARGUMENT;
+    if (rows == 1) {
+#ifdef DECODER_BLOCK_FIXED_HMX_PROJ
+        const int lock_status = fixed_projector_hmx_lock(b->projector);
+        if (lock_status) {
+            if (fixed_projector_faulted(b->projector) || fixed_projector_cleanup_pending(b->projector))
+                b->lifecycle = FIXED_BLOCK_CLEANUP_PENDING;
+            return lock_status;
+        }
+        const int status = run_one(b, expected, hidden, output);
+        fixed_projector_hmx_unlock(b->projector);
+        if (fixed_projector_faulted(b->projector) || fixed_projector_cleanup_pending(b->projector)) {
+            b->lifecycle = FIXED_BLOCK_CLEANUP_PENDING;
+            // If run_one already committed (status == OK, b->length == expected + 1), return OK honestly
+            // so the caller sees the committed result while all subsequent calls immediately return ENGINE_FAULT.
+            // If run_one did NOT commit, report ENGINE_FAULT with unchanged length.
+            if (status != DECODER_BLOCK_OK) return DECODER_BLOCK_ENGINE_FAULT;
+        }
+        return status;
+#else
+        return run_one(b, expected, hidden, output);
+#endif
+    }
 #ifdef DECODER_BLOCK_FIXED_T512
     if (rows == DECODER_BLOCK_BATCH) {
         if (!b || !b->prefill || !hidden || !output || expected || b->length) return DECODER_BLOCK_ARGUMENT;
+        if (fixed_prefill_faulted(b->prefill)) return DECODER_BLOCK_ENGINE_FAULT;
+        FIXED_START();
+#ifdef DECODER_BLOCK_PROFILE
+        const uint64_t input_check_mark = fixed_ticks_now();
+#endif
 #ifdef DECODER_BLOCK_FIXED_T512_INPUT_HVX
         if (!fixed_input_finite_hvx(hidden, (size_t)DECODER_BLOCK_BATCH * HIDDEN)) return DECODER_BLOCK_NONFINITE;
 #else
         for (size_t i = 0; i < (size_t)DECODER_BLOCK_BATCH * HIDDEN; ++i)
             if (!isfinite(hidden[i])) return DECODER_BLOCK_NONFINITE;
 #endif
+#ifdef DECODER_BLOCK_PROFILE
+        fixed_ticks[FIXED_SEG_INPUT_CHECK] += fixed_ticks_now() - input_check_mark;
+#endif
+        FIXED_LAP(MIDDLE);
         const int status = fixed_prefill_run(b->prefill, hidden, b->prefill_hidden, b->prefill_keys, b->prefill_values);
         if (status) return status;
         const size_t kv_codes = (size_t)DECODER_BLOCK_BATCH * KV;
         memcpy(b->keys, b->prefill_keys, kv_codes * sizeof(*b->keys));
         memcpy(b->values, b->prefill_values, kv_codes * sizeof(*b->values));
         const struct fixed_encoding *t = b->graphs[STATEFUL].t;
+#ifdef DECODER_BLOCK_FIXED_T512_COMMIT_OPT
+        struct fixed_commit_work {
+            const struct fixed_block *b;
+            struct fixed_encoding ke, ve;
+            uint16_t *output;
+        } cw = {b, t[T_k_expand], t[T_v_expand], output};
+        if (fixed_pool_prefill_rows(b->projector, DECODER_BLOCK_BATCH, FIXED_PREFILL_ROWS_COMMIT, &cw))
+            return DECODER_BLOCK_RESOURCE;
+#else
         for (size_t g = 0; g < KV_HEADS; ++g)
             for (size_t row = 0; row < DECODER_BLOCK_BATCH; ++row) {
                 const size_t at = (g * b->capacity + row) * HEAD;
@@ -771,12 +1024,94 @@ int fixed_block_run(struct fixed_block *b, unsigned expected, unsigned rows,
                 b->k_sums[g * b->capacity + row] = sum;
             }
         memcpy(output, b->prefill_hidden, (size_t)DECODER_BLOCK_BATCH * HIDDEN * sizeof(*output));
+#endif
         b->length = DECODER_BLOCK_BATCH;
+        FIXED_LAP(COMMIT);
         return DECODER_BLOCK_OK;
     }
 #endif
     return DECODER_BLOCK_ARGUMENT;
 }
+
+#ifdef DECODER_BLOCK_FIXED_T512_COMMIT_OPT
+struct fixed_commit_work_view {
+    const struct fixed_block *b;
+    struct fixed_encoding ke, ve;
+    uint16_t *output;
+};
+
+#ifdef __HVX__
+static inline int32_t hvx_narrow_64_sum(const uint16_t *src, int32_t cb, uint8_t *dst) {
+    HVX_Vector vx;
+    memcpy(&vx, src, sizeof(vx));
+    const HVX_VectorPair uw = Q6_Wuw_vunpack_Vuh(vx);
+    const HVX_Vector vcb = Q6_V_vsplat_R(cb);
+    const HVX_Vector zero = Q6_V_vzero();
+    const HVX_Vector vmax = Q6_V_vsplat_R(255);
+    const HVX_Vector lo = Q6_Vw_vmin_VwVw(vmax, Q6_Vw_vmax_VwVw(zero, Q6_Vw_vasr_VwR(Q6_Vw_vadd_VwVw(Q6_V_lo_W(uw), vcb), 8)));
+    const HVX_Vector hi = Q6_Vw_vmin_VwVw(vmax, Q6_Vw_vmax_VwVw(zero, Q6_Vw_vasr_VwR(Q6_Vw_vadd_VwVw(Q6_V_hi_W(uw), vcb), 8)));
+    const HVX_Vector h16 = Q6_Vh_vpacke_VwVw(hi, lo);
+    const HVX_Vector b8 = Q6_Vb_vpacke_VhVh(h16, h16);
+    memcpy(dst, &b8, 64);
+    HVX_Vector s = Q6_Vw_vadd_VwVw(lo, hi);
+    s = Q6_Vw_vadd_VwVw(s, Q6_V_vror_VR(s, 64));
+    s = Q6_Vw_vadd_VwVw(s, Q6_V_vror_VR(s, 32));
+    s = Q6_Vw_vadd_VwVw(s, Q6_V_vror_VR(s, 16));
+    s = Q6_Vw_vadd_VwVw(s, Q6_V_vror_VR(s, 8));
+    s = Q6_Vw_vadd_VwVw(s, Q6_V_vror_VR(s, 4));
+    return Q6_R_vextract_VR(s, 0);
+}
+
+static inline void hvx_narrow_64(const uint16_t *src, int32_t cb, uint8_t *dst) {
+    HVX_Vector vx;
+    memcpy(&vx, src, sizeof(vx));
+    const HVX_VectorPair uw = Q6_Wuw_vunpack_Vuh(vx);
+    const HVX_Vector vcb = Q6_V_vsplat_R(cb);
+    const HVX_Vector zero = Q6_V_vzero();
+    const HVX_Vector vmax = Q6_V_vsplat_R(255);
+    const HVX_Vector lo = Q6_Vw_vmin_VwVw(vmax, Q6_Vw_vmax_VwVw(zero, Q6_Vw_vasr_VwR(Q6_Vw_vadd_VwVw(Q6_V_lo_W(uw), vcb), 8)));
+    const HVX_Vector hi = Q6_Vw_vmin_VwVw(vmax, Q6_Vw_vmax_VwVw(zero, Q6_Vw_vasr_VwR(Q6_Vw_vadd_VwVw(Q6_V_hi_W(uw), vcb), 8)));
+    const HVX_Vector h16 = Q6_Vh_vpacke_VwVw(hi, lo);
+    const HVX_Vector b8 = Q6_Vb_vpacke_VhVh(h16, h16);
+    memcpy(dst, &b8, 64);
+}
+#endif
+
+int fixed_prefill_commit_part(const void *context, size_t first, size_t length) {
+    const struct fixed_commit_work_view *cw = (const struct fixed_commit_work_view *)context;
+    const struct fixed_block *b = cw->b;
+    const size_t end = first + length;
+#if defined(__HVX__) && !(defined(FIXED_MUTATION) && FIXED_MUTATION == 2)
+    const int32_t ck = cw->ke.offset - 256 * b->k8.offset;
+    const int32_t k_cb = ck + 128 + (ck & 1);
+    const int32_t cv = cw->ve.offset - 256 * b->v8.offset;
+    const int32_t v_cb = cv + 128 + (cv & 1);
+    for (size_t g = 0; g < KV_HEADS; ++g) {
+        const size_t base_g = g * b->capacity;
+        for (size_t row = first; row < end; ++row) {
+            const size_t at = (base_g + row) * HEAD;
+            b->k_sums[base_g + row] = hvx_narrow_64_sum(b->keys + row * KV + g * HEAD, k_cb, b->k8_rows + at);
+            hvx_narrow_64(b->values + row * KV + g * HEAD, v_cb, b->v8_rows + at);
+        }
+    }
+#else
+    for (size_t g = 0; g < KV_HEADS; ++g) {
+        const size_t base_g = g * b->capacity;
+        for (size_t row = first; row < end; ++row) {
+            const size_t at = (base_g + row) * HEAD;
+            fixed_narrow(b->keys + row * KV + g * HEAD, HEAD, cw->ke, b->k8, b->k8_rows + at);
+            fixed_narrow(b->values + row * KV + g * HEAD, HEAD, cw->ve, b->v8, b->v8_rows + at);
+            int32_t sum = 0;
+            for (size_t d = 0; d < HEAD; ++d) sum += b->k8_rows[at + d];
+            b->k_sums[base_g + row] = sum;
+        }
+    }
+#endif
+    memcpy(cw->output + first * HIDDEN, b->prefill_hidden + first * HIDDEN,
+           length * HIDDEN * sizeof(*cw->output));
+    return 0;
+}
+#endif
 
 #if defined(DECODER_BLOCK_FIXED_T512_DUMP) || defined(DECODER_BLOCK_FIXED_NEXT_DUMP)
 int fixed_block_read_dump(const struct fixed_block *b, uint16_t *output, size_t count) {

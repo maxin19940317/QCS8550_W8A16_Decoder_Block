@@ -16,6 +16,12 @@ struct fixed_attention {
     struct fixed_encoding q_in, k, v, qk, scaled, masked, mask, probabilities, av;
     uint16_t mask_code;
     float scale;
+#ifdef DECODER_BLOCK_FIXED_SOFTMAX_LUT
+    const uint16_t *softmax_exp_table;
+#endif
+#ifdef DECODER_BLOCK_FIXED_ATTN_SCALE_MASK_LUT
+    const uint16_t *scale_mask_table;
+#endif
     int first;                 // the L0 graph has no mask
     uint16_t *out;             // av codes of every head
     uint16_t *dump_qk, *dump_probabilities;  // Optional [head][len] diagnostic outputs.
@@ -24,6 +30,9 @@ struct fixed_attention {
 struct fixed_attention_scratch {
     int16_t q[DECODER_BLOCK_HEAD * 2] __attribute__((aligned(128)));
     uint16_t qk[DECODER_BLOCK_CAPACITY], scaled[DECODER_BLOCK_CAPACITY], masked[DECODER_BLOCK_CAPACITY];
+#ifdef DECODER_BLOCK_FIXED_QK_HEADPAIR
+    uint16_t qk_pair[DECODER_BLOCK_CAPACITY];
+#endif
     uint16_t probabilities[DECODER_BLOCK_CAPACITY];
     float real[DECODER_BLOCK_CAPACITY];
 #ifdef DECODER_BLOCK_PROFILE
@@ -32,4 +41,8 @@ struct fixed_attention_scratch {
 };
 
 void fixed_attend(const struct fixed_attention *a, size_t head, struct fixed_attention_scratch *s);
+#ifdef DECODER_BLOCK_FIXED_QK_HEADPAIR
+void fixed_attend_pair(const struct fixed_attention *a, size_t first_head, size_t second_head,
+                       struct fixed_attention_scratch *s);
+#endif
 #endif

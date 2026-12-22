@@ -25,6 +25,79 @@ gcc -std=c11 -O2 -ffp-contract=off -fno-fast-math -Wall -Wextra -Werror -D_POSIX
 
 gcc -std=c11 -O2 -ffp-contract=off -fno-fast-math -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200112L \
     -DFIXED_PREFILL_HMX_FAKE -DFIXED_PREFILL_HMX_PROBE_CROP -DFIXED_PREFILL_SOFTMAX \
+    -DDECODER_BLOCK_FIXED_T512_AV_PREFIX \
+    -I"$root/src/common" -I"$root/src/fixed/dsp" \
+    "$root/src/fixed/dsp/fixed_prefill_hmx.c" "$root/src/fixed/dsp/fixed_prefill_softmax.c" \
+    "$root/src/fixed/dsp/fixed_project.c" "$root/src/fixed/dsp/fixed_attention.c" \
+    "$root/src/fixed/dsp/fixed_kernels.c" "$root/tests/fixed/unit/test_fixed_prefill_attention.c" \
+    -lm -o "$out/test-av-prefix"
+"$out/test-av-prefix" "$fixture"
+
+gcc -std=c11 -O2 -ffp-contract=off -fno-fast-math -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200112L \
+    -DFIXED_PREFILL_HMX_FAKE -DFIXED_PREFILL_HMX_PROBE_CROP -DFIXED_PREFILL_SOFTMAX \
+    -DDECODER_BLOCK_FIXED_T512 -DDECODER_BLOCK_FIXED_T512_AV_PREFIX \
+    -DDECODER_BLOCK_FIXED_T512_AV_BLOCK_LUT -DDECODER_BLOCK_FIXED_T512_AV_ZP0 \
+    -I"$root/src/common" -I"$root/src/fixed/dsp" \
+    "$root/src/fixed/dsp/fixed_prefill_hmx.c" "$root/src/fixed/dsp/fixed_prefill_softmax.c" \
+    "$root/src/fixed/dsp/fixed_project.c" "$root/src/fixed/dsp/fixed_attention.c" \
+    "$root/src/fixed/dsp/fixed_kernels.c" "$root/tests/fixed/unit/test_fixed_prefill_attention.c" \
+    -lm -o "$out/test-av-zp0"
+"$out/test-av-zp0" "$fixture"
+
+gcc -std=c11 -O2 -ffp-contract=off -fno-fast-math -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200112L \
+    -DFIXED_PREFILL_HMX_FAKE -DFIXED_PREFILL_HMX_PROBE_CROP -DFIXED_PREFILL_SOFTMAX \
+    -DDECODER_BLOCK_FIXED_T512_AV_PREFIX -DDECODER_BLOCK_FIXED_T512_AV_PANEL \
+    -I"$root/src/common" -I"$root/src/fixed/dsp" \
+    "$root/src/fixed/dsp/fixed_prefill_hmx.c" "$root/src/fixed/dsp/fixed_prefill_softmax.c" \
+    "$root/src/fixed/dsp/fixed_project.c" "$root/src/fixed/dsp/fixed_attention.c" \
+    "$root/src/fixed/dsp/fixed_kernels.c" "$root/tests/fixed/unit/test_fixed_prefill_attention.c" \
+    -lm -o "$out/test-av-panel"
+"$out/test-av-panel" "$fixture"
+
+gcc -std=c11 -O2 -ffp-contract=off -fno-fast-math -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200112L \
+    -DFIXED_PREFILL_HMX_FAKE -DFIXED_PREFILL_HMX_PROBE_CROP -DFIXED_PREFILL_SOFTMAX \
+    -DDECODER_BLOCK_FIXED_T512_AV_PREFIX -DDECODER_BLOCK_FIXED_T512_SCORE_LUT \
+    -I"$root/src/common" -I"$root/src/fixed/dsp" \
+    "$root/src/fixed/dsp/fixed_prefill_hmx.c" "$root/src/fixed/dsp/fixed_prefill_softmax.c" \
+    "$root/src/fixed/dsp/fixed_project.c" "$root/src/fixed/dsp/fixed_attention.c" \
+    "$root/src/fixed/dsp/fixed_kernels.c" "$root/tests/fixed/unit/test_fixed_prefill_attention.c" \
+    -lm -o "$out/test-score-lut"
+"$out/test-score-lut" "$fixture"
+
+gcc -std=c11 -O2 -ffp-contract=off -fno-fast-math -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200112L \
+    -DFIXED_PREFILL_HMX_FAKE -DFIXED_PREFILL_HMX_PROBE_CROP -DFIXED_PREFILL_SOFTMAX \
+    -DDECODER_BLOCK_FIXED_T512_AV_PREFIX -DDECODER_BLOCK_FIXED_T512_SCORE_LUT \
+    -DDECODER_BLOCK_FIXED_T512_QK_INTEGER -DFIXED_PREFILL_QK_STATS \
+    -I"$root/src/common" -I"$root/src/fixed/dsp" \
+    "$root/src/fixed/dsp/fixed_prefill_hmx.c" "$root/src/fixed/dsp/fixed_prefill_softmax.c" \
+    "$root/src/fixed/dsp/fixed_project.c" "$root/src/fixed/dsp/fixed_attention.c" \
+    "$root/src/fixed/dsp/fixed_kernels.c" "$root/tests/fixed/unit/test_fixed_prefill_attention.c" \
+    -lm -o "$out/test-qk-integer"
+"$out/test-qk-integer" "$fixture"
+
+gcc -std=c11 -O2 -ffp-contract=off -fno-fast-math -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200112L \
+    -DFIXED_PREFILL_HMX_FAKE -DFIXED_PREFILL_HMX_PROBE_CROP -DFIXED_PREFILL_SOFTMAX \
+    -DDECODER_BLOCK_FIXED_T512_AV_PREFIX -DDECODER_BLOCK_FIXED_T512_KV_PANELS \
+    -I"$root/src/common" -I"$root/src/fixed/dsp" \
+    "$root/src/fixed/dsp/fixed_prefill_hmx.c" "$root/src/fixed/dsp/fixed_prefill_softmax.c" \
+    "$root/src/fixed/dsp/fixed_project.c" "$root/src/fixed/dsp/fixed_attention.c" \
+    "$root/src/fixed/dsp/fixed_kernels.c" "$root/tests/fixed/unit/test_fixed_prefill_attention.c" \
+    -lm -o "$out/test-kv-panels"
+"$out/test-kv-panels" "$fixture"
+
+gcc -std=c11 -O2 -ffp-contract=off -fno-fast-math -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200112L \
+    -DFIXED_PREFILL_HMX_FAKE -DFIXED_PREFILL_HMX_PROBE_CROP -DFIXED_PREFILL_SOFTMAX \
+    -DDECODER_BLOCK_FIXED_T512_AV_PREFIX -DDECODER_BLOCK_FIXED_T512_KV_PANELS \
+    -DDECODER_BLOCK_FIXED_T512_QK_INTEGER -DFIXED_PREFILL_QK_STATS \
+    -I"$root/src/common" -I"$root/src/fixed/dsp" \
+    "$root/src/fixed/dsp/fixed_prefill_hmx.c" "$root/src/fixed/dsp/fixed_prefill_softmax.c" \
+    "$root/src/fixed/dsp/fixed_project.c" "$root/src/fixed/dsp/fixed_attention.c" \
+    "$root/src/fixed/dsp/fixed_kernels.c" "$root/tests/fixed/unit/test_fixed_prefill_attention.c" \
+    -lm -o "$out/test-qk-integer-kv-panels"
+"$out/test-qk-integer-kv-panels" "$fixture"
+
+gcc -std=c11 -O2 -ffp-contract=off -fno-fast-math -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200112L \
+    -DFIXED_PREFILL_HMX_FAKE -DFIXED_PREFILL_HMX_PROBE_CROP -DFIXED_PREFILL_SOFTMAX \
     -DDECODER_BLOCK_FIXED_T512_DUMP=7 \
     -I"$root/src/common" -I"$root/src/fixed/dsp" \
     "$root/src/fixed/dsp/fixed_prefill_hmx.c" "$root/src/fixed/dsp/fixed_prefill_softmax.c" \

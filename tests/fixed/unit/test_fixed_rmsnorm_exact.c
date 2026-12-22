@@ -146,7 +146,7 @@ int main(int argc, char **argv) {
                 "offset=%d unrounded=%.17g floor=%.17g expected=%u actual=%u\n",
                 at_index, (double)hidden[at_index], input[at_index], value, sum, mean, epsilon,
                 root, 1.0 / root, gamma[column], product, bias[column], out.offset * out.scale,
-                out.scale, out.offset, unrounded, floor(unrounded), expected[at_index], actual[at_index]);
+                out.scale, (int)out.offset, unrounded, floor(unrounded), expected[at_index], actual[at_index]);
     }
     if (argc == 5) write_file(argv[4], actual, COUNT * sizeof *actual);
     compare_codes("RMS1_REAL", actual, expected, COUNT);

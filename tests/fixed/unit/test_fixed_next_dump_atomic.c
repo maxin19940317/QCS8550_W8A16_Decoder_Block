@@ -51,6 +51,9 @@ int main(int argc, char **argv) {
     CHECK(fixed_block_length(block) == DECODER_BLOCK_BATCH);
     const uint64_t before = fixed_block_test_state_digest(block);
 
+    memset(dump, 0x69, sizeof(dump));
+    CHECK(fixed_block_read_dump(block, dump, FIXED_NEXT_DUMP_CODES) == DECODER_BLOCK_ARGUMENT);
+    CHECK(fixed_block_run(block, DECODER_BLOCK_BATCH - 1, 1, hidden, output) == DECODER_BLOCK_ARGUMENT);
     CHECK(fixed_block_run(block, DECODER_BLOCK_BATCH, 1, hidden, output) == DECODER_BLOCK_DIAGNOSTIC_STOP);
     CHECK(fixed_block_length(block) == DECODER_BLOCK_BATCH);
     CHECK(fixed_block_test_state_digest(block) == before);
@@ -58,6 +61,8 @@ int main(int argc, char **argv) {
     fixed_block_read_kv(block, key_after, value_after);
     CHECK(!memcmp(key, key_after, sizeof(key)));
     CHECK(!memcmp(value, value_after, sizeof(value)));
+    CHECK(fixed_block_read_dump(block, dump, FIXED_NEXT_DUMP_CODES - 1) == DECODER_BLOCK_ARGUMENT);
+    for (size_t i = 0; i < FIXED_NEXT_DUMP_CODES; ++i) CHECK(dump[i] == 0x6969);
     CHECK(fixed_block_read_dump(block, dump, FIXED_NEXT_DUMP_CODES) == DECODER_BLOCK_OK);
 
     fixed_block_destroy(block);

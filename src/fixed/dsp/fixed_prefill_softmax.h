@@ -19,4 +19,32 @@ int fixed_prefill_softmax_tile(const uint16_t *scores, size_t rows, size_t first
                                const uint16_t *table, size_t entries, int allow_hvx,
                                uint16_t *probability);
 
+#ifdef DECODER_BLOCK_FIXED_T512_AV_PANEL
+enum { FIXED_AV_PANEL_ROWS = 64, FIXED_AV_PANEL_COLS = 32 };
+// For a tile ending at width=first+64: [head][lo/hi][column/32][row][column%32].
+struct fixed_av_panel {
+    uint8_t *bytes;
+    uint32_t *sums;
+    size_t first;
+};
+
+static inline size_t fixed_av_panel_row_offset(size_t row, size_t col) {
+    return (col / FIXED_AV_PANEL_COLS * FIXED_AV_PANEL_ROWS + row) * FIXED_AV_PANEL_COLS;
+}
+
+void fixed_prefill_av_pack_row(const uint16_t *probability, size_t head, size_t row,
+                               const struct fixed_av_panel *panel);
+#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_OPT
+int fixed_prefill_softmax_av_pack(const uint16_t *scores, size_t visible, const uint16_t *table,
+                                  size_t entries, int allow_hvx, size_t head, size_t row,
+                                  const struct fixed_av_panel *panel, uint16_t *scratch_row);
+#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_VTCM_LUT
+int fixed_prefill_softmax_av_pack_vtcm(const uint16_t *scores, size_t visible, const uint16_t *table,
+                                       size_t entries, int allow_hvx, size_t head, size_t row,
+                                       const struct fixed_av_panel *panel, uint16_t *scratch_row,
+                                       uint16_t *vtcm_scratch);
+#endif
+#endif
+#endif
+
 #endif

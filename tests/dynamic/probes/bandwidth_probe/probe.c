@@ -138,7 +138,7 @@ static int proj_mode(struct decoder_block *b, int tokens) {
     for (int op = 0; op < PROJECTIONS; ++op) bytes_per_step += (double)widths[op] * outputs[op];
     while (!rc && end - start < (uint64_t)(LOOP_SECONDS * HZ)) {
         for (int op = 0; !rc && op < PROJECTIONS; ++op)
-            rc = tokens == 1 ? project(b, op, 3e-5f, b->pf_z[0]) : block_project(b, op, tokens, b->pf_z[0], F);
+            rc = tokens == 1 ? project(b, op, 3e-5f, b->pf_z[0]) : block_project(b, op, tokens, b->pf_z[0], F, 0);
         ++steps;
         end = ticks();
     }

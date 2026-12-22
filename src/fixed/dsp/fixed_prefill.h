@@ -228,7 +228,12 @@ struct fixed_prefill_config {
 
 struct fixed_prefill;
 int fixed_prefill_create(const struct fixed_prefill_config *config, struct fixed_prefill **out);
-void fixed_prefill_destroy(struct fixed_prefill *prefill);
+int fixed_prefill_destroy(struct fixed_prefill *prefill);
+/* Caller serializes lifetime operations; busy is a preflight, not a lock. */
+int fixed_prefill_busy(const struct fixed_prefill *prefill);
+int fixed_prefill_faulted(const struct fixed_prefill *prefill);
+int fixed_prefill_cleanup_pending(const struct fixed_prefill *prefill);
+size_t fixed_prefill_vtcm_bytes(const struct fixed_prefill *prefill);
 int fixed_prefill_run(struct fixed_prefill *prefill, const float *hidden,
                       uint16_t *hidden_stage, uint16_t *key_stage, uint16_t *value_stage);
 #ifdef DECODER_BLOCK_FIXED_T512_DUMP
@@ -253,7 +258,39 @@ enum fixed_prefill_stage {
     FIXED_PREFILL_STAGE_COUNT,
 };
 #ifdef FIXED_PREFILL_TEST_HOOKS
-enum { FIXED_PREFILL_CREATE_STEPS = 25 };
+#ifdef DECODER_BLOCK_FIXED_T512_PROJ_CACHED
+#ifdef DECODER_BLOCK_FIXED_T512_PROJ_DIRECT
+#define FIXED_PREFILL_EXTRA_PROJ_STEPS 1
+#elif defined(DECODER_BLOCK_FIXED_T512_PROJ_BLOCKS32) && defined(DECODER_BLOCK_FIXED_T512_PROJ_HVX)
+#ifdef DECODER_BLOCK_FIXED_T512_PROJ_NO_STAGE
+#define FIXED_PREFILL_EXTRA_PROJ_STEPS 2
+#else
+#define FIXED_PREFILL_EXTRA_PROJ_STEPS 3
+#endif
+#else
+#define FIXED_PREFILL_EXTRA_PROJ_STEPS 2
+#endif
+#else
+#define FIXED_PREFILL_EXTRA_PROJ_STEPS 0
+#endif
+#ifdef DECODER_BLOCK_FIXED_T512_ROPE_MAP
+#define FIXED_PREFILL_EXTRA_ROPE_STEPS 1
+#else
+#define FIXED_PREFILL_EXTRA_ROPE_STEPS 0
+#endif
+#ifdef DECODER_BLOCK_FIXED_T512_RMS_HVX
+#define FIXED_PREFILL_EXTRA_RMS_STEPS 1
+#else
+#define FIXED_PREFILL_EXTRA_RMS_STEPS 0
+#endif
+#ifdef DECODER_BLOCK_FIXED_T512_SCORE_LUT
+enum { FIXED_PREFILL_CREATE_STEPS = 26 + FIXED_PREFILL_EXTRA_ROPE_STEPS + FIXED_PREFILL_EXTRA_PROJ_STEPS + FIXED_PREFILL_EXTRA_RMS_STEPS };
+#else
+enum { FIXED_PREFILL_CREATE_STEPS = 25 + FIXED_PREFILL_EXTRA_ROPE_STEPS + FIXED_PREFILL_EXTRA_PROJ_STEPS + FIXED_PREFILL_EXTRA_RMS_STEPS };
+#endif
+#undef FIXED_PREFILL_EXTRA_RMS_STEPS
+#undef FIXED_PREFILL_EXTRA_ROPE_STEPS
+#undef FIXED_PREFILL_EXTRA_PROJ_STEPS
 void fixed_prefill_test_reset(void);
 void fixed_prefill_fail_allocation_at(int step);
 int fixed_prefill_live_allocations(void);

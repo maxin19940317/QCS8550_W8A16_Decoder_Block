@@ -157,12 +157,105 @@ static void test_rope_rows(void) {
     CHECK(output[0] == 33015 && output[COUNT - 1] == 32907);
 
     uint16_t before[COUNT];
+#ifdef DECODER_BLOCK_FIXED_T512_ROPE_MAP
+    uint16_t *map = malloc(2u * 65536u * sizeof *map);
+    CHECK(map);
+    CHECK(fixed_prefill_rope_map(encodings.input, encodings.swap, encodings.signed_value, map) == 0);
+    sign[0] = 0.25f;
+    sign[1] = -2.0f;
+    sign[2] = 0.0f;
+    CHECK(fixed_prefill_rope_rows(input, ROWS, HEADS, cos_codes, sin_codes, sign, &encodings, before) == 0);
+    CHECK(fixed_prefill_rope_rows_mapped(input, ROWS, HEADS, cos_codes, sin_codes, sign, &encodings, map, output) == 0);
+    CHECK(memcmp(output, before, sizeof output) == 0);
+#ifdef DECODER_BLOCK_FIXED_T512_ROPE_INPLACE
+    uint16_t *inplace = malloc(sizeof input);
+    CHECK(inplace != NULL);
+    memcpy(inplace, input, sizeof input);
+    CHECK(fixed_prefill_rope_rows_mapped(inplace, ROWS, HEADS, cos_codes, sin_codes, sign,
+                                          &encodings, map, inplace) == 0);
+    CHECK(memcmp(inplace, before, sizeof input) == 0);
+    struct fixed_rope_encodings head_major = encodings;
+    head_major.output_layout = FIXED_ROPE_HEAD_MAJOR;
+    memcpy(inplace, input, sizeof input);
+    CHECK(fixed_prefill_rope_rows_mapped(inplace, ROWS, HEADS, cos_codes, sin_codes, sign,
+                                          &head_major, map, inplace) != 0);
+    CHECK(memcmp(inplace, input, sizeof input) == 0);
+    free(inplace);
+#endif
+    free(map);
+#endif
     for (size_t i = 0; i < COUNT; ++i) before[i] = output[i] = 0x5a5a;
     struct fixed_rope_encodings bad = encodings;
     bad.sin.scale = 0.0;
     CHECK(fixed_prefill_rope_rows(input, ROWS, HEADS, cos_codes, sin_codes, sign, &bad, output) != 0);
     CHECK(memcmp(output, before, sizeof output) == 0);
 }
+
+#ifdef DECODER_BLOCK_FIXED_T512_ROPE_MAP
+static uint16_t reference_rope_code(double real, struct fixed_encoding encoding) {
+    const double code = floor(real / encoding.scale - encoding.offset + 0.5);
+    if (code < 0.0) return 0;
+    if (code > 65535.0) return 65535;
+    return (uint16_t)code;
+}
+
+static void test_rope_map(void) {
+    const struct fixed_encoding inputs[][3] = {
+        {{0.0006013261736370623, -23270}, {0.0006013261736370623, -23270},
+         {0.0005836478085257113, -43545}},
+        {{0.00035004038363695145, -31262}, {0.00035004038363695145, -31262},
+         {0.0003500350285321474, -34273}},
+        {{0.25, -100}, {0.5, -32768}, {0.125, -17}}
+    };
+    uint16_t *map = malloc(2u * 65536u * sizeof *map);
+    CHECK(map);
+    for (size_t e = 0; e < sizeof inputs / sizeof inputs[0]; ++e) {
+        CHECK(fixed_prefill_rope_map(inputs[e][0], inputs[e][1], inputs[e][2], map) == 0);
+        for (uint32_t code = 0; code < 65536; ++code) {
+            const double real = ((int64_t)code + inputs[e][0].offset) * inputs[e][0].scale;
+            const uint16_t swap = reference_rope_code(real, inputs[e][1]);
+            const double swapped_real = (swap + inputs[e][1].offset) * inputs[e][1].scale;
+            CHECK(map[code] == reference_rope_code(-swapped_real, inputs[e][2]));
+            CHECK(map[65536u + code] == reference_rope_code(swapped_real, inputs[e][2]));
+        }
+    }
+    CHECK(fixed_prefill_rope_map((struct fixed_encoding){0.0, 0}, inputs[0][1], inputs[0][2], map) != 0);
+    free(map);
+}
+#if defined(FIXED_PREFILL_ROPE_STATS) && \
+    (defined(DECODER_BLOCK_FIXED_T512_ROPE_COS_INTEGER) || defined(DECODER_BLOCK_FIXED_T512_ROPE_SIN_INTEGER))
+static void test_rope_integer_product(void) {
+    const struct fixed_encoding encodings[][3] = {
+        {{0.0006013261736370623, -23270}, {3.051804378628731e-05, -32768}, {0.000730797415599227, -30758}},
+        {{0.0005836478085257113, -43545}, {3.051804378628731e-05, -32768}, {0.0006879661232233047, -33158}},
+        {{0.00035004038363695145, -31262}, {3.051804378628731e-05, -32768}, {0.0003500239981804043, -31262}},
+        {{0.0003500350285321474, -34273}, {3.051804378628731e-05, -32768}, {0.00017254742851946503, -31291}},
+        {{0.5, -32768}, {0.5, -32768}, {0.0001, -32768}}
+    };
+    uint64_t fast_count = 0, fallback_count = 0;
+    for (size_t e = 0; e < sizeof encodings / sizeof encodings[0]; ++e) {
+        for (uint32_t i = 0; i < 65536; ++i) {
+            for (unsigned j = 0; j < 8; ++j) {
+                const uint16_t left = (uint16_t)i;
+                const uint16_t right = (uint16_t)(i * (2u * j + 1u) + j * 8191u);
+                const double a = ((int64_t)left + encodings[e][0].offset) * encodings[e][0].scale;
+                const double b = ((int64_t)right + encodings[e][1].offset) * encodings[e][1].scale;
+                uint16_t actual;
+                int fast;
+                CHECK(fixed_prefill_rope_test_product(left, right, encodings[e][0], encodings[e][1],
+                                                       encodings[e][2], &actual, &fast) == 0);
+                CHECK(actual == reference_rope_code(a * b, encodings[e][2]));
+                fast_count += fast != 0;
+                fallback_count += fast == 0;
+            }
+        }
+    }
+    CHECK(fast_count && fallback_count);
+    fprintf(stderr, "rope product fast=%llu fallback=%llu\n",
+            (unsigned long long)fast_count, (unsigned long long)fallback_count);
+}
+#endif
+#endif
 
 static size_t count_u16_differences(const uint16_t *actual, const uint16_t *expected,
                                     size_t count, size_t *first) {
@@ -219,6 +312,58 @@ static void test_real_rope_layouts(const char *fixture_directory) {
     fprintf(stderr, "real rope q differences=%zu first=%zu; k differences=%zu first=%zu\n",
             q_differences, q_first, k_differences, k_first);
     CHECK(q_differences == 0 && k_differences == 0);
+#ifdef DECODER_BLOCK_FIXED_T512_ROPE_MAP
+    uint16_t *map = malloc(2u * 65536u * sizeof *map);
+    CHECK(map);
+#ifdef FIXED_PREFILL_ROPE_STATS
+    fixed_prefill_rope_stats_reset();
+#endif
+    CHECK(fixed_prefill_rope_map(q_encodings.input, q_encodings.swap, q_encodings.signed_value, map) == 0);
+    CHECK(fixed_prefill_rope_rows_mapped(q, ROWS, Q_HEADS, cos_codes, sin_codes, sign,
+                                          &q_encodings, map, q_actual) == 0);
+    CHECK(memcmp(q_actual, q_expected, Q_COUNT * sizeof *q_actual) == 0);
+    CHECK(fixed_prefill_rope_map(k_encodings.input, k_encodings.swap, k_encodings.signed_value, map) == 0);
+    CHECK(fixed_prefill_rope_rows_mapped(k, ROWS, K_HEADS, cos_codes, sin_codes, sign,
+                                          &k_encodings, map, k_actual) == 0);
+    CHECK(memcmp(k_actual, k_expected, K_COUNT * sizeof *k_actual) == 0);
+#ifdef FIXED_PREFILL_ROPE_STATS
+    uint64_t cos_fast, cos_fallback, sin_fast, sin_fallback;
+    fixed_prefill_rope_stats(&cos_fast, &cos_fallback, &sin_fast, &sin_fallback);
+#ifdef DECODER_BLOCK_FIXED_T512_ROPE_COS_INTEGER
+    CHECK(cos_fast + cos_fallback == Q_COUNT + K_COUNT && cos_fast && cos_fallback);
+#endif
+#ifdef DECODER_BLOCK_FIXED_T512_ROPE_SIN_INTEGER
+    CHECK(sin_fast + sin_fallback == Q_COUNT + K_COUNT && sin_fast && sin_fallback);
+#endif
+    fprintf(stderr, "real rope cos fast=%llu fallback=%llu; sin fast=%llu fallback=%llu\n",
+            (unsigned long long)cos_fast, (unsigned long long)cos_fallback,
+            (unsigned long long)sin_fast, (unsigned long long)sin_fallback);
+#endif
+#ifdef DECODER_BLOCK_FIXED_T512_ROPE_INPLACE
+    struct fixed_rope_encodings q_row_major = q_encodings;
+    q_row_major.output_layout = FIXED_ROPE_ROW_MAJOR;
+    CHECK(fixed_prefill_rope_map(q_encodings.input, q_encodings.swap,
+                                 q_encodings.signed_value, map) == 0);
+    CHECK(fixed_prefill_rope_rows_mapped(q, ROWS, Q_HEADS, cos_codes, sin_codes, sign,
+                                          &q_row_major, map, q_actual) == 0);
+    for (size_t row = 0; row < ROWS; ++row)
+        for (size_t head = 0; head < Q_HEADS; ++head)
+            for (size_t d = 0; d < DIM; ++d)
+                CHECK(q_actual[(row * Q_HEADS + head) * DIM + d] ==
+                      q_expected[(head * ROWS + row) * DIM + d]);
+    CHECK(fixed_prefill_rope_rows_mapped(q, ROWS, Q_HEADS, cos_codes, sin_codes, sign,
+                                          &q_row_major, map, q) == 0);
+    CHECK(memcmp(q, q_actual, Q_COUNT * sizeof *q) == 0);
+
+    CHECK(fixed_prefill_rope_map(k_encodings.input, k_encodings.swap,
+                                 k_encodings.signed_value, map) == 0);
+    memcpy(k_actual, k, K_COUNT * sizeof *k);
+    CHECK(fixed_prefill_rope_rows_mapped(k_actual, ROWS, K_HEADS, cos_codes, sin_codes, sign,
+                                          &k_encodings, map, k_actual) == 0);
+    CHECK(memcmp(k_actual, k_expected, K_COUNT * sizeof *k_actual) == 0);
+#endif
+    free(map);
+#endif
 
     uint16_t q_512[Q_HEADS * DIM], q_expected_512[Q_HEADS * DIM], q_actual_512[Q_HEADS * DIM];
     uint16_t k_512[K_HEADS * DIM], k_expected_512[K_HEADS * DIM], k_actual_512[K_HEADS * DIM];
@@ -1137,6 +1282,13 @@ int main(int argc, char **argv) {
     if (argc == 3) test_real_hidden_encoding(argv[1], argv[2]);
     test_project_codes();
     test_rope_rows();
+#ifdef DECODER_BLOCK_FIXED_T512_ROPE_MAP
+    test_rope_map();
+#if defined(FIXED_PREFILL_ROPE_STATS) && \
+    (defined(DECODER_BLOCK_FIXED_T512_ROPE_COS_INTEGER) || defined(DECODER_BLOCK_FIXED_T512_ROPE_SIN_INTEGER))
+    test_rope_integer_product();
+#endif
+#endif
     if (argc == 3) test_real_rope_layouts(argv[2]);
     test_narrow_kv_rows();
     test_silu_and_swiglu();

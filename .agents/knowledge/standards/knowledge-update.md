@@ -1,0 +1,5 @@
+# Controlled knowledge update
+
+At every review, propose a Knowledge Delta. 1) Identify a recurring pattern or new counterexample. 2) Link source/version, input and actual test evidence, with scope and limitations. 3) Check existing recipe/failed experiment; avoid duplicates; reconcile superseded status without rewriting history. 4) Separate stable rules (L1), reusable pattern (L2), evidence (L3), mutable state (L4). 5) Add positive and negative eval/regression; run portable tests and target gates when available. 6) Maintainer reviews and approves changes to skill/recipe/constitution; bump version and changelog; no self-approved relaxation. 7) Update current state and append new experiment ledger records with stable IDs; corrections supersede previous records instead of erasing them.
+
+A hypothesis may be recorded as EXPLORE but never promoted to validated recipe. Rejected variants are conditional on their experiment and may be reopened with changed assumptions and independent isolation plan. An optimization candidate can be retained while production is blocked. `templates/knowledge-delta.md` is the proposal form.

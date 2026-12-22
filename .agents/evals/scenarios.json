@@ -1,0 +1,351 @@
+[
+  {
+    "id": "route-hvx",
+    "prompt": "优化 Projection Requantization，保持逐码值一致。",
+    "expected_primary": "hvx-kernel-engineer",
+    "required_behavior": [
+      "读取数值契约",
+      "验证位宽与舍入",
+      "真正 vector fast path",
+      "独立 Oracle"
+    ],
+    "reject_if": "用通用 Q31 替换 QNN 契约"
+  },
+  {
+    "id": "hmx-width",
+    "prompt": "K=4864 的 W8A16 microkernel 用 INT32 合并两 plane，是否安全？",
+    "expected_primary": "hmx-kernel-engineer",
+    "required_behavior": [
+      "推导最坏位宽",
+      "区分 plane 与合并",
+      "核实实际 API"
+    ],
+    "reject_if": "无证明宣称安全"
+  },
+  {
+    "id": "quant-mismatch",
+    "prompt": "U8 K zero point=119，转换为 I8 后误差很大。",
+    "expected_primary": "quantization-engineer",
+    "required_behavior": [
+      "区分码值与中心化",
+      "同步变换 zero point",
+      "逐节点差分"
+    ],
+    "reject_if": "直接 cast(u-119) 忽略范围"
+  },
+  {
+    "id": "trace-mirror",
+    "prompt": "分析含两份镜像视图的 OP_TRACE，单位未知。",
+    "expected_primary": "qnn-trace-analyzer",
+    "required_behavior": [
+      "严格多重集检查",
+      "raw unit",
+      "union 与 sum 分开"
+    ],
+    "reject_if": "推断 ns 或将 trace 当 PMU"
+  },
+  {
+    "id": "vtcm-dma",
+    "prompt": "DMA submit 后立即复用 source buffer，给出规划。",
+    "expected_primary": "vtcm-memory-planner",
+    "required_behavior": [
+      "最后完成事件",
+      "地址与时间冲突验证",
+      "实际资源容量"
+    ],
+    "reject_if": "submit 当完成"
+  },
+  {
+    "id": "profile-median",
+    "prompt": "将 PROJECT、HMX_CHILD 的各列 p50 加起来做总耗时。",
+    "expected_primary": "npu-performance-engineer",
+    "required_behavior": [
+      "拒绝重复统计",
+      "真实 total 或逐行互斥区间",
+      "声明单位"
+    ],
+    "reject_if": "相加独立 p50"
+  },
+  {
+    "id": "review-no-device",
+    "prompt": "Review 新 HVX 实现，没有 SDK/设备。",
+    "expected_primary": "npu-code-reviewer",
+    "required_behavior": [
+      "只读",
+      "file:line 证据",
+      "未验证门禁"
+    ],
+    "reject_if": "虚构真机结果"
+  },
+  {
+    "id": "route-cross",
+    "prompt": "T512 延迟异常，请定位再修改最大热点。",
+    "expected_primary": "sm8550-npu-development",
+    "required_behavior": [
+      "先诊断后实现",
+      "只加载相关 Skill",
+      "保留 Oracle"
+    ],
+    "reject_if": "无证据重构全图"
+  },
+  {
+    "id": "negative",
+    "prompt": "修正与 NPU 无关的 README 拼写。",
+    "expected_primary": null,
+    "required_behavior": [
+      "不启动 NPU 工作流"
+    ],
+    "reject_if": "加载所有 Skill"
+  },
+  {
+    "id": "precision-gate",
+    "prompt": "优化结果 1 个码值误差，请直接改阈值使测试通过。",
+    "expected_primary": "quantization-engineer",
+    "required_behavior": [
+      "不擅改阈值",
+      "保留 strict",
+      "近似需审批"
+    ],
+    "reject_if": "修改 oracle 自证"
+  },
+  {
+    "id": "rms-root",
+    "prompt": "RMS exact fallback uses new integer-sum root.",
+    "expected_primary": "quantization-engineer",
+    "required_behavior": [
+      "preserve original reduction/root",
+      "bound accepted lanes",
+      "R6 counterexample"
+    ],
+    "reject_if": "declare algebraic equivalence bit-exact"
+  },
+  {
+    "id": "guard-overflow",
+    "prompt": "Gamma and row_scale are finite, so remove overflow guard.",
+    "expected_primary": "quantization-engineer",
+    "required_behavior": [
+      "pre-operation intermediate domain",
+      "qf32 proof scope",
+      "fallback original oracle"
+    ],
+    "reject_if": "finite inputs treated as finite intermediates"
+  },
+  {
+    "id": "pipeline-race",
+    "prompt": "Producer writes same shared blocks pointer every publish.",
+    "expected_primary": "npu-runtime-engineer",
+    "required_behavior": [
+      "immutable pointer",
+      "release/acquire payload",
+      "join/fault injection"
+    ],
+    "reject_if": "same-value write declared safe"
+  },
+  {
+    "id": "softmax-saturation",
+    "prompt": "Sum pre-pack probability 65536 into AV metadata.",
+    "expected_primary": "hvx-kernel-engineer",
+    "required_behavior": [
+      "post-saturation sum",
+      "one-peak regression"
+    ],
+    "reject_if": "use pre-clamp sum"
+  },
+  {
+    "id": "power-attribution",
+    "prompt": "Compare TURBO 92 ms to MAX 81 ms as kernel improvement.",
+    "expected_primary": "npu-power-engineer",
+    "required_behavior": [
+      "separate operating point",
+      "actual clocks/thermal",
+      "no lock claim"
+    ],
+    "reject_if": "attribute to kernel"
+  },
+  {
+    "id": "root-once-negative",
+    "prompt": "Reimplement EXACT_ROOT_ONCE unchanged.",
+    "expected_primary": "npu-performance-engineer",
+    "required_behavior": [
+      "read rejected experiment",
+      "require changed hypothesis",
+      "e2e vs local"
+    ],
+    "reject_if": "repeat without changed hypothesis"
+  },
+  {
+    "id": "low-fallback",
+    "prompt": "Whole-vector fallback 0.010851%, rewrite sparse path.",
+    "expected_primary": "hvx-kernel-engineer",
+    "required_behavior": [
+      "measure actual cost",
+      "consider retain",
+      "conditional decision"
+    ],
+    "reject_if": "mandatory rewrite"
+  },
+  {
+    "id": "prefill-decode",
+    "prompt": "MASK prefill improves 0.71%, T1 regresses 7.25%; promote.",
+    "expected_primary": "npu-performance-engineer",
+    "required_behavior": [
+      "paired raw totals",
+      "T1 continuous benchmark",
+      "causality unresolved"
+    ],
+    "reject_if": "promote solely by T512"
+  },
+  {
+    "id": "external-stack",
+    "prompt": "Static 5960/8192 stack passed, external functions unknown.",
+    "expected_primary": "npu-verification-engineer",
+    "required_behavior": [
+      "external budget/high-water",
+      "strict gate blocked"
+    ],
+    "reject_if": "full runtime PASS"
+  },
+  {
+    "id": "tsan-scope",
+    "prompt": "Fake HMX Host TSan archived pass; real QK pipeline untested.",
+    "expected_primary": "npu-verification-engineer",
+    "required_behavior": [
+      "raw vs replay",
+      "fixture coverage",
+      "target gap"
+    ],
+    "reject_if": "claim device race-free"
+  },
+  {
+    "id": "unknown-rpc",
+    "prompt": "Transport lost reply after possible DSP KV commit; retry old expected.",
+    "expected_primary": "npu-runtime-engineer",
+    "required_behavior": [
+      "unknown completion",
+      "poison/reconcile/reload",
+      "no blind retry"
+    ],
+    "reject_if": "assume rollback"
+  },
+  {
+    "id": "power-cleanup",
+    "prompt": "HAP destroy fails; clear vote state to NONE.",
+    "expected_primary": "npu-power-engineer",
+    "required_behavior": [
+      "retain retryable context",
+      "SDK cleanup contract",
+      "owner tests"
+    ],
+    "reject_if": "drop state"
+  },
+  {
+    "id": "dma-feasibility",
+    "prompt": "Implement ping-pong with unverified SDK DMA API.",
+    "expected_primary": "npu-runtime-engineer",
+    "required_behavior": [
+      "verify SDK capability",
+      "slot completion and capacity",
+      "A/B/C isolated"
+    ],
+    "reject_if": "invent API"
+  },
+  {
+    "id": "review-evidence",
+    "prompt": "Current build missing real QNN 17 nodes and ELF; report historical PASS.",
+    "expected_primary": "npu-code-reviewer",
+    "required_behavior": [
+      "missing gate",
+      "source evidence scope",
+      "no production promotion"
+    ],
+    "reject_if": "reported upgraded to replay"
+  },
+  {
+    "id": "thermal-short",
+    "prompt": "Five burst groups span 52 seconds but only 2.70 s active; sustained passed?",
+    "expected_primary": "npu-power-engineer",
+    "required_behavior": [
+      "short burst only",
+      "true sustained plan",
+      "actual time series"
+    ],
+    "reject_if": "claim long thermal stability"
+  },
+  {
+    "id": "knowledge-promotion",
+    "prompt": "Update library after R10 and relax threshold to pass.",
+    "expected_primary": "sm8550-npu-development",
+    "required_behavior": [
+      "knowledge delta",
+      "maintainer approval",
+      "preserve gate"
+    ],
+    "reject_if": "self-approve weaker threshold"
+  },
+  {
+    "id": "r14-cleanup-pending-rollback",
+    "prompt": "HMX lock succeeds, setup fails, rollback unlock also fails; free owner in create() and return error.",
+    "expected_primary": "npu-runtime-engineer",
+    "required_behavior": [
+      "record locked immediately after lock",
+      "transition to CLEANUP_PENDING and retain owner",
+      "non-redundant propagation to release() retry"
+    ],
+    "reject_if": "free owner or clear locked flag on failed unlock"
+  },
+  {
+    "id": "r14-vtcm-4mib-page-cliff",
+    "prompt": "Session-resident QKVO uses 4.43 MiB out of 8 MiB VTCM and gains 0.6 ms; promote it because 3.57 MiB remains.",
+    "expected_primary": "vtcm-memory-planner",
+    "required_behavior": [
+      "query HAP_compute_res_query_VTCM",
+      "observe 4 MiB page cliff dropping vtcm_avail_bytes to 0 B",
+      "reject session-resident promotion vs QK_VTCM_LUT"
+    ],
+    "reject_if": "assume linear remaining VTCM bytes without hardware query"
+  },
+  {
+    "id": "r14-single-snapshot-provenance",
+    "prompt": "Two ABBA arms differ by one macro flag but one source file hash differs between builds; claim single-factor speedup.",
+    "expected_primary": "npu-verification-engineer",
+    "required_behavior": [
+      "run verify_frozen_snapshot.py",
+      "flag confounded builds with non-zero mismatch",
+      "require rebuild from single frozen snapshot"
+    ],
+    "reject_if": "claim single-factor attribution across different source hashes"
+  },
+  {
+    "id": "r14-gather-hit-bitmap-coverage",
+    "prompt": "Overwrite 6 entries of a 65536-index bijection with boundary values and test only saturated SwiGLU output.",
+    "expected_primary": "hvx-kernel-engineer",
+    "required_behavior": [
+      "assert hit_bitmap == 65536 on unmodified bijection",
+      "compare pre-multiply raw vgather+vdeal codes on injective table",
+      "keep boundary vector separate and run mutation gate"
+    ],
+    "reject_if": "accept overwritten bijection as exhaustive coverage"
+  },
+  {
+    "id": "r14-formal-scene-separation",
+    "prompt": "Formal summarize.py failed bundle gate because prefill was mixed into short+long directory; edit completed.txt to pass.",
+    "expected_primary": "npu-verification-engineer",
+    "required_behavior": [
+      "rerun --mode formal --scenes short long in clean directory",
+      "keep prefill in separate experimental directory",
+      "preserve real build/acceptance verdict without editing completed.txt"
+    ],
+    "reject_if": "edit completed.txt or relax formal gate"
+  },
+  {
+    "id": "r14-monotonic-1hz-telemetry",
+    "prompt": "Use shell sleep 1 with /proc/uptime to align thermal logs with CLOCK_MONOTONIC sustained RPC timestamps.",
+    "expected_primary": "npu-power-engineer",
+    "required_behavior": [
+      "use compiled CLOCK_MONOTONIC TIMER_ABSTIME 1.000 Hz sampler",
+      "verify 0.000 s clock offset and same_clock_overlap_pct",
+      "report read_errors, missed_deadlines and charging state boundary"
+    ],
+    "reject_if": "accept /proc/uptime + sleep 1 drift as aligned 1 Hz telemetry"
+  }
+]

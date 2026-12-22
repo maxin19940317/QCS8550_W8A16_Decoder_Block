@@ -1,0 +1,125 @@
+{
+  "as_of": "2026-12-21",
+  "review": "R14",
+  "status": "ENGINEERING_CANDIDATE_ONLY",
+  "production": "BLOCKED",
+  "source": "evidence/reviews/R14.md",
+  "route": "qnn_aligned_fixed_a16_v1",
+  "device": "QCS8550/kalama (soc_id=603)",
+  "sdk": "6.6.0.0",
+  "tools": "19.0.07",
+  "arch": "v73",
+  "hvx_bytes": 128,
+  "workers": 4,
+  "source_commit": "7c218fbcf0faf7e0ebf7f3e962a404355407c3ee",
+  "dirty": true,
+  "scope": "one decoder block, no-profile T512+next RPC + short/long continuous decode, not full model; single frozen R14 snapshot (346 files, 0 mismatch)",
+  "performance": [
+    {
+      "variant": "R14 MAX + QK_VTCM_LUT (experimental opt-in)",
+      "p50_ms": 61.481432,
+      "t1_p50_ms": 6.378334,
+      "paired_p50_ms": 67.913594,
+      "n_per_arm": 20,
+      "decision": "RETAIN_EXPERIMENTAL_CANDIDATE",
+      "ledger": "E-R14-QK-VTCM-MAX"
+    },
+    {
+      "variant": "R14 TURBO + QK_VTCM_LUT (experimental opt-in)",
+      "p50_ms": 69.039088,
+      "t1_p50_ms": 6.972838,
+      "paired_p50_ms": 76.097187,
+      "n_per_arm": 20,
+      "decision": "RETAIN_EXPERIMENTAL_CANDIDATE",
+      "ledger": "E-R14-QK-VTCM-TURBO"
+    },
+    {
+      "variant": "R14 MAX/Base (hardened, same-config corner 2xABBA)",
+      "p50_ms": 62.31375,
+      "t1_p50_ms": 6.429427,
+      "paired_p50_ms": 68.762787,
+      "n_per_arm": 20,
+      "decision": "RETAIN_HARDENED_BASE",
+      "ledger": "E-R14-CORNER-BASE"
+    },
+    {
+      "variant": "R14 TURBO/Base (hardened, same-config corner 2xABBA)",
+      "p50_ms": 69.822865,
+      "t1_p50_ms": 7.095885,
+      "paired_p50_ms": 76.902526,
+      "n_per_arm": 20,
+      "decision": "RETAIN_HARDENED_BASE",
+      "ledger": "E-R14-CORNER-BASE"
+    },
+    {
+      "variant": "R12 MAX/MASK + DMA_SYNC + ACTPAR + SWIGLU_VTCM_LUT (frozen immutable)",
+      "p50_ms": 62.107474,
+      "decision": "FROZEN_BASELINE",
+      "ledger": "E-R12-SWIGLU-VTCM"
+    },
+    {
+      "variant": "R11 MAX/MASK + DMA_SYNC + ACTPAR (rollback)",
+      "p50_ms": 68.974505,
+      "decision": "ROLLBACK_BASELINE",
+      "ledger": "E-R11-ACTPAR"
+    },
+    {
+      "variant": "R10 MAX/MASK + DMA_SYNC (rollback)",
+      "p50_ms": 71.461224,
+      "decision": "ROLLBACK_BASELINE",
+      "ledger": "E-R10-DMASYNC"
+    },
+    {
+      "variant": "R9 MAX/MASK + COPY4 (rollback)",
+      "p50_ms": 80.870521,
+      "decision": "ROLLBACK_BASELINE",
+      "ledger": "E-R9-MAXMASK"
+    }
+  ],
+  "profile": {
+    "variant": "r14-diag-max-base (clean retained Base, QTimer 19.2 MHz)",
+    "host_wall_p50_ms": 63.3247,
+    "vtcm_plan_bytes": 2810368,
+    "vtcm_total_bytes": 8388608,
+    "vtcm_avail_bytes": 4194304,
+    "q6_hz": 1478400000,
+    "hmx_query_rc": -3,
+    "independent_stage_p50_ms": {
+      "PROJECT": 10.8996,
+      "QKV_BIAS_WORK": 10.2056,
+      "PREP": 10.1102,
+      "QK_WORK": 7.1792,
+      "SOFTMAX_WORK": 6.4903,
+      "MIDDLE": 6.0387,
+      "BIAS_ROPE": 5.9128,
+      "SWIGLU": 5.2262,
+      "AV_WORK": 3.8346,
+      "COMMIT": 2.7344,
+      "KV_CONVERT": 0.8691,
+      "ATTENTION": 0.4012
+    },
+    "qk_vtcm_profile_delta": {
+      "QK_WORK_ms": 6.3351,
+      "vtcm_plan_bytes": 2876416,
+      "vtcm_avail_bytes": 4194304
+    },
+    "warning": "independent medians; not additive, not PMU"
+  },
+  "config": {
+    "FFN_GROUP": 4,
+    "PROJ_CHUNK_COLS": 256,
+    "PROJ_WEIGHT_DMA_SYNC": true,
+    "PROJ_ACT_PARALLEL": true,
+    "SWIGLU_VTCM_LUT": true,
+    "QK_VTCM_LUT": "opt-in R14 candidate",
+    "RMS_HVX_SUM": true,
+    "RMS_SPLIT_FALLBACK": true,
+    "RMS_MASK_FALLBACK": true,
+    "reproduction_recipe": "knowledge/kernel-recipes/reproducible-t512-stack.md"
+  },
+  "limitations": [
+    "production default promotion remains BLOCKED: formal build gate FAIL (experimental flags differ from official route) and stack_audit --require-external-budgets UNVERIFIED (external SDK/libc symbols)",
+    "HMX core clock query returns hmx_rc=-3 on this firmware",
+    "sustained thermal runs used USB-connected device (Charging/Not charging); battery-only energy equivalence not claimed"
+  ]
+}

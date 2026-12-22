@@ -159,6 +159,8 @@ def run(args):
             raise RuntimeError(f"{scene}: failed device run or pull. Raw files retained at {remote}")
         raw = folder / "raw"
         required = ["steps.tsv"]
+        if fixed and scene == "prefill" and build_switch(identity, "-DDECODER_BLOCK_FIXED_T512_MEMORY_TRACE"):
+            required.append("memory-stages.tsv")
         for rep in range(1 if args.mode == "smoke" else 6):
             if fixed:
                 if scene == "prefill":

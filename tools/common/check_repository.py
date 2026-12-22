@@ -26,7 +26,7 @@ FORBIDDEN_DOC_TERMS = re.compile(r"\b(?:W7|B1|G[1-6])\b|phase\s*0\.", re.IGNOREC
 
 def repository_files(root: Path) -> List[str]:
     result = subprocess.run(
-        ["git", "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard"],
+        ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         check=False,
         text=True,
         stdout=subprocess.PIPE,
@@ -35,7 +35,8 @@ def repository_files(root: Path) -> List[str]:
     if result.returncode != 0:
         raise RuntimeError(result.stderr.strip() or "not a Git repository")
     files = set()
-    for line in result.stdout.splitlines():
+    # NUL delimiters preserve filenames that Git would otherwise quote or escape.
+    for line in result.stdout.split("\0"):
         path = root / line
         if line and (path.exists() or path.is_symlink()):
             files.add(line)

@@ -69,3 +69,14 @@ QK 到 AV 的主链（含缩放、掩码与布局转换）为 18,850,672 cycles�
 `qnn-evidence/t512-qnn-dynamic-diagnostic-20261211.tar.gz` 已登记。归档内含原始 TSV、
 QNN profile 和 optrace、输出、输入与构建摘要、设备身份和复算脚本。复算脚本先检查归档 SHA-256，
 再核对同一输入、设备身份、调用结果及输出字节并计算表中数值。
+
+T512 分析文件的本机持久副本位于仓库外的
+[`QCS8550_evidence/qnn-t512-optrace-20261211/`](../../../../QCS8550_evidence/qnn-t512-optrace-20261211/)；
+这些文件不随 Git 仓库分发。目录中原始归档的 SHA-256 为
+`3b646b1cc5b473ec05abae520a086a1c1045cd7a45e54d3f26f8c440085bdcf8`，与 manifest 一致。
+独立的 `optrace.json` 和 `profile.csv` 从该归档提取，其 SHA-256 分别为
+`02ca7e67192df16158c999e78c3e18592dcfdc232311fec4fce02eb733b31f11` 和
+`b6210b49b3b7ed108f53b7ccc16f7d036c2e25a5e31a808970ab9fd0549a7668`。
+HTML 摘要不在原归档内，其 SHA-256 为
+`a5d5d2a16ede9e98ec3a2e0aa6848be358a6b1d2b294d7dd2f42aee80a5b68e2`；
+其 8144 个 HTP 实例及五条资源时间线起止点与归档内 optrace 一致。

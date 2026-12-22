@@ -37,6 +37,13 @@ int main(void) {
     for (size_t i = 0; i < sizeof(scales) / sizeof(scales[0]); ++i) {
         const size_t entries = fixed_prefill_exp_table(scales[i], table, sizeof(table) / sizeof(table[0]));
         if (!entries) return 1;
+#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_DIRECT_LOOKUP
+        if (entries != 65536) return 1;
+        size_t first_zero = 0;
+        while (first_zero < entries && table[first_zero]) ++first_zero;
+        for (size_t j = first_zero; j < entries; ++j)
+            if (table[j]) return 1;
+#endif
         for (size_t j = 0; j < sizeof(lengths) / sizeof(lengths[0]); ++j)
             for (int peak = 0; peak <= 1; ++peak)
                 for (int alias = 0; alias <= 1; ++alias, ++cases)

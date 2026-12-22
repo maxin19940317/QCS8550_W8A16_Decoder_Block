@@ -1206,9 +1206,10 @@ void fixed_prefill_hmx_unlock(struct fixed_prefill_hmx *h) {
     }
 }
 
-static void store_rows(uint8_t *to, const HVX_Vector v[4]) {
-    const HVX_VectorPair ab = Q6_W_vshuff_VVR(v[1], v[0], 32);
-    const HVX_VectorPair cd = Q6_W_vshuff_VVR(v[3], v[2], 32);
+static inline void store_rows4(uint8_t *to, HVX_Vector v0, HVX_Vector v1,
+                               HVX_Vector v2, HVX_Vector v3) {
+    const HVX_VectorPair ab = Q6_W_vshuff_VVR(v1, v0, 32);
+    const HVX_VectorPair cd = Q6_W_vshuff_VVR(v3, v2, 32);
     const HVX_VectorPair even = Q6_W_vshuff_VVR(Q6_V_lo_W(cd), Q6_V_lo_W(ab), 64);
     const HVX_VectorPair odd = Q6_W_vshuff_VVR(Q6_V_hi_W(cd), Q6_V_hi_W(ab), 64);
     *(HVX_Vector *)to = Q6_V_lo_W(even);
@@ -1224,24 +1225,60 @@ static void load_activation_rows(uint8_t *vtcm, const uint16_t *input, int width
     // Unpacked HMX rows are not merged or returned, so leave their VTCM slots untouched.
     const int begin = (int)first_row;
     const int end = (int)((first_row + count_rows + 3) & ~(size_t)3);
-    for (int row = begin; row < end; row += 4)
-        for (int block = 0; block < width / 128; ++block) {
-            HVX_Vector lo[4], hi[4];
-            for (int lane = 0; lane < 4; ++lane) {
-                if ((size_t)(row + lane) < total_rows) {
-                    const HVX_Vector *v = (const HVX_Vector *)(input + (size_t)(row + lane) * width) + 2 * block;
-                    lo[lane] = Q6_Vub_vpack_VhVh_sat(Q6_V_vand_VV(v[1], mask), Q6_V_vand_VV(v[0], mask));
-                    hi[lane] = Q6_Vub_vpack_VhVh_sat(Q6_Vuh_vlsr_VuhR(v[1], 8),
-                                                      Q6_Vuh_vlsr_VuhR(v[0], 8));
-                } else {
-                    lo[lane] = zero;
-                    hi[lane] = zero;
-                }
+    const int blocks = width / 128;
+    for (int row = begin; row < end; row += 4) {
+        if ((size_t)(row + 3) < total_rows) {
+            const HVX_Vector *r0 = (const HVX_Vector *)(input + (size_t)(row + 0) * width);
+            const HVX_Vector *r1 = (const HVX_Vector *)(input + (size_t)(row + 1) * width);
+            const HVX_Vector *r2 = (const HVX_Vector *)(input + (size_t)(row + 2) * width);
+            const HVX_Vector *r3 = (const HVX_Vector *)(input + (size_t)(row + 3) * width);
+            for (int block = 0; block < blocks; ++block) {
+                const HVX_Vector a0 = r0[2 * block], a1 = r0[2 * block + 1];
+                const HVX_Vector lo0 = Q6_Vub_vpack_VhVh_sat(Q6_V_vand_VV(a1, mask), Q6_V_vand_VV(a0, mask));
+                const HVX_Vector hi0 = Q6_Vub_vpack_VhVh_sat(Q6_Vuh_vlsr_VuhR(a1, 8), Q6_Vuh_vlsr_VuhR(a0, 8));
+                const HVX_Vector b0 = r1[2 * block], b1 = r1[2 * block + 1];
+                const HVX_Vector lo1 = Q6_Vub_vpack_VhVh_sat(Q6_V_vand_VV(b1, mask), Q6_V_vand_VV(b0, mask));
+                const HVX_Vector hi1 = Q6_Vub_vpack_VhVh_sat(Q6_Vuh_vlsr_VuhR(b1, 8), Q6_Vuh_vlsr_VuhR(b0, 8));
+                const HVX_Vector c0 = r2[2 * block], c1 = r2[2 * block + 1];
+                const HVX_Vector lo2 = Q6_Vub_vpack_VhVh_sat(Q6_V_vand_VV(c1, mask), Q6_V_vand_VV(c0, mask));
+                const HVX_Vector hi2 = Q6_Vub_vpack_VhVh_sat(Q6_Vuh_vlsr_VuhR(c1, 8), Q6_Vuh_vlsr_VuhR(c0, 8));
+                const HVX_Vector d0 = r3[2 * block], d1 = r3[2 * block + 1];
+                const HVX_Vector lo3 = Q6_Vub_vpack_VhVh_sat(Q6_V_vand_VV(d1, mask), Q6_V_vand_VV(d0, mask));
+                const HVX_Vector hi3 = Q6_Vub_vpack_VhVh_sat(Q6_Vuh_vlsr_VuhR(d1, 8), Q6_Vuh_vlsr_VuhR(d0, 8));
+                const int at = 4 * block * ACT_TILE + row * TILE;
+                store_rows4(vtcm + LO_AT + at, lo0, lo1, lo2, lo3);
+                store_rows4(vtcm + HI_AT + at, hi0, hi1, hi2, hi3);
             }
-            const int at = 4 * block * ACT_TILE + row * TILE;
-            store_rows(vtcm + LO_AT + at, lo);
-            store_rows(vtcm + HI_AT + at, hi);
+        } else {
+            for (int block = 0; block < blocks; ++block) {
+                HVX_Vector lo0 = zero, hi0 = zero, lo1 = zero, hi1 = zero;
+                HVX_Vector lo2 = zero, hi2 = zero, lo3 = zero, hi3 = zero;
+                if ((size_t)(row + 0) < total_rows) {
+                    const HVX_Vector *v = (const HVX_Vector *)(input + (size_t)(row + 0) * width) + 2 * block;
+                    lo0 = Q6_Vub_vpack_VhVh_sat(Q6_V_vand_VV(v[1], mask), Q6_V_vand_VV(v[0], mask));
+                    hi0 = Q6_Vub_vpack_VhVh_sat(Q6_Vuh_vlsr_VuhR(v[1], 8), Q6_Vuh_vlsr_VuhR(v[0], 8));
+                }
+                if ((size_t)(row + 1) < total_rows) {
+                    const HVX_Vector *v = (const HVX_Vector *)(input + (size_t)(row + 1) * width) + 2 * block;
+                    lo1 = Q6_Vub_vpack_VhVh_sat(Q6_V_vand_VV(v[1], mask), Q6_V_vand_VV(v[0], mask));
+                    hi1 = Q6_Vub_vpack_VhVh_sat(Q6_Vuh_vlsr_VuhR(v[1], 8), Q6_Vuh_vlsr_VuhR(v[0], 8));
+                }
+                if ((size_t)(row + 2) < total_rows) {
+                    const HVX_Vector *v = (const HVX_Vector *)(input + (size_t)(row + 2) * width) + 2 * block;
+                    lo2 = Q6_Vub_vpack_VhVh_sat(Q6_V_vand_VV(v[1], mask), Q6_V_vand_VV(v[0], mask));
+                    hi2 = Q6_Vub_vpack_VhVh_sat(Q6_Vuh_vlsr_VuhR(v[1], 8), Q6_Vuh_vlsr_VuhR(v[0], 8));
+                }
+                if ((size_t)(row + 3) < total_rows) {
+                    const HVX_Vector *v = (const HVX_Vector *)(input + (size_t)(row + 3) * width) + 2 * block;
+                    lo3 = Q6_Vub_vpack_VhVh_sat(Q6_V_vand_VV(v[1], mask), Q6_V_vand_VV(v[0], mask));
+                    hi3 = Q6_Vub_vpack_VhVh_sat(Q6_Vuh_vlsr_VuhR(v[1], 8), Q6_Vuh_vlsr_VuhR(v[0], 8));
+                }
+                const int at = 4 * block * ACT_TILE + row * TILE;
+                store_rows4(vtcm + LO_AT + at, lo0, lo1, lo2, lo3);
+                store_rows4(vtcm + HI_AT + at, hi0, hi1, hi2, hi3);
+            }
         }
+    }
 }
 
 static void load_activation(uint8_t *vtcm, const uint16_t *input, int width, size_t rows) {

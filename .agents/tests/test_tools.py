@@ -16,6 +16,7 @@ def load(skill, script):
 trace=load('npu-quantization-and-qnn','trace_summary')
 plan=load('npu-kernel-engineer','plan_vtcm')
 compare=load('npu-quantization-and-qnn','compare_codes')
+asm_audit=load('npu-kernel-engineer','audit_hotloop_asm')
 
 class Tools(unittest.TestCase):
     def test_skill_manifests(self):
@@ -70,5 +71,27 @@ class Tools(unittest.TestCase):
     def test_plan_alignment(self):
         bs=[dict(name='fixed',size=17,start=0,end=1,alignment=1,offset=0),dict(name='tile',size=32,start=0,end=1,alignment=128)]
         r=plan.run({'buffers':bs}); self.assertEqual(r['footprint'],160); self.assertFalse(r['optimality_proven']); self.assertRaises(ValueError,plan.run,{'capacity':128,'buffers':bs})
+    def test_audit_hotloop_asm(self):
+        sample = (
+            "00001000 <hot_kernel>:\n"
+            "    1000:\t00 40 00 60\t60004000 { \tloop0(0x1004,r4) }\n"
+            "    1004:\t01 c0 3d 28\t283dc001 { \tvmem(r29+#0x0) = v1\n"
+            "    1008:\t02 c0 1d 28\t281dc002   \tv3:2 = vadd(v1:0.w,v5:4.w); \tr2 = add(r2,#1) }\n"
+            "    100c:\t00 c0 00 5a\t5a00c000 { \tcall 0x2000 <__hexagon_divdf3@plt>\n"
+            "    1010:\t03 c0 1d 28\t281dc003   \tv6 = vmem(r29+#0x0) }  :endloop0\n"
+        )
+        r = asm_audit.audit_disassembly(sample, func_patterns=['hot_kernel'])
+        self.assertEqual(r['matched_functions'], 1)
+        fn = r['functions'][0]
+        self.assertEqual(fn['packets'], 3)
+        self.assertEqual(fn['instructions'], 6)
+        self.assertEqual(fn['hvx_vec_regs_used'], 7)  # v0..v6
+        self.assertEqual(fn['hvx_stack_spills'], 2)
+        self.assertEqual(fn['unique_calls'], ['__hexagon_divdf3@plt'])
+        self.assertEqual(len(fn['hw_loops']), 1)
+        lp = fn['hw_loops'][0]
+        self.assertEqual(lp['loop'], 'loop0')
+        self.assertEqual(lp['hvx_stack_spills'], 2)
+        self.assertEqual(lp['call_count'], 1)
 
 if __name__=='__main__': unittest.main()

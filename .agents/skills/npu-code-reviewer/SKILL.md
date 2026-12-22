@@ -14,7 +14,7 @@ metadata:
 1. **单一冻结快照**：全部 ABBA 臂、Profile 与 TSan 是否源自同一冻结快照（`0 mismatch`）？是否误把归档包哈希当构建溯源？
 2. **生产默认路径隔离**：实验变体是否显式 opt-in，有无静默替换默认路径或破坏 `dynamic_a16_v1` 零回归？
 3. **数值与量化契约**：`offset = -zero_point`、最坏位宽、双重 floor 舍入、Softmax 饱和后概率和、RMS 原始 root 与独立 Scalar Oracle 是否完整保留？有无擅自放宽阈值？
-4. **Gather 与向量化真实性**：`Q6_vgather_ARMWw` 是否配 `Q6_Vh_vdeal_Vh` 与 128B 独占 scratch？是否通过全索引 `hit_bitmap` + 乘法前原始码值校验 + 生产流水线 Mutation？有无热路径 libcall 或伪向量化？
+4. **Gather、向量化与反汇编效率**：`Q6_vgather_ARMWw` 是否配 `Q6_Vh_vdeal_Vh` 与 128B 独占 scratch？是否通过全索引 `hit_bitmap` + 乘法前原始码值校验 + 生产流水线 Mutation？核查热循环反汇编（`audit_hotloop_asm.py`）：有无隐蔽 libcall、伪向量化或内层 `loop0/loop1` 新增 `vmem(r29/r30+...)` HVX 向量 spill？
 5. **四层事务生命周期**：`HMX -> Prefill -> Projector -> Block -> Session` 是否维护 `BUILDING / READY / CLEANUP_PENDING`？锁/DMA/电源/VTCM 获取即记位、仅释放返 `0` 清位？构造回滚或析构失败是否保留 Owner？
 6. **QuRT Join 与异步静默**：`qurt_thread_join` 是否仅在 `QURT_EOK / QURT_ENOTHREAD` 后才释放 `w->stack` 与信号量？`DMA_FAILED_UNDRAINED` 或未确认静默的异步 Buffer 是否严禁释放/复用？
 7. **Host 恢复语义**：是否正确分离 `REJECTED`、`ENGINE_FAULT` 与 `UNKNOWN`？`UNKNOWN` 是否严禁按旧 `expected` 盲重试？单步已提交后 unlock 故障是否诚实返回 `OK` 并立即毒化后续调用？

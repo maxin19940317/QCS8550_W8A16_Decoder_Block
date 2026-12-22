@@ -13,6 +13,7 @@ metadata:
 
 - [ ] **不凭名称猜 Intrinsic**：所有 HVX/HMX 指令以当前 SDK 头文件为准（如 `Q6_Vb_vpacke_VhVh`）；大文件/模拟器编译保持 `-fno-vectorize -fno-slp-vectorize`，禁止 `-ffast-math`。
 - [ ] **热路径零隐蔽标量**：热循环禁止逐元素 `double`、除法、取模、`exp/floor/ldexp`、`malloc/free`、日志/计时；拒绝“HVX load/store + 标量循环”伪向量化。
+- [ ] **热循环反汇编效率核验**：优化前后须核查真实 Hexagon v73 反汇编（`audit_hotloop_asm.py`）：确认 `v0..v31` 向量寄存器驻留、排查内层 `loop0/loop1` 中的 `vmem(r29/r30+...)` 向量 spill 与标量栈 spill、核对 VLIW packet 打包密度（`inst/pkt`）及热区零意外 `call`。
 - [ ] **拒绝全量 `I64` 中间矩阵**：W8A16 分平面累加须给出最坏位宽证明（如 `K4864` Blocks32 合并上界 `159,381,120`），不静默改写 legacy raw sum API 语义。
 - [ ] **VTCM Gather 铁律**：`Q6_vgather_ARMWw` 须 128B 对齐、完整字节跨度（`entries * 2 - 1`）、必配 `Q6_Vh_vdeal_Vh` 解交织、每 worker 独占 128B VTCM scratch + guard band；**严禁将小于 L1D 的小表（如 Softmax 变长表）盲目搬入 VTCM**。
 - [ ] **VTCM 页边界感知**：必须以 `HAP_compute_res_query_VTCM` 实测为准（SM8550 按 `4 MiB` 页粒度分配）；严禁将逻辑 payload 字节数等同于硬件页占用或踩穿 4 MiB 页悬崖（如 `PROJ_QKVO_VTCM`）。
@@ -26,8 +27,9 @@ metadata:
 
 1. **查热点与历史台账**：先看最新 Profile 与 `../../evidence/experiment-ledger.jsonl`，避开所有已 `REJECT` 方案。
 2. **VTCM 规划验证**：使用 `python3 .agents/skills/npu-kernel-engineer/scripts/plan_vtcm.py PLAN.json` 验证生命周期与对齐，并在真机 `runtime.tsv` 核实 `vtcm_avail_bytes`。
-3. **v73 模拟器单元 + Mutation 验证**：在 `hexagon-sim --mv73`（`add_translation_extended` 映射真实 256 KiB VTCM 页 + `SIM_ACQUIRE_HVX` + `SIM_SET_HVX_DOUBLE_MODE`）通过全索引差分与 Mutation 门禁。
-4. **单快照真机 `2×ABBA`**：保持独立 Scalar Oracle 与全张量 bit-exact；涉及生命周期交 `npu-runtime-engineer`，涉及性能汇总交 `npu-performance-engineer`。
+3. **热循环反汇编效率审计**：`python3 .agents/skills/npu-kernel-engineer/scripts/audit_hotloop_asm.py build/<variant>/disassembly.txt --func <hotspot>`，核查 `v0..v31` 驻留、HVX/标量 spill、硬件循环与 packet 密度。
+4. **v73 模拟器单元 + Mutation 验证**：在 `hexagon-sim --mv73`（`add_translation_extended` 映射真实 256 KiB VTCM 页 + `SIM_ACQUIRE_HVX` + `SIM_SET_HVX_DOUBLE_MODE`）通过全索引差分与 Mutation 门禁。
+5. **单快照真机 `2×ABBA`**：保持独立 Scalar Oracle 与全张量 bit-exact；涉及生命周期交 `npu-runtime-engineer`，涉及性能汇总交 `npu-performance-engineer`。
 
 ## Done Criteria & 按需下钻
 

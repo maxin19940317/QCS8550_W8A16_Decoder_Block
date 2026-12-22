@@ -35,6 +35,14 @@ python3 .agents/skills/npu-kernel-engineer/scripts/plan_vtcm.py /tmp/npu-plan.js
 
 JSON：capacity（可选，实际可用 bytes）、buffers（name 唯一、size 正整数 bytes、alignment 正整数默认128、start/end 非负整数且 start<=end，可选固定 offset）。offset 是相对 VTCM base；调用者保证 base 满足硬件对齐。时间区间闭区间，地址半开区间。不支持显式 alias；合法 alias 需作为合并 buffer 表示。输入必须覆盖所有异步最后访问；脚本不推断 DMA 完成。输出 peak_live_lower_bound、footprint、gap_bytes、strategy、buffers。size-first 与 start-first 两种启发式选择最小 footprint；下界相等时可证明该抽象模型最优，否则不保证。capacity 超限仅表示本次规划失败，不证明不存在可行布局。`--check` 校验所有偏移。
 
+## 热循环反汇编效率审计
+
+```bash
+python3 .agents/skills/npu-kernel-engineer/scripts/audit_hotloop_asm.py build/<variant>/disassembly.txt --func <hotspot>
+```
+
+静态解析 `hexagon-llvm-objdump -d` 反汇编文本，按函数与内层硬件循环（`loop0` / `loop1` 至 `:endloop0` / `:endloop1`）统计 VLIW packet 数、指令/packet 密度、`v0..v31` 向量寄存器使用数、`vmem/vmemu(r29/r30+...)` HVX 向量栈 spill、`mem*(r29/r30+...)` 标量栈 spill 及意外 `call`/`callr`。支持 `--func`（可重复正则过滤）、`--top N` 与 `--json`。该工具提供静态微架构效率证据（`STATIC`），不替代真机 `2×ABBA` 实测。
+
 ## V0.2.0：ABBA 原始步骤复算
 
 `python3 tools/abba_analyzer.py examples/abba/manifest.json`；可用 `--root EXTRACTED_BUNDLE_ROOT`。输入为独立分析 manifest（不是 `templates/experiment-manifest.json`）：字段 `reps_per_arm`, `warmup_reps`, `phase`, `magic`, `backend`, `workers`, `arms`（按实际顺序，每项 label/variant/path，完整 ABBA 周期）。路径是 root 下相对路径，不接受目录穿越。支持严格 R9 `steps.tsv` schema：`phase rep L T start_ns end_ns transport status magic backend workers length ok`，每 rep 恰一条 (0,512) 和 (512,1)，严格检查时间、重复、envelope、length、错误和缺对；失败即 exit 2。每臂报告原始有效 ns、SHA256、min/p50/nearest-rank p95/max；合并 A/B 的 T512、T1 和同 rep 累计（只含两个计时 RPC）及描述性 pairwise。不会自动判断 RETAIN、实际 arm 执行顺序、run identity、频率、正确性或正式发布。连续 decode/其他 schema 不支持；需独立工具。不要将合成 example 当设备结果。

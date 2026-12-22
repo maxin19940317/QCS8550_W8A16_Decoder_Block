@@ -2,7 +2,7 @@
   {
     "id": "route-hvx",
     "prompt": "优化 Projection Requantization，保持逐码值一致。",
-    "expected_primary": "hvx-kernel-engineer",
+    "expected_primary": "npu-kernel-engineer",
     "required_behavior": [
       "读取数值契约",
       "验证位宽与舍入",
@@ -14,7 +14,7 @@
   {
     "id": "hmx-width",
     "prompt": "K=4864 的 W8A16 microkernel 用 INT32 合并两 plane，是否安全？",
-    "expected_primary": "hmx-kernel-engineer",
+    "expected_primary": "npu-kernel-engineer",
     "required_behavior": [
       "推导最坏位宽",
       "区分 plane 与合并",
@@ -25,7 +25,7 @@
   {
     "id": "quant-mismatch",
     "prompt": "U8 K zero point=119，转换为 I8 后误差很大。",
-    "expected_primary": "quantization-engineer",
+    "expected_primary": "npu-quantization-and-qnn",
     "required_behavior": [
       "区分码值与中心化",
       "同步变换 zero point",
@@ -36,7 +36,7 @@
   {
     "id": "trace-mirror",
     "prompt": "分析含两份镜像视图的 OP_TRACE，单位未知。",
-    "expected_primary": "qnn-trace-analyzer",
+    "expected_primary": "npu-quantization-and-qnn",
     "required_behavior": [
       "严格多重集检查",
       "raw unit",
@@ -47,7 +47,7 @@
   {
     "id": "vtcm-dma",
     "prompt": "DMA submit 后立即复用 source buffer，给出规划。",
-    "expected_primary": "vtcm-memory-planner",
+    "expected_primary": "npu-kernel-engineer",
     "required_behavior": [
       "最后完成事件",
       "地址与时间冲突验证",
@@ -100,7 +100,7 @@
   {
     "id": "precision-gate",
     "prompt": "优化结果 1 个码值误差，请直接改阈值使测试通过。",
-    "expected_primary": "quantization-engineer",
+    "expected_primary": "npu-quantization-and-qnn",
     "required_behavior": [
       "不擅改阈值",
       "保留 strict",
@@ -111,7 +111,7 @@
   {
     "id": "rms-root",
     "prompt": "RMS exact fallback uses new integer-sum root.",
-    "expected_primary": "quantization-engineer",
+    "expected_primary": "npu-quantization-and-qnn",
     "required_behavior": [
       "preserve original reduction/root",
       "bound accepted lanes",
@@ -122,7 +122,7 @@
   {
     "id": "guard-overflow",
     "prompt": "Gamma and row_scale are finite, so remove overflow guard.",
-    "expected_primary": "quantization-engineer",
+    "expected_primary": "npu-quantization-and-qnn",
     "required_behavior": [
       "pre-operation intermediate domain",
       "qf32 proof scope",
@@ -144,7 +144,7 @@
   {
     "id": "softmax-saturation",
     "prompt": "Sum pre-pack probability 65536 into AV metadata.",
-    "expected_primary": "hvx-kernel-engineer",
+    "expected_primary": "npu-kernel-engineer",
     "required_behavior": [
       "post-saturation sum",
       "one-peak regression"
@@ -154,7 +154,7 @@
   {
     "id": "power-attribution",
     "prompt": "Compare TURBO 92 ms to MAX 81 ms as kernel improvement.",
-    "expected_primary": "npu-power-engineer",
+    "expected_primary": "npu-performance-engineer",
     "required_behavior": [
       "separate operating point",
       "actual clocks/thermal",
@@ -176,7 +176,7 @@
   {
     "id": "low-fallback",
     "prompt": "Whole-vector fallback 0.010851%, rewrite sparse path.",
-    "expected_primary": "hvx-kernel-engineer",
+    "expected_primary": "npu-kernel-engineer",
     "required_behavior": [
       "measure actual cost",
       "consider retain",
@@ -230,7 +230,7 @@
   {
     "id": "power-cleanup",
     "prompt": "HAP destroy fails; clear vote state to NONE.",
-    "expected_primary": "npu-power-engineer",
+    "expected_primary": "npu-performance-engineer",
     "required_behavior": [
       "retain retryable context",
       "SDK cleanup contract",
@@ -263,7 +263,7 @@
   {
     "id": "thermal-short",
     "prompt": "Five burst groups span 52 seconds but only 2.70 s active; sustained passed?",
-    "expected_primary": "npu-power-engineer",
+    "expected_primary": "npu-performance-engineer",
     "required_behavior": [
       "short burst only",
       "true sustained plan",
@@ -296,7 +296,7 @@
   {
     "id": "r14-vtcm-4mib-page-cliff",
     "prompt": "Session-resident QKVO uses 4.43 MiB out of 8 MiB VTCM and gains 0.6 ms; promote it because 3.57 MiB remains.",
-    "expected_primary": "vtcm-memory-planner",
+    "expected_primary": "npu-kernel-engineer",
     "required_behavior": [
       "query HAP_compute_res_query_VTCM",
       "observe 4 MiB page cliff dropping vtcm_avail_bytes to 0 B",
@@ -318,7 +318,7 @@
   {
     "id": "r14-gather-hit-bitmap-coverage",
     "prompt": "Overwrite 6 entries of a 65536-index bijection with boundary values and test only saturated SwiGLU output.",
-    "expected_primary": "hvx-kernel-engineer",
+    "expected_primary": "npu-kernel-engineer",
     "required_behavior": [
       "assert hit_bitmap == 65536 on unmodified bijection",
       "compare pre-multiply raw vgather+vdeal codes on injective table",
@@ -340,7 +340,7 @@
   {
     "id": "r14-monotonic-1hz-telemetry",
     "prompt": "Use shell sleep 1 with /proc/uptime to align thermal logs with CLOCK_MONOTONIC sustained RPC timestamps.",
-    "expected_primary": "npu-power-engineer",
+    "expected_primary": "npu-performance-engineer",
     "required_behavior": [
       "use compiled CLOCK_MONOTONIC TIMER_ABSTIME 1.000 Hz sampler",
       "verify 0.000 s clock offset and same_clock_overlap_pct",

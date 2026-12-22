@@ -13,20 +13,21 @@ ROOT=Path(__file__).resolve().parents[1]; S=ROOT/'skills'
 def load(skill, script):
     spec=importlib.util.spec_from_file_location(script,S/skill/'scripts'/f'{script}.py'); m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
 
-trace=load('qnn-trace-analyzer','trace_summary')
-plan=load('vtcm-memory-planner','plan_vtcm')
-compare=load('quantization-engineer','compare_codes')
+trace=load('npu-quantization-and-qnn','trace_summary')
+plan=load('npu-kernel-engineer','plan_vtcm')
+compare=load('npu-quantization-and-qnn','compare_codes')
 
 class Tools(unittest.TestCase):
     def test_skill_manifests(self):
-        v02 = ['hmx-kernel-engineer', 'hvx-kernel-engineer', 'npu-code-reviewer',
-               'npu-performance-engineer', 'npu-power-engineer', 'npu-runtime-engineer',
-               'npu-verification-engineer', 'qnn-trace-analyzer', 'quantization-engineer',
-               'sm8550-npu-development', 'vtcm-memory-planner']
-        dirs = [S / name for name in v02]
-        for d in dirs:
+        v04 = ['npu-code-reviewer', 'npu-kernel-engineer', 'npu-performance-engineer',
+               'npu-quantization-and-qnn', 'npu-runtime-engineer', 'npu-verification-engineer',
+               'sm8550-npu-development']
+        actual = sorted(p.name for p in S.iterdir() if p.is_dir())
+        self.assertEqual(actual, v04)
+        for name in v04:
+            d = S / name
             self.assertTrue(d.is_dir())
-            t=(d/'SKILL.md').read_text(); self.assertTrue(t.startswith('---\n'))
+            t=(d/'SKILL.md').read_text(encoding='utf-8'); self.assertTrue(t.startswith('---\n'))
             front=t.split('---\n',2)[1]; self.assertIn('name: '+d.name+'\n',front); self.assertTrue(re.fullmatch('[a-z0-9]+(?:-[a-z0-9]+)*',d.name)); self.assertTrue(json.loads(re.search(r'^description: (.*)$',front,re.M)[1]))
         self.assertTrue((S/'sm8550-npu-development/references/coding-standard.md').is_file())
     def test_profile_independent(self):

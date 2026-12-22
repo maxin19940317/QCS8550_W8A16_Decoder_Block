@@ -13,7 +13,7 @@ TSV header：`rep`、`L`（可选过滤字段）及非负整型 ticks 列。频�
 ## 量化码值比较
 
 ```bash
-python3 .agents/skills/quantization-engineer/scripts/compare_codes.py ref.bin candidate.bin --dtype u16 --endian little
+python3 .agents/skills/npu-quantization-and-qnn/scripts/compare_codes.py ref.bin candidate.bin --dtype u16 --endian little
 ```
 
 输入为等长、非空、连续 raw 整数 Tensor；必须先验证 shape/layout/stride/encoding 对应。不处理文件 header、padding 或 layout 转换。输出 JSON：first/worst mismatch、mismatch ratio、max/mean absolute code error。退出码 0=identical，1=mismatch，2=输入错误。结果只证明这些输入字节按指定 dtype 相等/不等，不证明所有输入 QNN bit-exact。大文件注意内存占用（全文件读取）。
@@ -21,7 +21,7 @@ python3 .agents/skills/quantization-engineer/scripts/compare_codes.py ref.bin ca
 ## QNN OP_TRACE
 
 ```bash
-python3 .agents/skills/qnn-trace-analyzer/scripts/trace_summary.py optrace.json --events-csv events.csv > summary.json
+python3 .agents/skills/npu-quantization-and-qnn/scripts/trace_summary.py optrace.json --events-csv events.csv > summary.json
 ```
 
 输入为包含 traceEvents 数组的 JSON。使用 X 完整事件，含 args.opid 的事件视为 operator，其他 X 单独列出；无 opid 时 all view 统计全部 X。auto 仅在 pid=0 与非零 pid 的 operator 全事件（除 pid）多重集严格一致时自动选 node view；混合非镜像时要求显式选择 `--view nodes|overview|all`。输出 raw unit 的 sum/union/overlap、节点/线程/flag 统计及外层事件；CSV 包含选中事件 args_json。不能自动确认依赖图、资源实际硬件身份、物理 busy、时钟单位或内存计数含义。多次捕获需要先按实际运行边界分段；tid 聚合采用该 trace 的逻辑 lane 视角。保留原始 trace；大文件注意内存占用。
@@ -29,8 +29,8 @@ python3 .agents/skills/qnn-trace-analyzer/scripts/trace_summary.py optrace.json 
 ## VTCM 生命周期规划
 
 ```bash
-python3 .agents/skills/vtcm-memory-planner/scripts/plan_vtcm.py examples/vtcm.json --output /tmp/npu-plan.json
-python3 .agents/skills/vtcm-memory-planner/scripts/plan_vtcm.py /tmp/npu-plan.json --check
+python3 .agents/skills/npu-kernel-engineer/scripts/plan_vtcm.py examples/vtcm.json --output /tmp/npu-plan.json
+python3 .agents/skills/npu-kernel-engineer/scripts/plan_vtcm.py /tmp/npu-plan.json --check
 ```
 
 JSON：capacity（可选，实际可用 bytes）、buffers（name 唯一、size 正整数 bytes、alignment 正整数默认128、start/end 非负整数且 start<=end，可选固定 offset）。offset 是相对 VTCM base；调用者保证 base 满足硬件对齐。时间区间闭区间，地址半开区间。不支持显式 alias；合法 alias 需作为合并 buffer 表示。输入必须覆盖所有异步最后访问；脚本不推断 DMA 完成。输出 peak_live_lower_bound、footprint、gap_bytes、strategy、buffers。size-first 与 start-first 两种启发式选择最小 footprint；下界相等时可证明该抽象模型最优，否则不保证。capacity 超限仅表示本次规划失败，不证明不存在可行布局。`--check` 校验所有偏移。

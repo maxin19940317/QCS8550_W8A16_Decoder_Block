@@ -1,29 +1,32 @@
 ---
 name: npu-runtime-engineer
-description: "Design and review Hexagon HMX/HVX/DMA producer-consumer pipelines, FastRPC sessions, worker pools, memory ownership, asynchronous completion and recovery; use for scheduling, concurrency and resource lifecycle."
+description: "Design and verify SM8550 Hexagon FastRPC sessions, 4-layer transactional resource ownership (BUILDING/READY/CLEANUP_PENDING), QuRT worker lifecycle, DMA quiescence, host recovery state machines, and multi-PD concurrency."
 metadata:
-  version: "0.3.0"
+  version: "0.4.0"
 ---
 
-# NPU Runtime Engineer
+# NPU Runtime Engineer（生命周期 / 并发 / 资源所有权，V0.4.0）
 
-先读根目录 `AGENTS.md`、共同规范 `../sm8550-npu-development/references/{coding-standard,acceptance}.md`，以及 `knowledge/runtime-patterns/{session-lifecycle,weight-dma-pipeline,power-session}.md`。纯数值内核任务不加载本技能。一切设计基于真实 SDK、调用链与线程契约，不虚构 API。
+负责 `Host -> FastRPC -> Session -> Block -> Prefill/Projector -> HMX/HVX/DMA` 全链路控制面、资源事务、线程同步与真机多 PD/多 Session 并发稳定。本文件自包含核心红线，单文件加载即可执行。
 
-## 核心流程
+## 必守硬红线 Checklist（逐项核对）
 
-1. **通道与所有权建模**：绘制 `Host -> FastRPC -> Session -> Block -> Prefill/Projector -> HMX/HVX/DMA` 的控制、数据与完成通道；严格区分调用同步、软件 happens-before、设备 fence 与硬件完成。列出每项资源的 owner、allocator、读写方、最后完成事件与逆序析构链。
-2. **Producer-Consumer 并发流水**：启动 worker 前准备 immutable context 或一次 publish 后不可变；先写 payload/descriptor，再 release 发布计数，consumer acquire 后读取。每个 chunk/worker 独占输出与 VTCM scratch 范围；所有 in-flight worker join 与 DMA/HMX drain 完成后方可复用或释放内存。
-3. **四层事务生命周期与非冗余回滚**：
-   - 在 `HMX -> Prefill -> Projector -> Block -> Session` 建立显式 `BUILDING / READY / CLEANUP_PENDING` 状态机。
-   - **获取即记位**：锁/DMA/电源/VTCM 获取成功后立即置位状态，仅在对应释放 API 返回 `0` 时清位；setup 失败且回滚释放失败时必须转入 `CLEANUP_PENDING`。
-   - **失败不丢 Owner**：构造或析构清理失败必须保留 `*out` Owner 供上层 `release()` 重试，严禁销毁未确认静默（`FAILED_UNDRAINED`、power-off 失败、unlock 失败）的资源 Owner；父层检测到子层已处于 `CLEANUP_PENDING` 时直接透传保留，避免同一次 `load()` 内重复调用 `destroy()`。
-   - 处于 `CLEANUP_PENDING` 或故障态时拒绝一切计算请求，返回 `DECODER_BLOCK_ENGINE_FAULT` 且不提交 KV。
-4. **Host 可恢复状态机与准入隔离**：
-   - Host 维护显式状态（`CLOSED / OPEN / READY / POISONED / RELEASE_PENDING / CLOSE_UNKNOWN`），分离**提交确定性**与**引擎健康度**：仅白名单业务错误且完整非 OK 信封归类 `REJECTED`（引擎健康）；`ENGINE_FAULT` 证明未提交但标记引擎不可复用；传输失败、未知状态码或畸形信封一律归类 `UNKNOWN` 并 poison 会话，严禁按旧 `expected` 盲重试。
-   - 明确 `owner_thread` 绑定（拒绝跨线程非法访问）与多 Session / 跨进程多 PD 硬件准入（如单 HMX 上下文下第 2 会话稳定返回 `DECODER_BLOCK_RESOURCE` 且零泄漏关闭）。
-5. **多层级并发与故障验证**：执行 Host 模型 + ASan/LSan 四层构造/清理故障矩阵与 Mutation、TSan（含 intentional race 健康校验与源码前后哈希）、以及目标设备多 PD/多 Session/跨线程入侵/释放后重载实测；Host fake 通过不等于硬件安全。
+- [ ] **四层事务状态机**：`HMX -> Prefill -> Projector -> Block -> Session` 显式维护 `BUILDING / READY / CLEANUP_PENDING`；资源按获取的严格逆序释放。
+- [ ] **获取即记位、确认释放才清位**：锁/DMA/电源/VTCM 获取成功立即置位；仅对应释放 API 返回 `0` 才清位；setup 失败且回滚释放失败必须转入 `CLEANUP_PENDING`。
+- [ ] **失败严禁丢 Owner**：构造回滚或析构清理失败（如 `DMA_FAILED_UNDRAINED`、HMX power-off/unlock 失败、`qurt_thread_join` 失败）必须保留 `*out` Owner 供 `release()` 重试，严禁销毁未确认静默的资源 Owner。
+- [ ] **QuRT Join 退出语义**：`qurt_thread_join` 仅在返回 `QURT_EOK (0)` 或 `QURT_ENOTHREAD` 时确认线程退出；其他错误码下严禁释放 `w->stack` 或销毁信号量，重试不得重复 `qurt_sem_up`。
+- [ ] **故障态拒绝计算与诚实提交**：`CLEANUP_PENDING` / 故障态拒绝一切计算请求并返回 `DECODER_BLOCK_ENGINE_FAULT`（不推进 KV）；若单步已提交后发生 unlock 故障，须诚实返回 `DECODER_BLOCK_OK` 同时立即毒化后续所有调用。
+- [ ] **Host 6 状态机与提交/健康分离**：维护 `CLOSED / OPEN / READY / POISONED / RELEASE_PENDING / CLOSE_UNKNOWN`；仅白名单业务错误且完整非 OK 信封归类 `REJECTED`（引擎健康）；`ENGINE_FAULT` 证明未提交但引擎不可复用；传输失败/未知状态码/畸形信封归类 `UNKNOWN` 并 poison 会话，严禁按旧 `expected` 盲重试。
+- [ ] **并发可见性与异步边界**：先写 payload/descriptor，再 release 发布计数，consumer acquire 读取；所有 in-flight worker join 与 DMA/HMX drain 完成后方可复用或释放内存；严禁将 API 返回当作硬件完成。
+- [ ] **跨线程防护与多 PD 准入**：强制 `owner_thread` 绑定并拒绝跨线程入侵；每个新保留变体必须独立通过真机 Multi-PD / Multi-Session 准入与零泄漏重载验证，**禁止自动继承 Base 并发结论**。
 
-## 交付与 Done Criteria
+## 核心工作流与配套脚本
 
-- **配套探针**：`scripts/target_concurrency_vtcm_probe.c`（真机多 PD/多 Session 准入、跨线程 `owner_thread` 拒绝、4-worker 并发 bit-exact 与释放后重载验证）。
-- **Done Criteria**：① 状态机与四层所有权表覆盖 `BUILDING / READY / CLEANUP_PENDING` 与 Host 6 状态；② ASan/LSan 故障矩阵 + 6 项 Mutation 与 TSan 均 `PASS`；③ 目标设备实测完成多 Session 准入上限、跨线程防护与零泄漏重载验证。
+1. **Host 故障矩阵 + Mutation 验证**：覆盖 `-DFIXED_THREADS`、`DECODER_BLOCK_FIXED_HMX_PROJ` 与 4 层构造/清理故障矩阵 + 全部所有权 Mutation。
+2. **冻结快照 TSan 验证**：运行 `tests/fixed/integration/test_fixed_tsan.sh`（含 intentional race 健康检查与源码前后哈希校验）。
+3. **真机并发探针**：编译并在 QCS8550 上对目标候选运行 `.agents/skills/npu-runtime-engineer/scripts/target_concurrency_vtcm_probe.c`（校验 `iters > 0`、全部 IPC `read_exact/write_exact/waitpid`、多 PD/同 PD 准入、跨线程拒绝、4-worker bit-exact 与释放后重载）。
+
+## Done Criteria & 按需下钻
+
+- **Done Criteria**：① 四层状态机 + Host 6 状态全覆盖；② 故障矩阵 + Mutation + 冻结快照 TSan 全 `PASS`；③ 目标候选独立完成真机 `target_concurrency_vtcm_probe` `PASS`。
+- **按需下钻**：`references/{route-dynamic.md,route-fixed.md}`、`../../knowledge/runtime-patterns/{session-lifecycle,weight-dma-pipeline,power-session}.md`、`../../knowledge/failure-cases/{cleanup-owner-loss,busy-destroy-vote,projection-publish-race}.md`。

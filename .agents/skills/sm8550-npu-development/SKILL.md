@@ -1,48 +1,35 @@
 ---
 name: sm8550-npu-development
-description: "Route and coordinate SM8550 Hexagon HTP NPU engineering tasks across HMX, HVX, quantization, QNN trace, VTCM, profiling, runtime concurrency, power and verification; use for cross-domain or unclear NPU tasks, or when explicitly requested."
+description: "Route and coordinate SM8550 Hexagon HTP NPU engineering tasks across kernel/VTCM, runtime/DMA, quantization/QNN, performance/power, verification/archival, and read-only code review; use for cross-domain or unclear NPU tasks."
 metadata:
-  version: "0.3.0"
+  version: "0.4.0"
 ---
 
-# SM8550 NPU Development — 系统架构控制面
+# SM8550 NPU 工程总控路由（V0.4.0）
 
-本入口负责将 SM8550 / Hexagon HTP 工程任务路由至正交的专业领域 Skill，并统一工程闭环与知识检索。共同规范唯一来源：[coding-standard.md](references/coding-standard.md)、[numerical-contracts.md](references/numerical-contracts.md)、[acceptance.md](references/acceptance.md)、[profiling.md](references/profiling.md)、[kernel-playbook.md](references/kernel-playbook.md)。遵守根目录 `AGENTS.md`。显式指定专业 Skill 时直接按其流程执行，不递归调用本入口。
+负责将 SM8550 / QCS8550（Hexagon v73）任务精准路由至唯一主力 Skill，并维护共享编码与验收总纲（`references/`）。仅在存在真实跨域依赖时协作第 2 个 Skill，禁止全量堆叠或递归调用。
 
-## 1. 领域路由表（按交付目标单选主 Skill）
+## 7-Skill 正交路由表（唯一归口）
 
-| 交付目标 / 问题域 | 主 Skill | 按需协作 Skill |
-|---|---|---|
-| HVX 向量算子、定点 Epilogue、RMSNorm/RoPE/Softmax/SwiGLU、VTCM Gather | `hvx-kernel-engineer` | `quantization-engineer`、`vtcm-memory-planner` |
-| HMX GEMM、权重数据流、并行 Activation Packing、Readback 与融合 | `hmx-kernel-engineer` | `hvx-kernel-engineer`、`vtcm-memory-planner` |
-| 量化契约、位宽/舍入/饱和证明、精度分歧定位 | `quantization-engineer` | `hvx-kernel-engineer`、`hmx-kernel-engineer` |
-| QNN OP_TRACE 时间线重建、Lowering 与资源重叠分析 | `qnn-trace-analyzer` | `npu-performance-engineer` |
-| VTCM 生命周期、对齐、硬件页边界审计、DMA 暂存与驻留 | `vtcm-memory-planner` | `hmx-kernel-engineer`、`npu-runtime-engineer` |
-| 瓶颈定位、干净/子采样 Profile、`2×ABBA` 实验与归因 | `npu-performance-engineer` | 对应热点领域 Skill |
-| FastRPC/Worker 流水线、四层生命周期、异步完成与错误恢复 | `npu-runtime-engineer` | `vtcm-memory-planner`、`npu-verification-engineer` |
-| DCVS、TURBO/MAX 工作点、单调时钟 1 Hz 热遥测与持续稳定性 | `npu-power-engineer` | `npu-runtime-engineer`、`npu-performance-engineer` |
-| Oracle/Mutation、单一源码快照、TSan、Stack 审计与正式发布门禁 | `npu-verification-engineer` | `quantization-engineer`、`npu-code-reviewer` |
-| 只读代码审查、证据定级与合入/晋级评估 | `npu-code-reviewer` | `npu-verification-engineer`、相关领域 Skill |
+| 任务类型 | 唯一主力 Skill |
+|---|---|
+| HMX/HVX 微核、Packing、Epilogue、VTCM Gather、4 MiB 页规划、Parallel Commit | `npu-kernel-engineer` |
+| 四层事务生命周期、QuRT join、DMA 静默、FastRPC/Host 状态机、Multi-PD 并发 | `npu-runtime-engineer` |
+| W8A16 量化契约、Scalar Oracle、精度对比、QNN HTP 映射与 OP_TRACE 分析 | `npu-quantization-and-qnn` |
+| `2×ABBA`、Profile 归因、Long Decode 对照、1 Hz 持续热稳态、QNN 性能目标采集 | `npu-performance-engineer` |
+| 单一冻结快照、Mutation/TSan/Stack 审计、证据归档、SHA-256 校验与发布门禁 | `npu-verification-engineer` |
+| 代码审查、合并/晋级门禁裁决（默认只读，不修改源码） | `npu-code-reviewer` |
+| 跨域协调或尚不明确归属的 NPU 任务 | 本 Skill（先明确归属再交接） |
 
-阅读对应 sibling 的 `../<name>/SKILL.md` 即可按需协作，不要全量加载或相互递归。
+## 共同硬红线（所有 NPU 任务必守）
 
-## 2. 知识检索与项目状态对齐
+1. 先核实当前源码、编译宏与硬件能力；严格区分 `OBSERVED / DERIVED / HYPOTHESIS / UNKNOWN`，未证实的 SDK/ISA/QNN 私有行为不是事实。
+2. 严格分离**证据类型**（`STATIC / DERIVED / MODEL / RAW / REPLAY / REPORTED`）、**验收状态**（`PASS / FAIL / BLOCKED / NOT RUN / UNVERIFIED / N/A`）与**实验决定**（`RETAIN / REJECT / DEFER / EXPLORE`）。
+3. 严禁重复已证伪（`REJECT`）方案，除非提出新可测假设与独立隔离对照计划（先查 `../../evidence/experiment-ledger.jsonl`）。
+4. 保持独立 Scalar Oracle、舍入/饱和/alias 与失败原子性；不放宽测试阈值、Stack 预算（`8192/4096 B`）或生产发布门禁；P1 未闭环前严禁晋级生产默认路径。
+5. 严格遵守编码规范，发现更高效方案须显式提出评审，不得绕过规范造成文档与实现偏移。
 
-从本目录向上两级为 `.agents/` 安装根目录（`../..`）：
-- **模式与反例**：按任务查阅 `knowledge/INDEX.md`，仅加载相关 Recipe 与 Failure Case；复现当前目标平台完整栈直接查阅 `knowledge/kernel-recipes/reproducible-t512-stack.md`。
-- **实验账本**：动手优化前先查 `evidence/experiment-ledger.jsonl`，避免重复已 `REJECT` 方案。
-- **可变项目快照**：若为当前 SM8550 仓库，读取 `project-state/{baseline.json,findings.json,backlog.md}` 并与当前工作区源码快照对齐（不把历史快照直接当成现行事实；跨项目不得直接继承数值、宏或发布状态）。
-- **知识演进**：按 `knowledge/standards/knowledge-update.md` 提交 Knowledge Delta 提案，经维护者审批后合入，不擅自修改既定门禁。
+## 配套工具与共享参考
 
-## 3. 统一六阶段工程闭环
-
-1. **Discover**：核实当前源码、Git 状态、编译宏、目标设备/SDK、shape/dtype/量化契约、失败语义、独立 Oracle 与冻结基线。
-2. **Diagnose**：分离事实、推导、假设与未知；查实验账本与 Failure Case，定义单因子可证伪假设、最小隔离实验与回退路径。
-3. **Implement**：仅在授权范围内实现；保留独立 Oracle 与失败原子性；冻结单一源码快照（`0` mismatch）后再进入构建与验证。
-4. **Verify**：运行 Host/Simulator/TSan、边界/尾部/全索引/Mutation、Stack 审计与目标并发回归；严格保持原精度契约与正式门禁。
-5. **Measure**：同条件真机 `2×ABBA`（诊断构建与无插桩性能构建分离），覆盖 Prefill、Decode 与联合 workload；持续负载采用统一单调时钟热遥测。
-6. **Deliver**：按 [change-report.md](assets/change-report.md) 与 [handoff.md](assets/handoff.md) 交付，三维分离证据类型、验收状态与实验决定，如实报告未验证项与阻断条件。
-
-## 4. 跨域交接契约
-
-交接时明确传递：目标任务、冻结源码与输入证据路径、实际编译 variant、shape/encoding、前置条件、Oracle、预期输出、已测/未测矩阵与剩余风险。每个任务保持单一负责人，最终统一验证，不将各子模块估计收益直接相加。
+- **Profile 汇总脚本**：`python3 .agents/skills/sm8550-npu-development/scripts/profile_tsv.py FILE --frequency-hz 19200000 --rep-min 1 --kv-length 0`（规范参数为 `--kv-length`）。
+- **共享参考（按需查阅）**：`references/{coding-standard,kernel-playbook,numerical-contracts,profiling,acceptance,t512-case-study}.md`、`assets/{change-report,handoff}.md`、`../../knowledge/INDEX.md`。

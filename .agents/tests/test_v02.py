@@ -50,7 +50,7 @@ class V02(unittest.TestCase):
             (root/'src/a.c').write_text('int x=2;\n')
             self.assertEqual(mod.verify_provenance(root,frozen,[ident],[tsan])['status'],'FAIL')
     def test_analyze_sustained_monotonic_tool(self):
-        spec=importlib.util.spec_from_file_location('analyze_sustained_monotonic',ROOT/'skills/npu-power-engineer/scripts/analyze_sustained_monotonic.py'); mod=importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+        spec=importlib.util.spec_from_file_location('analyze_sustained_monotonic',ROOT/'skills/npu-performance-engineer/scripts/analyze_sustained_monotonic.py'); mod=importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)
             (p/'rpc.tsv').write_text('cycle\tkind\tL\tT\tstart_ns\tend_ns\twall_ms\tok\n0\tT512\t0\t512\t1000000000\t1060000000\t60.0\t1\n1\tT512\t0\t512\t1060000000\t1120000000\t60.0\t1\n2\tT512\t0\t512\t2000000000\t2062000000\t62.0\t1\n')

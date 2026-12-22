@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 — 2026-12-22
+
+- **17 → 7 高内聚架构收敛（面向强/弱 Agent 均 1 跳可执行）**：将原 17 个细分/重叠 Skill 收敛为 7 个职责正交（MECE）的自包含主力 Skill（`sm8550-npu-development`、`npu-kernel-engineer`、`npu-runtime-engineer`、`npu-quantization-and-qnn`、`npu-performance-engineer`、`npu-verification-engineer`、`npu-code-reviewer`），每个主力 Skill 直接内联 8–12 条必守硬红线 Checklist、脚本命令与 `Done Criteria`；`npu-code-reviewer` 内置 12 条强制审查红线，单文件即可独立高质量执行 Code Review。
+- **零资产丢失归口迁移**：全部 7 个确定性脚本（`profile_tsv.py`、`plan_vtcm.py`、`compare_codes.py`、`trace_summary.py`、`target_concurrency_vtcm_probe.c`、`ondevice_thermal_monotonic.c`、`analyze_sustained_monotonic.py`、`verify_frozen_snapshot.py`）与全部专题 `references/` 无损归口至对应主力 Skill，`knowledge/` 40 份配方/案例完整保留。
+- **全面中文化与规范同步**：统一 58 份活跃知识/规范/模板为一致中文；同步升级 `sm8550-npu-development/references/` 6 份共享参考至 R15 实战版；新增 `test_docs_cli_and_references_no_drift` 文档防漂移测试；修复 `profile_tsv.py` 规范 `--kv-length` 契约并硬化真机并发与 1 Hz 单调热稳态探针。
+
 ## 0.3.0 — 2026-12-21
 
 - 吸收 R10–R14 实证成果与维护者授权升级，目标为使任意工程师/Agent 可在 QCS8550/SM8550 目标平台上完整复现当前结果（R12 冻结基线 `62.107474 ms` MAX / `69.775677 ms` TURBO；R14 硬化 Base `62.313750 ms` MAX / `69.822865 ms` TURBO；R14 `QK_VTCM_LUT` 实验候选 `61.481432 ms` MAX / `69.039088 ms` TURBO）。

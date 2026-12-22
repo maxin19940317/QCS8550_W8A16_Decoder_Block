@@ -36,6 +36,18 @@ class Tools(unittest.TestCase):
         out=subprocess.check_output(cmd+['--exclusive','PROJECT,STAGE_OTHER'],text=True); self.assertIn('FULL_CALL\t2000.000000\t2500.000000',out)
         bad=subprocess.run([sys.executable,str(p),str(ROOT/'examples/profile.tsv'),'--frequency-hz','1000','--layer','0'],text=True,capture_output=True)
         self.assertNotEqual(bad.returncode,0)
+    def test_docs_cli_and_references_no_drift(self):
+        refs = S / 'sm8550-npu-development/references'
+        for name in ('coding-standard.md', 'kernel-playbook.md', 'numerical-contracts.md',
+                     'profiling.md', 'acceptance.md', 't512-case-study.md'):
+            self.assertTrue((refs / name).is_file(), f'missing reference {name}')
+        self.assertNotIn('Library 0.1.0', (refs / 'coding-standard.md').read_text(encoding='utf-8'))
+        for md in list(S.rglob('*.md')) + list((ROOT / 'docs').rglob('*.md')) + list((ROOT / 'knowledge').rglob('*.md')):
+            txt = md.read_text(encoding='utf-8')
+            self.assertIsNone(
+                re.search(r'profile_tsv\.py[^\n]*--layer\b', txt),
+                f'stale --layer flag in {md.relative_to(ROOT)}',
+            )
     def test_compare(self):
         with tempfile.TemporaryDirectory() as d:
             a=Path(d)/'a'; b=Path(d)/'b'; a.write_bytes(struct.pack('<3H',0,100,65535)); b.write_bytes(struct.pack('<3H',0,99,0))

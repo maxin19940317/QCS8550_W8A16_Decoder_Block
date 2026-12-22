@@ -1,29 +1,35 @@
-# 历史案例：W8A16 T512 fixed route
+# 历史起点案例：W8A16 T512 Fixed Route（R2 基线 → R15 演进指引）
 
-仅作为工作流示范，不能当作新版本实测数据或所有模型的规则。来源：用户提供的 SM8550 自研 fixed_* C/H 文件和独立 profile（2026-12）。
+本文件记录 R2 起点剖析的工作流示范，不能当作当前版本实测数据或所有模型的通用规则。来源：SM8550 自研 `fixed_*` C/H 早期实现与独立 profile（2026-12）。
 
-模型/图：512 query rows、hidden 896、14 Q heads、2 KV heads、head dim 64、FFN 4864；QUInt16 activation/QInt8 weight。QNN trace 显示 HMX 事件与 HVX/DMA 调度，私有 W8A16 lowering、packing、时间单位未完全验证。
+## 起点配置与 R2 剖面（2026-12，仅历史示范）
 
-独立调用 p50/min/max 1645.857/1621.920/1667.636 ms；19.2 MHz；rep1–5、L=0。各列独立 p50 如下（不可相加作为完整调用 p50）：
+模型/图：512 query rows、hidden 896、14 Q heads、2 KV heads、head dim 64、FFN 4864；QUInt16 activation / QInt8 weight。QNN trace 显示 HMX 事件与 HVX/DMA 调度，私有 W8A16 lowering、packing 与时间单位未完全验证。
 
-| 阶段 | p50 ms |
+R2 独立调用 `p50 / min / max = 1645.857 / 1621.920 / 1667.636 ms`（19.2 MHz，`rep 1–5`，`L = 0`）。各列独立 p50 如下（**不可相加作为完整调用 p50**）：
+
+| 阶段 | R2 起点 p50 (ms) |
 |---|---:|
 | PREP RMS | 257.759 |
 | PROJECT | 356.234 |
 | BIAS_ROPE | 288.852 |
 | MIDDLE | 192.888 |
 | SWIGLU | 93.475 |
-| QKV_BIAS_WORK（Projection HMX相关） | 63.988 |
+| QKV_BIAS_WORK（Projection HMX 相关） | 63.988 |
 | ROPE_WORK（Projection 重定标） | 293.505 |
 | QK_WORK | 140.384 |
 | AV_WORK | 107.422 |
 | INPUT_CHECK / INPUT_ENCODE | 3.567 / 60.807 |
 | RESIDUAL1_WORK / RESIDUAL2_WORK | 62.359 / 66.669 |
 
-历史判断：优先排查 Projection Epilogue、RoPE、RMSNorm 的标量计算。HMX 相关路径占比小仅表示当前自研热点，不证明 HMX 已达到 QNN 性能。Projection 的两子字段独立 p50 比约 4.59；不要用其和代替 PROJECT p50。
+## 历史诊断逻辑
 
-定位提示（重新确认当前源码和实际编译宏）：fixed_prefill.c::project；fixed_prefill_kernels.c::project_calculate(_hvx), rope_output_code, add_code；fixed_kernels.c::fixed_rmsnorm；fixed_prefill_hmx.c::fixed_prefill_hmx_project_codes, av_backend。注意 PROJ_DIRECT、PROJ_HVX、PARALLEL_ROWS 的兼容约束及 Profile 字段复用。
+优先排查 Projection Epilogue、RoPE、RMSNorm 的标量计算。HMX 相关路径占比小仅表示当前自研热点，不证明 HMX 已达到 QNN 性能。Projection 的两子字段独立 p50 比约 4.59；不要用其和代替 `PROJECT` p50。
 
-案例目标：先查 ELF 与 fast/fallback 命中率；候选优化包括 SoA + vector epilogue、整数 Add 消除 ldexp/floor、RMS 每行 gain、AV ZP0。没有新设备测量，不承诺加速倍数。
+定位提示（使用前须核对当前源码与实际编译宏）：`fixed_prefill.c::project`、`fixed_prefill_kernels.c::project_calculate(_hvx) / rope_output_code / add_code`、`fixed_kernels.c::fixed_rmsnorm`、`fixed_prefill_hmx.c::fixed_prefill_hmx_project_codes / av_backend`。
 
-> Historical R2-era case only. Latest project snapshot is root `project-state/baseline.json`; do not combine historic independent p50, clock policies or profile semantics. R2–R9 reviews and experiment ledger are under root `evidence/`.
+## R2 → R15 实证演进指引
+
+经 R2–R15 连续单因子 `2×ABBA` 实证（逐次引入 Blocks32、SoA Q40 重量化、4-worker 流水线、`DMA_SYNC`、`ACTPAR`、`SWIGLU_VTCM_LUT`、`QK_VTCM_LUT`、`COMMIT_OPT`），QCS8550 MAX T512 P50 已由 R2 起点 **`1645.857 ms`** 收敛至 R15 主保留候选 **`60.340 ms`**（TURBO `67.310 ms`，`288/288 EXACT`），并已完成 3 宏构建收敛（`-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16 -DDECODER_BLOCK_FIXED_T512 -DDECODER_BLOCK_DSP_CORNER=...`）。
+
+> 本文件仅保留 R2 起点剖面作为方法论示范；最新项目基线、完整复现配置栈与历轮实验台账见 `.agents/project-state/baseline.json`、`.agents/knowledge/kernel-recipes/reproducible-t512-stack.md` 与 `.agents/evidence/`，严禁将历史不同阶段的独立 p50、时钟策略或 profile 字段混用相加。

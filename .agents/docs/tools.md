@@ -5,7 +5,7 @@ Python 3.9+，标准库，无网络、无设备配置修改。所有示例从库
 ## Profile TSV
 
 ```bash
-python3 .agents/skills/sm8550-npu-development/scripts/profile_tsv.py examples/profile.tsv --frequency-hz 19200000 --rep-min 1 --layer 0 --total-column ELAPSED
+python3 .agents/skills/sm8550-npu-development/scripts/profile_tsv.py examples/profile.tsv --frequency-hz 19200000 --rep-min 1 --kv-length 0 --total-column ELAPSED
 ```
 
 TSV header：`rep`、`L`（可选过滤字段）及非负整型 ticks 列。频率必须由调用者提供；各列独立统计，p95 为 nearest-rank。无明确总耗时字段时默认不输出 FULL_CALL。`--exclusive A,B,C` 只有调用者确认每一行区间完整、互斥且同 scope 时可用，不能用父子计时混合。

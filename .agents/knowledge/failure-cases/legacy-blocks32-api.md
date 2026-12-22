@@ -1,13 +1,24 @@
-# legacy-blocks32-api
+# `Blocks32` 禁用原始 `I64` 接口引发的兼容缺陷（`legacy-blocks32-api`）
 
-- Classification: CORRECTNESS (historical, scoped)
-- Source: R2-P1-01; R3 §2, see `evidence/reviews/`.
+## 状态与结论
 
-## Observation
-Blocks32 disabled raw I64 API while legacy Decode depended on it. Fake could hide regression.
+- **分类与决定**：`CORRECTNESS`（历史缺陷，限定范围）
+- **工程处置**：严禁在不验证依赖路径的情况下裁剪接口；须以当前源码与双路径回归测试闭环。
 
-## Engineering rule / disposition
-Do not silently reintroduce this pattern. For performance REJECT or DEFER, retain the successful control until a new isolated experiment proves benefit. For correctness/proof/lifecycle, close the specific defect with current source and regression; never mistake historical model evidence for real device failure or a report for a new test.
+## 现象与根因
 
-## Reopen / acceptance
-Explicit variant contract/compile rejection or separately migrated API, test both.
+- `Blocks32` 禁用了原始 `I64` API，但 legacy Decode 路径仍依赖该接口。
+- Fake 桩实现可能掩盖该接口回归，导致缺陷未能及时暴露。
+
+## 复现条件与重开前提
+
+- 必须明确变体契约或在编译期显式拒绝不兼容组合，或独立完成 API 迁移，并对两条路径同时执行测试验证。
+
+## 证据来源
+
+- `R2-P1-01`、`R3 §2`，详见 `evidence/reviews/`。
+
+## 防复发门禁
+
+- 变更接口可用性或变体宏开关时，必须覆盖所有依赖调用方与真实实现测试，不得仅依赖 fake 桩放行。
+- 不得以历史报告替代当前源码回归验证。

@@ -1,5 +1,12 @@
-# Controlled knowledge update
+# 受控知识更新规范
 
-At every review, propose a Knowledge Delta. 1) Identify a recurring pattern or new counterexample. 2) Link source/version, input and actual test evidence, with scope and limitations. 3) Check existing recipe/failed experiment; avoid duplicates; reconcile superseded status without rewriting history. 4) Separate stable rules (L1), reusable pattern (L2), evidence (L3), mutable state (L4). 5) Add positive and negative eval/regression; run portable tests and target gates when available. 6) Maintainer reviews and approves changes to skill/recipe/constitution; bump version and changelog; no self-approved relaxation. 7) Update current state and append new experiment ledger records with stable IDs; corrections supersede previous records instead of erasing them.
+每轮评审均须提交一份 Knowledge Delta 提案：
+1. 识别反复出现的工程模式或新的反例。
+2. 关联源码/版本、输入与实际测试证据，并注明适用范围与局限。
+3. 核查既有 recipe 与失败案例，避免重复；对被取代的状态做好溯源衔接，不得改写历史记录。
+4. 严格分层：稳定规则（L1）、可复用模式（L2）、实证记录（L3）、可变项目状态（L4）。
+5. 补充正向与负向 eval/回归用例；运行可移植测试，条件具备时同步运行目标机门禁。
+6. 对 Skill、recipe 或宪法的变更须经维护者审阅批准，并递增版本号与变更日志；严禁自行批准放宽门禁。
+7. 更新当前项目状态，并以稳定 ID 向实验台账追加新记录；更正须通过新记录取代旧记录，严禁抹除历史。
 
-A hypothesis may be recorded as EXPLORE but never promoted to validated recipe. Rejected variants are conditional on their experiment and may be reopened with changed assumptions and independent isolation plan. An optimization candidate can be retained while production is blocked. `templates/knowledge-delta.md` is the proposal form.
+假设可记为 `EXPLORE`，但未经实证严禁晋级为已验证 recipe。已拒绝变体的结论附带原实验条件，仅在提出变更假设与独立隔离验证计划后方可重启评估。优化候选可判定为 `RETAIN`，同时生产发布仍保持 `BLOCKED`。提案表单见 `templates/knowledge-delta.md`。

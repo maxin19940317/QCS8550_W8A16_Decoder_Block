@@ -1,20 +1,29 @@
-# projection-no-stage
+# Projection 消除冗余中转（`projection-no-stage`）
 
-- Owner domain: Runtime/HVX
-- Provenance: R5 §5–6; R6 §3 (bundled under `evidence/reviews/`).
-- Status: reusable pattern from project review, not a drop-in validated production kernel; verify applicability to current SDK, shape, encoding, hardware and workload.
+- **归属域**：Runtime / HVX
+- **来源**：R5 §5–6；R6 §3（归档于 `evidence/reviews/`）
+- **状态**：项目评审沉淀的可复用模式，非即插即用的已验收生产内核；使用前须针对当前 SDK、shape、编码、硬件与负载重新核验适用性。
 
-## Problem / applicability
-Eliminate redundant staging only within internal transactional boundary.
+## 适用场景
 
-## Algorithm / implementation pattern
-Internal direct output into private graph workspace; outer final commit preserves public failure atomicity. Retain four-worker disjoint outputs. Blocked SoA may improve locality; no unmeasured register residency assumptions.
+仅在内部事务边界内消除 Projection 中间缓冲区的冗余中转（staging）拷贝，降低工作区读写开销。
 
-## Numerical and resource contract
-No public partial write on failure; alias and bounds verified; disable unsupported macro combinations, release unused stage allocation, join before error.
+## 核心实现与不变式
 
-## Evidence and limitations
-R5 no-profile 415.744→399.302 ms (combined NO_STAGE + col-outer), 24.75 MiB cumulative logical stage read/write removed; not physical DDR. Historical reports retain their original scope and evidence labels; no device run performed for this library release.
+- 内部计算直接输出至图私有工作区，由外层最终提交步骤保障对外失败原子性。
+- 保留 4 个 worker 互不重叠的输出切片；分块 SoA（Blocked SoA）有助于改善局部性，但不得做未经实测的寄存器驻留假设。
 
-## Failure modes / acceptance
-Fault injection after partial output, alias, worker error, scalar differential, actual stack and spills, build matrix and no-stage memory counters. Read related failure cases and release-gates; only promote after applicable target/Oracle/identity gates.
+## 数值与内存契约
+
+- 失败路径严禁对外暴露部分写入；必须校验输入/输出别名（alias）与越界条件。
+- 编译期禁用不受支持的宏组合，释放不再使用的中转缓冲区分配，出错返回前须先 join 全部 worker。
+
+## 实测收益与限制
+
+- R5 无 profile 构建实测 `415.744 -> 399.302 ms`（`NO_STAGE` 与列外层遍历组合），消除 `24.75 MiB` 累计逻辑中转读写（非物理 DDR 流量）。
+- 历史报告仅在其原始范围与证据标签内有效；本知识库发布未执行真机复测。
+
+## 验证要求
+
+- 覆盖部分输出后的故障注入、别名场景、worker 失败、标量差分、真实栈与溢出（spills）、编译矩阵及无中转内存计数器校验。
+- 须结合关联 Failure Case 与发布门禁评估，仅在通过适用目标端 / Oracle / 身份校验门禁后方可晋级。

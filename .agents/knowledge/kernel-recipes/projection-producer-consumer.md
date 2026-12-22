@@ -1,20 +1,30 @@
-# projection-producer-consumer
+# Projection 生产者-消费者流水线（`projection-producer-consumer`）
 
-- Owner domain: Runtime/HMX
-- Provenance: R6-P1-01; R7 §3; R9 §6 (bundled under `evidence/reviews/`).
-- Status: reusable pattern from project review, not a drop-in validated production kernel; verify applicability to current SDK, shape, encoding, hardware and workload.
+- **归属域**：Runtime / HMX
+- **来源**：R6-P1-01；R7 §3；R9 §6（归档于 `evidence/reviews/`）
+- **状态**：项目评审沉淀的可复用模式，非即插即用的已验收生产内核；使用前须针对当前 SDK、shape、编码、硬件与负载重新核验适用性。
 
-## Problem / applicability
-Overlap HMX producer and HVX requant consumer without losing parallelism.
+## 适用场景
 
-## Algorithm / implementation pattern
-Initialize immutable base pointer/context before workers or first publish only; write payload and chunk descriptor, release publish count, acquire then process disjoint rows/cols; bounded descriptors and join on all paths.
+在不损失多核并行度的前提下，重叠 HMX 矩阵乘生产者与 HVX 重量化消费者的执行时间。
 
-## Numerical and resource contract
-Same-value pointer rewrite is a race. Hardware visibility/completion separate from C atomics. No reuse before join/drain.
+## 核心实现与不变式
 
-## Evidence and limitations
-R6 reported 343.869→310.126 ms; R6 race static; R7 source fixed; R9 raw Host TSan fake coverage only. Historical reports retain their original scope and evidence labels; no device run performed for this library release.
+- 在启动 worker 之前或仅在首次发布前初始化不可变基址指针与共享上下文。
+- 生产者写入 payload 与 chunk 描述符后，以 release 语义递增发布计数；消费者以 acquire 语义读取后，各自处理互不重叠的行/列切片。
+- 描述符队列容量必须有界，所有正常与异常退出路径均须完成 worker join。
 
-## Failure modes / acceptance
-128/256/512 publish chunk, intentional race mutation, producer/consumer failure, partial publish, duplicate job, destroy busy, target HMX/QK visibility and stack. Read related failure cases and release-gates; only promote after applicable target/Oracle/identity gates.
+## 数值与内存契约
+
+- 并发路径中即便向指针写入相同值也构成数据竞争（race），严禁重复覆写共享指针。
+- 硬件内存可见性/完成语义独立于 C 原子操作；在 join 与硬件排空（drain）完成前，严禁复用任何缓冲区。
+
+## 实测收益与限制
+
+- R6 报告耗时 `343.869 -> 310.126 ms`；R6 检出静态数据竞争，R7 完成源码修复；R9 原始 Host TSan 仅覆盖桩路径（fake coverage）。
+- 历史报告仅在其原始范围与证据标签内有效；本知识库发布未执行真机复测。
+
+## 验证要求
+
+- 覆盖 `128/256/512` 发布分块、刻意引入竞争的变异测试、生产者/消费者失败、部分发布、重复作业、忙碌状态下销毁、目标端 HMX/QK 可见性与栈审计。
+- 须结合关联 Failure Case 与发布门禁评估，仅在通过适用目标端 / Oracle / 身份校验门禁后方可晋级。

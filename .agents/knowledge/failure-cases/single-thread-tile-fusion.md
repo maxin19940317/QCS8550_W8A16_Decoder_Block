@@ -1,13 +1,23 @@
-# single-thread-tile-fusion
+# 单线程 Tile 融合导致并发吞吐退化（`single-thread-tile-fusion`）
 
-- Classification: PERF_REJECT (historical, scoped)
-- Source: R5 §6.3, see `evidence/reviews/`.
+## 状态与结论
 
-## Observation
-Reduced intermediate memory but lost four-worker throughput; do not repeat unchanged.
+- **分类与决定**：`PERF_REJECT`（历史记录，限定范围）
+- **工程处置**：禁止原样重复该融合方案；在新的独立隔离实验证明收益前，维持当前四 worker 并行基线。
 
-## Engineering rule / disposition
-Do not silently reintroduce this pattern. For performance REJECT or DEFER, retain the successful control until a new isolated experiment proves benefit. For correctness/proof/lifecycle, close the specific defect with current source and regression; never mistake historical model evidence for real device failure or a report for a new test.
+## 现象与根因
 
-## Reopen / acceptance
-New schedule retaining concurrency, measured critical path and isolated ABBA.
+- 单线程 tile 融合虽然减少了中间缓冲内存占用，但丧失了四 worker 并行吞吐，整体性能不可接受。
+
+## 复现条件与重开前提
+
+- 仅当提出能够保持多 worker 并发度的新调度方案，实测关键路径耗时并通过独立 `ABBA` 对照验证时，方可重新评估。
+
+## 证据来源
+
+- `R5 §6.3`，详见 `evidence/reviews/`。
+
+## 防复发门禁
+
+- 禁止以牺牲多 worker 并行度换取局部中间内存缩减而未验证端到端吞吐。
+- 性能类 `REJECT` 方案须附新调度假设与同工作点 `ABBA` 实测方可重开。

@@ -1,13 +1,23 @@
-# rope-mixed-sign-lut
+# RoPE 混合符号 LUT 误复用（`rope-mixed-sign-lut`）
 
-- Classification: CORRECTNESS (historical, scoped)
-- Source: R4-P1-02; R5 §8, see `evidence/reviews/`.
+## 状态与结论
 
-## Observation
-LUT constructed for actual signs but fallback reused on ±1 lanes with different sign.
+- **分类与决定**：`CORRECTNESS`（历史缺陷，限定范围）
+- **工程处置**：严禁在符号或编码不一致的 lane 上复用查表；须基于当前源码与混合符号回归测试闭环。
 
-## Engineering rule / disposition
-Do not silently reintroduce this pattern. For performance REJECT or DEFER, retain the successful control until a new isolated experiment proves benefit. For correctness/proof/lifecycle, close the specific defect with current source and regression; never mistake historical model evidence for real device failure or a report for a new test.
+## 现象与根因
 
-## Reopen / acceptance
-Bind map signs/encoding, mixed-sign regression.
+- 查找表（LUT）按实际符号配置构造，但 fallback 路径在符号相反的 `±1` lane 上直接复用了该表，造成数值错误。
+
+## 复现条件与重开前提
+
+- 须将查表映射与符号及编码契约显式绑定，并补齐混合符号（mixed-sign）回归测试。
+
+## 证据来源
+
+- `R4-P1-02`、`R5 §8`，详见 `evidence/reviews/`。
+
+## 防复发门禁
+
+- 查表路径与回退路径必须显式校验符号及编码绑定关系，并覆盖混合符号边界用例。
+- 不得以历史报告替代当前源码回归验证。

@@ -1,19 +1,19 @@
-# Knowledge Delta — proposal (not approved)
-- Review / owner / date:
-- Current source/variant and review identity:
-- Evidence types and exact raw paths/hash/commands:
+# Knowledge Delta — 提案（未批准）
+- 评审轮次 / 责任人 / 日期：
+- 当前源码/变体与评审身份绑定：
+- 证据类型与精确原始路径/哈希/命令：
 
-## New stable knowledge (L1)
-Rule, rationale, proof, exceptions, reviewer approval required.
-## Validated patterns (L2)
-Recipe, applicability, tests, target evidence and limitations.
-## Rejected patterns / new failure modes (L2/L3)
-Counterexample, impact, scope, reopen condition, mutation.
-## Experiment ledger append (L3)
-Stable ID, control/candidate, workload, identity, observed distributions, decision, source/supersedes.
-## Project state (L4)
-Baseline / findings / pending release gates, provenance.
-## Skill changes / eval regression
-Files, positive + negative scenario, tests and results, missing evidence, migration impacts.
-## Maintainer decision
-PROPOSED / APPROVED / REJECTED; version, reviewer, date. No self-promotion.
+## 新增稳定知识（L1）
+规则、理由、证明、例外条件（须经评审者批准）。
+## 已验证模式（L2）
+Recipe、适用范围、测试、目标机证据与局限性。
+## 已拒绝模式 / 新失效模式（L2/L3）
+反例、影响、适用范围、重启条件、变异测试。
+## 实验台账追加（L3）
+稳定 ID、对照/候选、负载、身份绑定、实测分布、决定（`RETAIN / REJECT / DEFER / EXPLORE`）、来源/取代关系。
+## 项目状态（L4）
+基线 / 缺陷发现 / 待闭环发布门禁、溯源信息。
+## Skill 变更 / Eval 回归
+涉及文件、正向 + 负向场景、测试与结果、缺失证据、迁移影响。
+## 维护者决策
+`PROPOSED / APPROVED / REJECTED`；版本号、审阅人、日期。严禁自我晋级。

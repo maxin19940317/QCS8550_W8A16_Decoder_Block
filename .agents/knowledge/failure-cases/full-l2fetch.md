@@ -1,13 +1,23 @@
-# full-l2fetch
+# 全量 L2 预取变体（`full-l2fetch`）
 
-- Classification: PERF_REJECT (historical, scoped)
-- Source: R7 §5; R9 §8, see `evidence/reviews/`.
+## 状态与结论
 
-## Observation
-Full prefetch variant rejected historically.
+- **分类与决定**：`PERF_REJECT`（历史记录，限定范围）
+- **工程处置**：禁止静默重新引入该预取模式；在新的独立隔离实验证明收益前，维持当前成功基线。
 
-## Engineering rule / disposition
-Do not silently reintroduce this pattern. For performance REJECT or DEFER, retain the successful control until a new isolated experiment proves benefit. For correctness/proof/lifecycle, close the specific defect with current source and regression; never mistake historical model evidence for real device failure or a report for a new test.
+## 现象与根因
 
-## Reopen / acceptance
-Measured cache/bandwidth contention hypothesis.
+- 历史全量预取（full prefetch）变体已被 `REJECT`，未在目标平台上证明正向收益。
+
+## 复现条件与重开前提
+
+- 仅当提出有实测数据支撑的 cache/带宽竞争假设时，方可重新开展独立隔离对照实验。
+
+## 证据来源
+
+- `R7 §5`、`R9 §8`，详见 `evidence/reviews/`。
+
+## 防复发门禁
+
+- 性能类 `REJECT` 方案不得未经新假设与同工作点实测重新合入默认路径。
+- 不得以历史报告或未实测推断替代当前目标端验证。

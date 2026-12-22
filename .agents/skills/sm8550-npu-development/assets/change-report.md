@@ -1,36 +1,36 @@
-# NPU Change / Review Report
+# NPU 变更 / 评审报告
 
-## Scope & Evidence
-- Task / files / current build variant:
-- Measured evidence (units, conditions):
-- Source evidence (file:line, actual call path):
-- Hypothesis and unknowns:
+## 范围与证据
+- 任务 / 涉及文件 / 当前构建变体：
+- 实测证据（单位、条件）：
+- 源码证据（`file:line`、实际调用路径）：
+- 假设与未知项：
 
-## Change & Numerical Contract
-- Implementation / rationale / rollback:
-- Input/output encodings, rounding, saturation, accumulator bound:
-- Memory / layout / lifetime / fallback:
+## 变更与数值契约
+- 实现方案 / 理由 / 回退路径：
+- 输入输出编码、舍入、饱和、累加器上界：
+- 内存 / 布局 / 生命周期 / fallback：
 
-## Verification
-| Check | Status | Actual command / evidence |
+## 验证结果
+| 检查项 | 状态 | 实际命令 / 证据 |
 |---|---|---|
-| Target build | | |
-| Scalar oracle / differential tests | | |
-| Full graph regression | | |
-| Hardware verification | | |
-| QNN comparison (if applicable) | | |
+| 目标机编译（Target build） | | |
+| Scalar Oracle / 差分测试 | | |
+| 全图回归测试 | | |
+| 硬件真机验证 | | |
+| QNN 对比（如适用） | | |
 
-Statuses: PASS / FAIL / BLOCKED / NOT RUN / UNVERIFIED / N/A (explain).
+状态枚举：`PASS / FAIL / BLOCKED / NOT RUN / UNVERIFIED / N/A`（须注明原因）。
 
-## Benchmark
-| Metric | Baseline | Candidate | Conditions / notes |
+## 性能基准
+| 指标 | 基线（Baseline） | 候选（Candidate） | 条件 / 备注 |
 |---|---|---|---|
-| Full invocation p50 / min / p95 / max | | | |
-| Hot stage p50 (independent) | | | |
-| Fallback rate | | | |
-| VTCM / workspace / traffic | | | |
+| 完整调用 `p50 / min / p95 / max` | | | |
+| 热点阶段 `p50`（独立统计） | | | |
+| Fallback 比例 | | | |
+| VTCM / 工作区 / 访存流量 | | | |
 
-## Conclusion
-- Verified results vs estimates:
-- Remaining risks / blockers / next experiment:
-- Merge readiness (candidate only if required evidence missing):
+## 结论
+- 已验证结果 vs 估算值：
+- 剩余风险 / 阻塞项 / 下一步实验：
+- 合入就绪度（若缺少必需证据，仅可标为候选）：

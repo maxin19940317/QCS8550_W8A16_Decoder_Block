@@ -1,20 +1,29 @@
-# hvx-dynamic-error-guard
+# HVX 动态误差守卫（`hvx-dynamic-error-guard`）
 
-- Owner domain: HVX/quantization
-- Provenance: R6 §4.2; R7 §4.1; R8 §4 (bundled under `evidence/reviews/`).
-- Status: reusable pattern from project review, not a drop-in validated production kernel; verify applicability to current SDK, shape, encoding, hardware and workload.
+- **归属域**：HVX / 量化
+- **来源**：R6 §4.2；R7 §4.1；R8 §4（归档于 `evidence/reviews/`）
+- **状态**：项目评审沉淀的可复用模式，非即插即用的已验收生产内核；使用前须针对当前 SDK、shape、编码、硬件与负载重新核验适用性。
 
-## Problem / applicability
-Guard qf32 RMS/input vector path with proven pre-op range.
+## 适用场景
 
-## Algorithm / implementation pattern
-Check all input/params/intermediates; sanitize/reject invalid lanes before vector arithmetic; conservative interval to output code; lazy original Binary64 root once per rejected row.
+基于已证明的运算前值域约束，为 `qf32` RMSNorm 与输入量化 HVX 向量路径提供数值安全守卫。
 
-## Numerical and resource contract
-Read guard-proof-obligations. R8 row_scale [2^-32,2^32] only part of full proof. Accepted lanes must account for approximate root; exact fallback original root.
+## 核心实现与不变式
 
-## Evidence and limitations
-R6/R7 constructed Host counterexamples, R8 static domain fix; target proof not independently replayed. Historical reports retain their original scope and evidence labels; no device run performed for this library release.
+- 校验所有输入、参数与中间量；在进入向量算术前对非法 lane 进行清洗或拒绝。
+- 以保守误差区间判定最终输出码值；对被拒绝的行采用惰性求值，每行仅计算一次原始 Binary64 平方根。
 
-## Failure modes / acceptance
-Extreme finite operands with intermediate overflow, cancellation, exact roots, target PRM behavior, target edge/mutation; do not change oracle or guard threshold. Read related failure cases and release-gates; only promote after applicable target/Oracle/identity gates.
+## 数值与内存契约
+
+- 须严格满足 `guard-proof-obligations`；R8 中的 `row_scale` 区间 `[2^-32, 2^32]` 仅覆盖完整证明义务的一部分。
+- 被接受的 lane 必须计入近似平方根引入的误差；精确回退路径必须使用原始 Binary64 平方根。
+
+## 实测收益与限制
+
+- R6/R7 曾构造出 Host 反例，R8 完成静态定义域修复；目标端证明尚未独立复放（`REPLAY` 缺失）。
+- 历史报告仅在其原始范围与证据标签内有效；本知识库发布未执行真机复测。
+
+## 验证要求
+
+- 覆盖伴随中间溢出的极端有限操作数、数值相消、精确平方根、目标端 PRM 行为及目标端边界/变异测试；严禁擅自修改 Oracle 或守卫阈值。
+- 须结合关联 Failure Case 与发布门禁评估，仅在通过适用目标端 / Oracle / 身份校验门禁后方可晋级。

@@ -1,13 +1,23 @@
-# mask-t1-tradeoff
+# Mask 优化引发的 `T512` / `T1` 性能权衡（`mask-t1-tradeoff`）
 
-- Classification: TRADEOFF (historical, scoped)
-- Source: R9 §3.1, see `evidence/reviews/`.
+## 状态与结论
 
-## Observation
-T512 81.4489585→80.870521 ms, T1 6.320703→6.778750 ms; causality unknown.
+- **分类与决定**：`TRADEOFF`（历史记录，限定范围）
+- **工程处置**：禁止静默推广至未验证的负载场景；在未明确 `T1` 回退原因前不得无条件作为全局默认策略。
 
-## Engineering rule / disposition
-Do not silently reintroduce this pattern. For performance REJECT or DEFER, retain the successful control until a new isolated experiment proves benefit. For correctness/proof/lifecycle, close the specific defect with current source and regression; never mistake historical model evidence for real device failure or a report for a new test.
+## 现象与根因
 
-## Reopen / acceptance
-Isolated T1 and continuous decode; retain only for measured workload.
+- 实测 `T512` 耗时由 `81.4489585 -> 80.870521 ms` 有所下降，但 `T1` 耗时由 `6.320703 -> 6.778750 ms` 出现回退。
+- 当前因果归因仍属 `UNKNOWN`，尚未证实 `T1` 回退的直接根因。
+
+## 复现条件与重开前提
+
+- 须对 `T1` 与连续 decode 负载执行独立隔离测量，仅在对应已实测 workload 下决定是否 `RETAIN`。
+
+## 证据来源
+
+- `R9 §3.1`，详见 `evidence/reviews/`。
+
+## 防复发门禁
+
+- 任何涉及 Prefill 与 Decode 共享路径的变更，必须同时评估 `T512`（Prefill）、`T1`（Decode）及联合 workload，不得仅凭单一场景收益合入默认路径。

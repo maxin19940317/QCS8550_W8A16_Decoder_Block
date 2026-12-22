@@ -1,13 +1,23 @@
-# swiglu-lut8
+# SwiGLU 8 位查表方案（`swiglu-lut8`）
 
-- Classification: PERF_REJECT (historical, scoped)
-- Source: R8 §8.2, see `evidence/reviews/`.
+## 状态与结论
 
-## Observation
-Historical 92.217→92.844 ms reported; no promotion.
+- **分类与决定**：`PERF_REJECT`（历史记录，限定范围）
+- **工程处置**：禁止静默重新引入该 8 位查表变体；在新的独立隔离实验证明收益前，维持当前成功基线。
 
-## Engineering rule / disposition
-Do not silently reintroduce this pattern. For performance REJECT or DEFER, retain the successful control until a new isolated experiment proves benefit. For correctness/proof/lifecycle, close the specific defect with current source and regression; never mistake historical model evidence for real device failure or a report for a new test.
+## 现象与根因
 
-## Reopen / acceptance
-New layout/locality hypothesis and actual target profile.
+- 历史 `REPORTED` 数据显示耗时由 `92.217 -> 92.844 ms`，未观察到正向收益，未获晋级。
+
+## 复现条件与重开前提
+
+- 仅当提出新的数据布局或访存局部性（locality）假设，并结合真实目标端 profile 与独立对照实测验证时，方可重新评估。
+
+## 证据来源
+
+- `R8 §8.2`，详见 `evidence/reviews/`。
+
+## 防复发门禁
+
+- 性能类 `REJECT` 方案不得未经新假设与真机同条件对照重新启用。
+- 不得以历史 `REPORTED` 报告替代当前源码下的真实目标端验证。

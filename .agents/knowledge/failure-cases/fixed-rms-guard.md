@@ -1,13 +1,23 @@
-# fixed-rms-guard
+# RMS 固定裕量守卫失效（`fixed-rms-guard`）
 
-- Classification: CORRECTNESS (historical, scoped)
-- Source: R3 §4, see `evidence/reviews/`.
+## 状态与结论
 
-## Observation
-Fixed margin can accept wrong integer after FP cancellation.
+- **分类与决定**：`CORRECTNESS`（历史缺陷，限定范围）
+- **工程处置**：严禁使用未经值域证明的固定裕量守卫；须基于当前源码与回归测试闭环修复。
 
-## Engineering rule / disposition
-Do not silently reintroduce this pattern. For performance REJECT or DEFER, retain the successful control until a new isolated experiment proves benefit. For correctness/proof/lifecycle, close the specific defect with current source and regression; never mistake historical model evidence for real device failure or a report for a new test.
+## 现象与根因
 
-## Reopen / acceptance
-Pre-operation bounds and complete error propagation, targeted mutation/edge tests.
+- 固定裕量（fixed margin）在发生浮点抵消（FP cancellation）时无法提供充分误差界，可能误接受错误的整数输出。
+
+## 复现条件与重开前提
+
+- 须先完成运算前值域边界证明与完整错误传播设计，并补齐针对性 Mutation 与边界测试。
+
+## 证据来源
+
+- `R3 §4`，详见 `evidence/reviews/`。
+
+## 防复发门禁
+
+- 浮点快速路径必须先证明中间值域与误差界，回退路径覆盖原始标量运算。
+- 正确性缺陷须通过当前源码回归测试与 Mutation 门禁验证，不得以历史报告替代实测。

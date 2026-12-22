@@ -1,15 +1,30 @@
-# Parallel HMX activation packing (`PROJ_ACT_PARALLEL`)
+# HMX 激活并行打包（`PROJ_ACT_PARALLEL`）
 
-- **Status**: `RETAIN` (R11 verified on QCS8550/kalama, Hexagon v73)
-- **Flag**: `-DDECODER_BLOCK_FIXED_T512_PROJ_ACT_PARALLEL` (requires `PROJ_PIPELINE` + `PARALLEL_ROWS`)
-- **Measured effect**: MAX/MASK + `DMA_SYNC` T512 P50 `71.461224 -> 68.974505 ms` (`-2.487 ms`).
+- **归属域**：HMX / HVX / Runtime
+- **状态**：`RETAIN`（R11 于 QCS8550/kalama、Hexagon v73 验证通过）
+- **编译宏**：`-DDECODER_BLOCK_FIXED_T512_PROJ_ACT_PARALLEL`（依赖 `PROJ_PIPELINE` + `PARALLEL_ROWS`）
+- **来源**：`evidence/reviews/R11.md`、`evidence/reviews/R12.md`、`evidence/reviews/R14.md`
 
-## Mechanism & Contract
+## 适用场景
 
-1. Splits `512 × K` INT16 activation packing into HMX tile layout across all 4 Hexagon worker threads (`worker_idx = 0..3`) writing disjoint VTCM activation regions prior to HMX projection consumption.
-2. **Publication & visibility**: Workers write strictly disjoint destination slices; full semaphore join barrier completes before Thread 0 starts HMX `mm` consumption. Never publish mutable worker context pointers or free VTCM before all workers join.
-3. **Verification boundary**: Fake no-op host stubs are insufficient to prove HVX packing correctness. Must verify with real Hexagon v73 disassembly/execution, TSan host concurrency replay, and real QCS8550 multi-worker execution (`target_concurrency_vtcm_probe` + `288/288` EXACT vs CPU Oracle).
+将 T512 Projection 阶段 `512 × K` INT16 激活向 HMX tile 布局的打包任务并行化，缩短激活准备路径耗时。
 
-## Evidence
+## 核心实现与不变式
 
-- `evidence/reviews/R11.md`, `evidence/reviews/R12.md`, `evidence/reviews/R14.md`.
+- 将 `512 × K` INT16 激活的 HMX tile 打包切分给全部 4 个 Hexagon worker 线程（`worker_idx = 0..3`），在 HMX projection 消费前各自写入互不重叠的 VTCM 激活区域。
+- **发布与可见性**：各 worker 仅写入严格不相交的目标切片；必须等待完整信号量 join 屏障完成后，Thread 0 才可启动 HMX `mm` 消费。
+
+## 数值与内存契约
+
+- 在所有 worker 完成 join 前，严禁发布可变 worker 上下文指针或释放/复用 VTCM 区域。
+- 打包结果须与串行打包逐字节一致，不改变下游 HMX 矩阵乘与重量化数值契约。
+
+## 实测收益与限制
+
+- MAX/MASK + `DMA_SYNC` 配置下，T512 P50 耗时 `71.461224 -> 68.974505 ms`（`-2.487 ms`）。
+- 强依赖 `PROJ_PIPELINE` 与 `PARALLEL_ROWS`，不可脱离前置流水线与线程模型单独开启。
+
+## 验证要求
+
+- 无操作（no-op）Host 桩代码不足以证明 HVX 打包正确性。
+- 必须通过真实 Hexagon v73 反汇编/执行、TSan Host 并发复放，以及 QCS8550 真机多 worker 校验（`target_concurrency_vtcm_probe` + 相对 CPU Oracle `288/288` EXACT）。

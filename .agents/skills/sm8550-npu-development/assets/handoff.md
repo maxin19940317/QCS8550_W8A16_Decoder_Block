@@ -1,14 +1,14 @@
-# NPU Skill Handoff
+# NPU Skill 交接单
 
-- Task ID / user scope / primary skill:
-- Requested deliverable / next skill:
-- Evidence (file:line, raw logs, actual variant, commands):
-- Hardware/SDK and capability evidence:
-- Shape / dtype / layout / encoding / numerical contract:
-- Resource ownership / lifetime / preconditions:
-- OBSERVED / DERIVED / HYPOTHESIS / UNKNOWN:
-- Oracle / baseline / test vectors / acceptance gate:
-- Work done / actual outputs / result status:
-- Remaining risk / next smallest experiment:
+- 任务 ID / 用户范围 / 主 Skill：
+- 目标交付物 / 下一接手 Skill：
+- 证据（`file:line`、原始日志、实际构建变体、命令）：
+- 硬件/SDK 与能力证据：
+- 形状 / dtype / 布局 / 编码 / 数值契约：
+- 资源所有权 / 生命周期 / 前置条件：
+- `OBSERVED / DERIVED / HYPOTHESIS / UNKNOWN`：
+- Oracle / 基线 / 测试向量 / 验收门禁：
+- 已完成工作 / 实际输出 / 结果状态：
+- 剩余风险 / 下一步最小隔离实验：
 
-This is a shared record, not proof of independent agent execution. Do not silently mutate contract or baseline during handoff.
+本交接单为共享上下文记录，不构成独立 Agent 执行证明。交接过程中严禁静默修改数值契约或基线。

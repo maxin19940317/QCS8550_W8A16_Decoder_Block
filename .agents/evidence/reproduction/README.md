@@ -1,3 +1,3 @@
-# Historical reviewer companion files
+# 历史评审配套文件
 
-These are exact copies of supplied reviewer probes and recomputation tools/results, not new test execution or portable production tools. The C probes require matching historical project source/headers (see R6/R7 reports). The Python recomputations expect matching extracted R8/R9 bundle layouts, not the skill library. Review scripts before use on trusted data; this distribution does not ship original archives, SDK libraries, device logs or tensors. The portable CLI in `tools/` is preferred for new experiments. Do not execute historical scripts against arbitrary directories or treat their archived outputs as new evidence.
+本目录存放历史评审探针及复算工具/结果的原始副本，不代表新一轮测试执行，亦非可移植生产工具。C 探针需匹配历史项目源码与头文件（见 R6/R7 报告）；Python 复算脚本依赖历史解压的 R8/R9 证据包目录布局，而非本 Skill Library 结构。在受信任数据上运行前须先审阅脚本；本分发包不含原始归档、SDK 库、设备日志或张量文件。新实验请优先使用 `tools/` 下的可移植 CLI。严禁对任意目录直接执行历史脚本，或将其归档输出当作新证据。

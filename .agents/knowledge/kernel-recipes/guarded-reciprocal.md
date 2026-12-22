@@ -1,20 +1,30 @@
-# guarded-reciprocal
+# 守卫式倒数乘法替代除法（`guarded-reciprocal`）
 
-- Owner domain: HVX/quantization
-- Provenance: R3 §4; R5 §5; R6 §4; R8 §4 (bundled under `evidence/reviews/`).
-- Status: reusable pattern from project review, not a drop-in validated production kernel; verify applicability to current SDK, shape, encoding, hardware and workload.
+- **归属域**：HVX / 量化
+- **来源**：R3 §4；R5 §5；R6 §4；R8 §4（归档于 `evidence/reviews/`）
+- **状态**：项目评审沉淀的可复用模式，非即插即用的已验收生产内核；使用前须针对当前 SDK、shape、编码、硬件与负载重新核验适用性。
 
-## Problem / applicability
-Replace hot double division only where exact codes can be preserved.
+## 适用场景
 
-## Algorithm / implementation pattern
-Prepare reciprocal/row coefficient; estimate g; accept only if certified interval maps to one final code; otherwise original division and original rounding. Keep input float range/float span definition.
+仅在能够严格保持输出量化码值一致的前提下，用预计算倒数乘法替换热路径中的 `double` 除法。
 
-## Numerical and resource contract
-Math equality is insufficient at floor boundary. Include every intermediate rounding, cancellation and domain. No unproved 0.125 guard.
+## 核心实现与不变式
 
-## Evidence and limitations
-Historical probe 50528→50527→50528 and R3 host counterexample; subsequent target candidate reported. Historical reports retain their original scope and evidence labels; no device run performed for this library release.
+- 预先计算倒数/行系数并求取估计值 `g`。
+- 仅当经严格证明的误差区间唯一映射到同一个最终量化码值时，才接受快路径；否则回退至原始除法与原始舍入逻辑。
+- 保持输入浮点范围/跨度（float range / float span）的原始定义不变。
 
-## Failure modes / acceptance
-Exact boundary, saturation, all-safe/all-reject, original oracle, guard mutation, real target differential, fallback ratios and cost. Read related failure cases and release-gates; only promote after applicable target/Oracle/identity gates.
+## 数值与内存契约
+
+- 在 `floor` 跳变边界处，实数意义上的数学等价不足以保证码值一致。
+- 误差界证明必须完整计入所有中间舍入、数值相消与定义域约束；禁止使用未经证明的 `0.125` 经验守卫阈值。
+
+## 实测收益与限制
+
+- 历史探针记录了 `50528 -> 50527 -> 50528` 跳变及 R3 Host 反例；后续存在目标端候选版本报告。
+- 历史报告仅在其原始范围与证据标签内有效；本知识库发布未执行真机复测。
+
+## 验证要求
+
+- 覆盖精确边界、饱和、全接受/全拒绝路径、原始 Oracle 比对、守卫变异注入、真机差分以及回退比例与开销统计。
+- 须结合关联 Failure Case 与发布门禁评估，仅在通过适用目标端 / Oracle / 身份校验门禁后方可晋级。

@@ -1,20 +1,29 @@
-# softmax-saturation-contract
+# Softmax 饱和与行和一致性契约（`softmax-saturation-contract`）
 
-- Owner domain: HVX/quantization
-- Provenance: R6-P1-03; R7 §3 (bundled under `evidence/reviews/`).
-- Status: reusable pattern from project review, not a drop-in validated production kernel; verify applicability to current SDK, shape, encoding, hardware and workload.
+- **归属域**：HVX / 量化
+- **来源**：R6-P1-03；R7 §3（归档于 `evidence/reviews/`）
+- **状态**：项目评审沉淀的可复用模式，非即插即用的已验收生产内核；使用前须针对当前 SDK、shape、编码、硬件与负载重新核验适用性。
 
-## Problem / applicability
-Maintain consistency between probability panel and row metadata.
+## 适用场景
 
-## Algorithm / implementation pattern
-Clamp words to actual U16 range before pack and accumulate those same codes, or sum actual packed codes. One peak may produce 65536 before pack→65535.
+确保 Softmax 输出的概率面板（probability panel）与下游 AV 零点修正所消费的行和元数据（row metadata）严格一致。
 
-## Numerical and resource contract
-AV correction uses stored-code sum, not mathematical probability nor pre-saturation sum. Preserve mask and normalization oracle.
+## 核心实现与不变式
 
-## Evidence and limitations
-R6 arithmetic model: sum 65536 vs 65535, AV 34089 vs 34090; R7 source fix. Historical reports retain their original scope and evidence labels; no device run performed for this library release.
+- 在打包前先将字截断至实际 U16 范围并累加同一组截断后码值，或直接对已打包存储的 U16 码值求和。
+- 单峰（one-hot）分布在打包前可能产生 `65536`，经 U16 饱和打包后变为 `65535`，行和必须反映饱和后的实际码值。
 
-## Failure modes / acceptance
-One-hot, all masked per contract, quantized sum extremes, scalar vs panel sum identity, AV byte diff; mutation pre-saturation sum must fail. Read related failure cases and release-gates; only promote after applicable target/Oracle/identity gates.
+## 数值与内存契约
+
+- AV 零点修正必须使用实际存储概率码值之和，不得使用数学理论概率和或饱和前累加和。
+- 完整保留掩码与归一化 Oracle 语义。
+
+## 实测收益与限制
+
+- R6 算术模型给出明确反例：行和 `65536` vs `65535` 导致 AV 输出码值偏差 `34089` vs `34090`；R7 已完成源码修复。
+- 历史报告仅在其原始范围与证据标签内有效；本知识库发布未执行真机复测。
+
+## 验证要求
+
+- 覆盖 one-hot、按契约定义的全掩码、量化行和极值、标量与面板行和一致性以及 AV 字节差分；饱和前求和变异测试必须被捕获（`FAIL`）。
+- 须结合关联 Failure Case 与发布门禁评估，仅在通过适用目标端 / Oracle / 身份校验门禁后方可晋级。

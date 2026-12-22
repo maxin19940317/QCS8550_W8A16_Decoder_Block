@@ -1,13 +1,23 @@
-# av-gqa-residency-mixed
+# AV GQA 混合驻留策略（`av-gqa-residency-mixed`）
 
-- Classification: DEFER (historical, scoped)
-- Source: R8 §3/§8, see `evidence/reviews/`.
+## 状态与结论
 
-## Observation
-Mixed historical groups, no stable AV promotion.
+- **分类与决定**：`DEFER`（历史记录，限定范围）
+- **工程处置**：禁止静默重新引入该模式；在新的独立隔离实验证明稳定收益前，维持当前成功基线。
 
-## Engineering rule / disposition
-Do not silently reintroduce this pattern. For performance REJECT or DEFER, retain the successful control until a new isolated experiment proves benefit. For correctness/proof/lifecycle, close the specific defect with current source and regression; never mistake historical model evidence for real device failure or a report for a new test.
+## 现象与根因
 
-## Reopen / acceptance
-Changed copy bottleneck evidence, separate same-corner ABBA.
+- 历史混合分组实验下，未观察到稳定的 AV 性能晋级收益，不足以支持合入默认路径。
+
+## 复现条件与重开前提
+
+- 仅当出现新的数据搬运瓶颈实测证据时，方可在同工作点下通过独立 `ABBA` 对照重新评估。
+
+## 证据来源
+
+- `R8 §3/§8`，详见 `evidence/reviews/`。
+
+## 防复发门禁
+
+- 性能类 `REJECT` / `DEFER` 方案不得未经隔离对照直接回归默认路径。
+- 不得以历史模型证据替代真机实测，也不得以历史报告替代新的回归验证。

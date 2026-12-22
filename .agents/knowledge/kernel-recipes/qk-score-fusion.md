@@ -1,20 +1,29 @@
-# qk-score-fusion
+# QK 与 Score 融合（`qk-score-fusion`）
 
-- Owner domain: HMX/HVX
-- Provenance: R3 §7; R4 §6; R6 §6 (bundled under `evidence/reviews/`).
-- Status: reusable pattern from project review, not a drop-in validated production kernel; verify applicability to current SDK, shape, encoding, hardware and workload.
+- **归属域**：HMX / HVX
+- **来源**：R3 §7；R4 §6；R6 §6（归档于 `evidence/reviews/`）
+- **状态**：项目评审沉淀的可复用模式，非即插即用的已验收生产内核；使用前须针对当前 SDK、shape、编码、硬件与负载重新核验适用性。
 
-## Problem / applicability
-Remove intermediate QK→scale→mask traversal without changing graph nodes numerically.
+## 适用场景
 
-## Algorithm / implementation pattern
-Compose exact finite-code LUT from reference quantized transitions; consume QK code directly and apply causal/mask; retain dump/reference mode. GQA weight reuse separately.
+在不改变计算图节点数值语义的前提下，消除 `QK -> scale -> mask` 之间的中间张量落盘与重复遍历。
 
-## Numerical and resource contract
-Preserve scaling, mask encodings, intermediate rounding, all-mask behavior and node observability. LUT domain/indices validated.
+## 核心实现与不变式
 
-## Evidence and limitations
-R4 reported raw samples recomputed QK/Score 968.050→892.848 ms; profile field meaning changed. Historical reports retain their original scope and evidence labels; no device run performed for this library release.
+- 依据参考量化转移函数精确构造有限码值 LUT，直接消费 QK 输出码值并施加因果/掩码逻辑。
+- 保留节点 dump 与参考比对模式；GQA 权重复用独立处理，不与本融合耦合。
 
-## Failure modes / acceptance
-Exhaustive LUT domain, mask boundaries, causal visible prefix, 17 node dump/CPU comparison, memory/layout/tail, target ABBA. Read related failure cases and release-gates; only promote after applicable target/Oracle/identity gates.
+## 数值与内存契约
+
+- 严格保持缩放、掩码编码、中间舍入、全掩码边界行为与节点可观测性不变。
+- 必须对 LUT 定义域与输入索引范围进行校验。
+
+## 实测收益与限制
+
+- R4 原始样本复算显示 QK/Score 耗时 `968.050 -> 892.848 ms`（注意融合后 profile 字段统计口径已随之变化）。
+- 历史报告仅在其原始范围与证据标签内有效；本知识库发布未执行真机复测。
+
+## 验证要求
+
+- 覆盖穷举 LUT 定义域、掩码边界、因果可见前缀、17 个节点 dump/CPU 比对、内存/布局/尾部边界及目标端 ABBA。
+- 须结合关联 Failure Case 与发布门禁评估，仅在通过适用目标端 / Oracle / 身份校验门禁后方可晋级。

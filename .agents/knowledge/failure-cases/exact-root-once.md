@@ -1,13 +1,23 @@
-# exact-root-once
+# 精确平方根单次计算优化（`exact-root-once`）
 
-- Classification: PERF_REJECT (historical, scoped)
-- Source: R9 §3.2, see `evidence/reviews/`.
+## 状态与结论
 
-## Observation
-PREP 10.3577→10.0459 ms but T512 80.756562→80.775495 ms.
+- **分类与决定**：`PERF_REJECT`（历史记录，限定范围）
+- **工程处置**：禁止静默重新引入该模式；维持当前成功基线。
 
-## Engineering rule / disposition
-Do not silently reintroduce this pattern. For performance REJECT or DEFER, retain the successful control until a new isolated experiment proves benefit. For correctness/proof/lifecycle, close the specific defect with current source and regression; never mistake historical model evidence for real device failure or a report for a new test.
+## 现象与根因
 
-## Reopen / acceptance
-Changed workload/fallback distribution, separately reviewed variant and fresh ABBA.
+- 实测 `PREP` 阶段耗时虽由 `10.3577 -> 10.0459 ms` 略有下降，但 `T512` 端到端耗时反升至 `80.756562 -> 80.775495 ms`，未形成有效端到端收益。
+
+## 复现条件与重开前提
+
+- 仅当工作负载或 fallback 分布发生实质变化时，方可作为独立评审变体重新开展同条件 `ABBA` 实测。
+
+## 证据来源
+
+- `R9 §3.2`，详见 `evidence/reviews/`。
+
+## 防复发门禁
+
+- 禁止以局部子阶段耗时下降代替完整调用 wall time 作为晋级依据。
+- 性能类 `REJECT` 方案须以新的隔离 `ABBA` 实测证明端到端收益后方可重开。

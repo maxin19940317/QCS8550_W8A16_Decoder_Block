@@ -1,13 +1,24 @@
-# softmax-pre-saturation-sum
+# Softmax 饱和前求和导致 Panel Sum 偏差（`softmax-pre-saturation-sum`）
 
-- Classification: CORRECTNESS (historical, scoped)
-- Source: R6-P1-03, see `evidence/reviews/`.
+## 状态与结论
 
-## Observation
-65536 word packs to 65535, panel sum differs; AV correction one-code counterexample.
+- **分类与决定**：`CORRECTNESS`（历史缺陷，限定范围）
+- **工程处置**：强制在饱和之后再执行求和，严禁改变饱和与归约的先后顺序；须基于当前源码与回归测试闭环。
 
-## Engineering rule / disposition
-Do not silently reintroduce this pattern. For performance REJECT or DEFER, retain the successful control until a new isolated experiment proves benefit. For correctness/proof/lifecycle, close the specific defect with current source and regression; never mistake historical model evidence for real device failure or a report for a new test.
+## 现象与根因
 
-## Reopen / acceptance
-Sum after saturation, one-peak mutation and AV compare.
+- 值为 `65536` 的中间字在打包（pack）时会饱和为 `65535`，若在饱和之前先做累加，会导致 panel sum 与打包后结果不一致。
+- 该缺陷存在导致 AV 修正结果偏差 1 码值（one-code）的反例。
+
+## 复现条件与重开前提
+
+- 实现必须在饱和之后再执行求和，并补齐单峰（one-peak）Mutation 测试与 AV 输出对比验证。
+
+## 证据来源
+
+- `R6-P1-03`，详见 `evidence/reviews/`。
+
+## 防复发门禁
+
+- 禁止在无严格数学等价证明的情况下重排饱和与归约顺序。
+- 相关改动须通过单峰极值反例、Mutation 门禁与端到端 AV 对比测试。

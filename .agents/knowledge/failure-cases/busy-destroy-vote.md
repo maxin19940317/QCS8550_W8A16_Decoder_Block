@@ -1,13 +1,24 @@
-# busy-destroy-vote
+# 忙态销毁与投票状态丢失（`busy-destroy-vote`）
 
-- Classification: LIFECYCLE (historical, scoped)
-- Source: R7-P1-02/03; R8 §5, see `evidence/reviews/`.
+## 状态与结论
 
-## Observation
-Ignoring busy destroy risks UAF; dropping vote state after cleanup failure loses recovery.
+- **分类与决定**：`LIFECYCLE`（历史缺陷，限定范围）
+- **工程处置**：严禁静默重新引入该模式；相关生命周期缺陷须基于当前源码与回归测试闭环。
 
-## Engineering rule / disposition
-Do not silently reintroduce this pattern. For performance REJECT or DEFER, retain the successful control until a new isolated experiment proves benefit. For correctness/proof/lifecycle, close the specific defect with current source and regression; never mistake historical model evidence for real device failure or a report for a new test.
+## 现象与根因
 
-## Reopen / acceptance
-Parent teardown stops; retryable ownership state, fault injection and real target test.
+- 忽略忙态销毁（busy destroy）直接释放资源存在 UAF 风险。
+- 清理失败后若直接丢弃投票状态（vote state），将导致后续无法执行状态恢复与重试清理。
+
+## 复现条件与重开前提
+
+- 父级销毁流程（teardown）在资源忙态或清理失败时必须中止；须提供可重试的所有权状态机、故障注入用例及真实目标端验证。
+
+## 证据来源
+
+- `R7-P1-02/03`、`R8 §5`，详见 `evidence/reviews/`。
+
+## 防复发门禁
+
+- 资源获取、投票与释放须遵循事务化所有权语义，未确认清理成功前不得清位或销毁 Owner。
+- 不得将历史模型证据等同于真机失效，也不得以历史报告替代当前源码回归测试。

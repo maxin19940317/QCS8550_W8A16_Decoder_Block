@@ -1,13 +1,23 @@
-# rms-intermediate-overflow
+# RMS 中间乘法溢出证明缺口（`rms-intermediate-overflow`）
 
-- Classification: PROOF_GAP (historical, scoped)
-- Source: R7-P1-01; R8 §4, see `evidence/reviews/`.
+## 状态与结论
 
-## Observation
-Finite input parameters do not exclude first multiply overflow; saturated binary32 model differs. Not actual V73 failure.
+- **分类与决定**：`PROOF_GAP`（历史问题，限定范围）
+- **工程处置**：严禁在缺少前置值域证明的情况下放行浮点快速路径；须基于当前源码补齐证明与回归测试，同时明确该问题属于证明缺口而非实际 V73 硬件失效。
 
-## Engineering rule / disposition
-Do not silently reintroduce this pattern. For performance REJECT or DEFER, retain the successful control until a new isolated experiment proves benefit. For correctness/proof/lifecycle, close the specific defect with current source and regression; never mistake historical model evidence for real device failure or a report for a new test.
+## 现象与根因
 
-## Reopen / acceptance
-Prove domain pre-op, target conversion proof, R7 counterexample.
+- 仅约束输入参数为有限值（finite）并不能排除首次乘法发生溢出的可能。
+- 饱和 binary32 数学模型与实际执行行为存在差异；该结论来自历史模型分析，并非实际 V73 真机失效。
+
+## 复现条件与重开前提
+
+- 须在运算前完成定义域边界证明、补齐目标平台类型转换证明，并将 R7 反例纳入回归测试。
+
+## 证据来源
+
+- `R7-P1-01`、`R8 §4`，详见 `evidence/reviews/`。
+
+## 防复发门禁
+
+- 浮点快速路径必须先证明所有中间运算不溢出且误差有界，禁止将历史模型证据等同于真机失效或以报告替代新测试。

@@ -1,17 +1,17 @@
-# Release gates (do not alter existing project policy)
+# 发布门禁（不得修改现有项目策略）
 
-This is a checklist extension, not a replacement for approved repo acceptance thresholds. For each row provide applicability, state, exact evidence, owner, next action. Missing required evidence blocks promotion. Never authorize release on behalf of owner.
+本表为核对清单扩展，不替代仓库已批准的验收阈值。每一行均须给出适用性、门禁状态、精确证据、责任人与下一步动作。任何必需证据缺失均会阻塞晋级；严禁越权代维护者批准发布。
 
-| Gate | Required evidence |
+| 门禁 | 必需证据 |
 |---|---|
-| identity | Approved route and flags, clean/reviewed source identity, exact ELF and dependencies, per-arm run binding, inputs/weights/constants |
-| numerical | Independent Oracle unchanged, edge/mutation tests and complete graph; actual target vector/packing; raw candidate/reference bytes with layout/dtype |
-| QNN | Real HTP node mapping and dump, matching encodings and inputs (project currently requires 17 nodes); CPU parity not QNN parity; approved thresholds unchanged |
-| concurrency | Host race mutation catches, fixture coverage, target QK/HMX/DMA visibility, owner/parallel lifetime, failure injection & drain/join |
-| lifecycle | Host alias/commit, unknown transport or malformed envelope completion, release retry, vote cleanup, multi-session arbitration |
-| stack | Main + all worker paths incl external/indirect/dynamic, target high-water or accepted complete bound; no budget inflation |
-| build isolation | Actual macro matrix, negative builds, fake/real contract, dynamic route unaffected |
-| performance | Correct same-policy ABBA, raw sample metrics, T512/T1/continuous decode, no unauthorized regressions |
-| sustained | Product latency/power/thermal envelope; actual clock/thermal time series; tail coverage and long load |
+| identity | 经批准的路线与编译标志、干净/已审阅源码身份、精确 ELF 及依赖项、各 arm 运行绑定、输入/权重/常量 |
+| numerical | 未修改的独立 Oracle、边界/变异测试与全图回归；实际目标机向量化/packing；含 layout/dtype 的原始候选与参考字节 |
+| QNN | 真实 HTP 节点映射与 dump，编码与输入一致（当前项目要求 17 个节点）；CPU 等价不等于 QNN 等价；不修改已批准阈值 |
+| concurrency | Host 竞态变异捕获、夹具覆盖、目标机 QK/HMX/DMA 可见性、所有者/并发生命周期、故障注入与 drain/join |
+| lifecycle | Host alias/commit、未知传输或畸形包络完成态、release 重试、功耗投票清理、多会话仲裁 |
+| stack | 主线程与全部 worker 路径（含外部/间接/动态调用）、目标机高水位或经认可的完备上界；不得擅自抬高预算 |
+| build isolation | 实际宏矩阵、负向构建、fake/real 契约、dynamic 路线不受影响 |
+| performance | 同策略合规 ABBA、原始样本指标、T512/T1/连续 decode、无未经批准的退化 |
+| sustained | 产品级延迟/功耗/热包络；实际时钟与温度时间序列；长尾覆盖与长时负载 |
 
-Release status distinct from candidate RETAIN. If strict audit exit 2 due missing external budgets, static subtotal can PASS but full stack remains UNVERIFIED/BLOCKED. Project's 8192/4096 B budgets are historical settings, not universal hardware limits. TSan archive PASS does not imply target concurrency verified. Use original repository tools and approved procedures; the library provides only portable analysis aids, not a hardware acceptance harness.
+发布状态与候选 `RETAIN` 相互独立。若严格栈审计因缺少外部符号预算而返回退出码 `2`，静态子计可为 `PASS`，但全栈仍为 `UNVERIFIED/BLOCKED`。项目 `8192/4096 B` 预算为历史设定，并非通用硬件上限。TSan 归档 `PASS` 不代表目标机并发已获验证。须使用原仓库工具与经批准流程；本库仅提供可移植分析辅助工具，不构成硬件验收测试框架。

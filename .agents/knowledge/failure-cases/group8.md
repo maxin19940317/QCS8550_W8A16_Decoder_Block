@@ -1,13 +1,23 @@
-# group8
+# 8 路分组变体（`group8`）
 
-- Classification: PERF_REJECT (historical, scoped)
-- Source: R7 §5; R9 §8, see `evidence/reviews/`.
+## 状态与结论
 
-## Observation
-Historical group8 rejected; no exact samples in this library for variant.
+- **分类与决定**：`PERF_REJECT`（历史记录，限定范围）
+- **工程处置**：禁止静默重新引入该分组配置；在新的独立隔离实验证明收益前，维持当前成功基线。
 
-## Engineering rule / disposition
-Do not silently reintroduce this pattern. For performance REJECT or DEFER, retain the successful control until a new isolated experiment proves benefit. For correctness/proof/lifecycle, close the specific defect with current source and regression; never mistake historical model evidence for real device failure or a report for a new test.
+## 现象与根因
 
-## Reopen / acceptance
-New capacity/tiling hypothesis and identical operating point.
+- 历史 `group8` 变体已被 `REJECT`；当前知识库中未留存该变体的精确独立采样数据。
+
+## 复现条件与重开前提
+
+- 仅当提出新的容量或分块（tiling）假设，并在相同工作点下开展独立隔离对照时，方可重新评估。
+
+## 证据来源
+
+- `R7 §5`、`R9 §8`，详见 `evidence/reviews/`。
+
+## 防复发门禁
+
+- 性能类 `REJECT` 方案不得未经新假设与同条件实测回归默认路径。
+- 严禁将缺失独立采样的历史记录作为有效性能证据。

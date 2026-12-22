@@ -1,20 +1,30 @@
-# av-epilogue-hvx
+# AV 零点修正与 HVX 后处理特化（`av-epilogue-hvx`）
 
-- Owner domain: HMX/HVX
-- Provenance: R2 §3.5; R3 §6; R4 §6 (bundled under `evidence/reviews/`).
-- Status: reusable pattern from project review, not a drop-in validated production kernel; verify applicability to current SDK, shape, encoding, hardware and workload.
+- **归属域**：HMX / HVX
+- **来源**：R2 §3.5；R3 §6；R4 §6（归档于 `evidence/reviews/`）
+- **状态**：项目评审沉淀的可复用模式，非即插即用的已验收生产内核；使用前须针对当前 SDK、shape、编码、硬件与负载重新核验适用性。
 
-## Problem / applicability
-Specialize AV zero-point correction and vector epilogue.
+## 适用场景
 
-## Algorithm / implementation pattern
-If pe.offset==0, omit probability-offset column term; keep V correction. Derive row sum from actual stored probabilities. If validated sum≤65536 and |V−Zv|≤255, centered dot bound 16711680; otherwise use wide safe path.
+对 Attention `AV` 矩阵乘的零点（zero-point）修正与 HVX 向量化 epilogue 进行特化，消除冗余修正项并收紧中间位宽。
 
-## Numerical and resource contract
-Do not assume probability sum bound from softmax mathematics (quantization can alter sum). Keep exact LUT miss/floor path and no duplicate conversion.
+## 核心实现与不变式
 
-## Evidence and limitations
-R4 AV epilogue historical 887.923→803.151 ms, reported samples recomputed; R6 saturation counterexample. Historical reports retain their original scope and evidence labels; no device run performed for this library release.
+- 当 `pe.offset == 0` 时，省略概率零点列修正项，仅保留 `V` 零点修正。
+- 严格基于**实际存储的量化概率码值**推导行和（row sum），不得采用理论值替代。
+- 仅在已校验行和 `sum <= 65536` 且 `|V - Zv| <= 255` 时启用窄路径（中心化点积上界 `16711680`）；超出范围时必须回退宽位宽安全路径。
 
-## Failure modes / acceptance
-ZP0 vs nonzero path, adversarial row sums, one-hot saturation, positive/negative correction, LUT boundaries and target compare. Read related failure cases and release-gates; only promote after applicable target/Oracle/identity gates.
+## 数值与内存契约
+
+- 严禁依据 Softmax 数学性质假设概率和上界（量化舍入/饱和可能改变行和）。
+- 保留精确的 LUT 未命中与下取整（floor）路径，避免重复类型转换。
+
+## 实测收益与限制
+
+- R4 历史数据显示 AV epilogue 耗时 `887.923 -> 803.151 ms`（报告样本已复算）；R6 给出饱和反例。
+- 历史报告仅在其原始范围与证据标签内有效；本知识库发布未执行真机复测。
+
+## 验证要求
+
+- 覆盖 `pe.offset == 0` 与非零路径、对抗性行和、one-hot 饱和、正/负零点修正、LUT 边界及目标端精确比对。
+- 须结合关联 Failure Case 与发布门禁评估，仅在通过适用目标端 / Oracle / 身份校验门禁后方可晋级。

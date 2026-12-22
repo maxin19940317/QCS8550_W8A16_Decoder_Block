@@ -1,11 +1,11 @@
-# V0.3.1 validation — actual dual-suite checks
+# V0.3.1 验证记录 — 实际双套件检查
 
-Date: 2026-12-21. This validation covers the V0.3.0 unified Skill Library plus the R15 `R14-P2-01` CLI contract alignment (`profile_tsv.py` canonical `--kv-length`, rejecting `--layer`) and deterministic probe hardening (`ondevice_thermal_monotonic.c`, `analyze_sustained_monotonic.py`, `target_concurrency_vtcm_probe.c`).
+日期：2026-12-21。本次验证覆盖 V0.3.0 统一 Skill Library，以及 R15 `R14-P2-01` CLI 契约对齐（`profile_tsv.py` 规范化 `--kv-length` 并拒绝 `--layer`）与确定性探针加固（`ondevice_thermal_monotonic.c`、`analyze_sustained_monotonic.py`、`target_concurrency_vtcm_probe.c`）。
 
-## Dual-suite unit tests (actual)
+## 双套件单元测试（实际执行）
 
-### 1. Skill Library suite
-Command: `PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -m unittest discover -s .agents/tests -v`
+### 1. Skill Library 测试套件
+命令：`PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -m unittest discover -s .agents/tests -v`
 
 ```text
 Ran 19 tests in 0.341s
@@ -13,8 +13,8 @@ Ran 19 tests in 0.341s
 OK
 ```
 
-### 2. Repository `profile_tsv.py` contract suite
-Command: `PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -m unittest tests/common/unit/test_profile_tsv.py -v`
+### 2. 仓库 `profile_tsv.py` 契约测试套件
+命令：`PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -m unittest tests/common/unit/test_profile_tsv.py -v`
 
 ```text
 test_kv_length_and_warmup_filter (tests.common.unit.test_profile_tsv.ProfileTsvTest) ... ok
@@ -27,13 +27,13 @@ Ran 3 tests in 0.230s
 OK
 ```
 
-### 3. Repository layout & build contract
-- `tools/common/check_repository.py`: `repository layout: PASS`
-- `tests/common/test_build_contract.py`: `Ran 48 tests ... OK`
-- `.agents/manifest.sha256` integrity verified via `.agents/tools/build_identity_verify.py --root .agents .agents/manifest.sha256`.
+### 3. 仓库布局与构建契约
+- `tools/common/check_repository.py`：`repository layout: PASS`
+- `tests/common/test_build_contract.py`：`Ran 48 tests ... OK`
+- 通过 `.agents/tools/build_identity_verify.py --root .agents .agents/manifest.sha256` 校验 `.agents/manifest.sha256` 完整性。
 
-## Scope limitations
+## 范围限制
 
-- 32 behavioral eval scenarios under `.agents/evals/scenarios.json` are specified and route-checked by `test_eval_routes`, NOT executed in an automated LLM harness; no agent pass rate is claimed.
-- Skill Library validation does not substitute for target Hexagon v73 builds, QNN 17-node dumps, strict external runtime stack budgets, or real-device acceptance. Production promotion remains governed by the repository's P1 closure gates.
-- `manifest.sha256` verifies integrity of listed `.agents/` files (excluding itself); it is not a cryptographic signature.
+- `.agents/evals/scenarios.json` 中的 32 个行为评估场景仅完成规格定义并由 `test_eval_routes` 检查路由，未在自动化 LLM Harness 中实际执行；不宣称任何 Agent 通过率。
+- Skill Library 验证不能替代目标机 Hexagon v73 构建、QNN 17 节点 dump、严格外部运行时栈预算或真机验收。生产晋级仍受仓库 P1 闭环门禁约束。
+- `manifest.sha256` 仅校验所列 `.agents/` 文件的完整性（不含其自身），不构成密码学签名。

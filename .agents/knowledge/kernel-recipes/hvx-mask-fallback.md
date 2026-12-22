@@ -1,20 +1,29 @@
-# hvx-mask-fallback
+# HVX 位掩码稀疏回退（`hvx-mask-fallback`）
 
-- Owner domain: HVX/quantization
-- Provenance: R8 §4; R9 §3 (bundled under `evidence/reviews/`).
-- Status: reusable pattern from project review, not a drop-in validated production kernel; verify applicability to current SDK, shape, encoding, hardware and workload.
+- **归属域**：HVX / 量化
+- **来源**：R8 §4；R9 §3（归档于 `evidence/reviews/`）
+- **状态**：项目评审沉淀的可复用模式，非即插即用的已验收生产内核；使用前须针对当前 SDK、shape、编码、硬件与负载重新核验适用性。
 
-## Problem / applicability
-Sparse exceptional lanes without scanning entire vector.
+## 适用场景
 
-## Algorithm / implementation pattern
-Map predicate to unsigned bit mask, while(mask){lane=ctz(mask); mask&=mask-1; repair(lane);} zero bypasses helper. Keep exact root and oracle; use mask relative to correct base.
+在 HVX 向量化路径中处理稀疏异常（被守卫拒绝）lane，避免为少数异常元素扫描整条向量。
 
-## Numerical and resource contract
-No ctz(0), no signed shift bit31, normal lanes untouched, guard unchanged. Whole-vector fallback can be optimal at very low rejection rates.
+## 核心实现与不变式
 
-## Evidence and limitations
-R8 reported 4168 mask cases; 42412/917504 rejected lanes, 1024/1024 exact roots. TURBO combo 92.455→91.217 ms; R9 MAX/MASK workload tradeoff. Historical reports retain their original scope and evidence labels; no device run performed for this library release.
+- 将异常谓词压缩为无符号位掩码，按置位稀疏修复：`while (mask) { lane = ctz(mask); mask &= mask - 1; repair(lane); }`；当 `mask == 0` 时直接跳过修复辅助函数。
+- 保留原始精确平方根与 Oracle 逻辑，并确保掩码索引相对于正确的 lane 基址。
 
-## Failure modes / acceptance
-Zero/all/alternating/bit31/random masks, sentinels, target mapping, exact compare, counters, stack and ABBA incl T1. Read related failure cases and release-gates; only promote after applicable target/Oracle/identity gates.
+## 数值与内存契约
+
+- 禁止对 `0` 调用 `ctz(0)`，禁止对 bit31 执行有符号移位；正常 lane 不得被改写，原有守卫条件保持不变。
+- 当异常拒绝率极低时，整向量回退可能优于逐 lane 掩码修复，需按实际负载权衡。
+
+## 实测收益与限制
+
+- R8 报告 `4168` 组掩码测试，`42412/917504` 条被拒绝 lane，`1024/1024` 精确平方根；TURBO 组合实测 `92.455 -> 91.217 ms`；R9 呈现 MAX/MASK 负载权衡特征。
+- 历史报告仅在其原始范围与证据标签内有效；本知识库发布未执行真机复测。
+
+## 验证要求
+
+- 覆盖全 0 / 全 1 / 交替 / bit31 / 随机掩码、哨兵值、目标端谓词映射、精确比对、回退计数器、栈开销及包含 T1 的 ABBA 测试。
+- 须结合关联 Failure Case 与发布门禁评估，仅在通过适用目标端 / Oracle / 身份校验门禁后方可晋级。

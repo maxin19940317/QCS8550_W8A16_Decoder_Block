@@ -1,13 +1,23 @@
-# rms-root-oracle-drift
+# RMS 精确路径复用优化平方根导致 Oracle 漂移（`rms-root-oracle-drift`）
 
-- Classification: CORRECTNESS (historical, scoped)
-- Source: R6-P1-02, see `evidence/reviews/`.
+## 状态与结论
 
-## Observation
-Optimized square sum root used in exact fallback, Host output 58631 vs 58632.
+- **分类与决定**：`CORRECTNESS`（历史缺陷，限定范围）
+- **工程处置**：严禁在精确 fallback 路径中复用近似或重排后的平方根结果；须基于当前源码与目标端回归测试闭环。
 
-## Engineering rule / disposition
-Do not silently reintroduce this pattern. For performance REJECT or DEFER, retain the successful control until a new isolated experiment proves benefit. For correctness/proof/lifecycle, close the specific defect with current source and regression; never mistake historical model evidence for real device failure or a report for a new test.
+## 现象与根因
 
-## Reopen / acceptance
-Use original scalar root and bound accepted lanes; target regression.
+- 精确 fallback 路径错误复用了优化后的平方和平方根，导致 Host 侧输出与独立 Scalar Oracle 出现 1 LSB 漂移（`58631` vs `58632`）。
+
+## 复现条件与重开前提
+
+- Fallback 路径必须使用原始标量平方根，并对快速路径可接受的 lane 误差范围给出严格界定，同时补齐目标端回归测试。
+
+## 证据来源
+
+- `R6-P1-02`，详见 `evidence/reviews/`。
+
+## 防复发门禁
+
+- Fallback 回退路径必须严格覆盖原始标量运算契约，禁止共享未经等价性证明的近似中间量。
+- 数值缺陷须通过当前源码与目标端对比回归验证，不得以历史报告替代实测。

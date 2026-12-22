@@ -1,20 +1,30 @@
-# hmx-weight-copy4
+# HMX 权重 COPY4 展开搬运（`hmx-weight-copy4`）
 
-- Owner domain: HMX
-- Provenance: R7 §2/§5; R9 §7–8 (bundled under `evidence/reviews/`).
-- Status: reusable pattern from project review, not a drop-in validated production kernel; verify applicability to current SDK, shape, encoding, hardware and workload.
+- **归属域**：HMX
+- **来源**：R7 §2/§5；R9 §7–8（归档于 `evidence/reviews/`）
+- **状态**：项目评审沉淀的可复用模式，非即插即用的已验收生产内核；使用前须针对当前 SDK、shape、编码、硬件与负载重新核验适用性。
 
-## Problem / applicability
-Reduce packed weight copy cost while preserving dataflow.
+## 适用场景
 
-## Algorithm / implementation pattern
-Measured candidate COPY4 unroll; keep reuse across group4 activation tiles, chunk256 as experiment baseline. Profile copy, activation pack, clear/MM, readback, merge, publish separately.
+在保持既有 HMX 数据流结构的前提下，降低已打包权重的拷贝开销（作为无 DMA 或回退基线方案）。
 
-## Numerical and resource contract
-Respect align/tail/ownership; no API latency→hardware busy conversion. COPY4 is empirical not ISA rule.
+## 核心实现与不变式
 
-## Evidence and limitations
-R7 same TURBO 94.380→91.858 ms, n20 each, recomputed; COPY8/GROUP8/CHUNK512 rejected historical. Historical reports retain their original scope and evidence labels; no device run performed for this library release.
+- 采用实测有效的 `COPY4` 展开拷贝；保持权重跨 `group4` 激活 tile 复用，以 `chunk256` 作为实验基线。
+- 性能剖析须将 copy、激活 pack、clear/MM、readback、merge 与 publish 分别计量，不得混算。
 
-## Failure modes / acceptance
-Exact copy bytes, alignment/tail, real disassembly, VTCM capacity, same-policy ABBA; investigate DMA only with actual SDK support. Read related failure cases and release-gates; only promote after applicable target/Oracle/identity gates.
+## 数值与内存契约
+
+- 严格遵守对齐、尾部边界与内存所有权契约。
+- 严禁将 API 墙钟耗时直接换算为硬件忙碌率；`COPY4` 属于当前微架构的实测经验选择，而非 ISA 通用规则。
+
+## 实测收益与限制
+
+- R7 同 TURBO 档位实测 `94.380 -> 91.858 ms`（每组 `n=20`，已复算）。
+- 历史实验中 `COPY8`、`GROUP8`、`CHUNK512` 均已判定 `REJECT`。
+- 历史报告仅在其原始范围与证据标签内有效；本知识库发布未执行真机复测。
+
+## 验证要求
+
+- 覆盖精确拷贝字节数、对齐/尾部边界、真实目标反汇编、VTCM 容量与同工作点 ABBA 对比；仅在实际 SDK 支持时再评估 DMA 替代方案。
+- 须结合关联 Failure Case 与发布门禁评估，仅在通过适用目标端 / Oracle / 身份校验门禁后方可晋级。

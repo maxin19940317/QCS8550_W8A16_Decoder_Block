@@ -1,13 +1,23 @@
-# chunk512
+# 512 列分块粒度（`chunk512`）
 
-- Classification: PERF_REJECT (historical, scoped)
-- Source: R7 §5; R9 §8, see `evidence/reviews/`.
+## 状态与结论
 
-## Observation
-Historical 512-column chunk rejected; larger granularity not guaranteed.
+- **分类与决定**：`PERF_REJECT`（历史记录，限定范围）
+- **工程处置**：禁止静默重新引入该分块配置；在新的独立隔离实验证明收益前，保留当前成功基线。
 
-## Engineering rule / disposition
-Do not silently reintroduce this pattern. For performance REJECT or DEFER, retain the successful control until a new isolated experiment proves benefit. For correctness/proof/lifecycle, close the specific defect with current source and regression; never mistake historical model evidence for real device failure or a report for a new test.
+## 现象与根因
 
-## Reopen / acceptance
-Changed scheduling/consumer availability hypothesis.
+- 历史 512 列分块（chunk）方案已被 `REJECT`，表明单纯增大分块粒度并不必然带来端到端性能收益。
+
+## 复现条件与重开前提
+
+- 仅当提出新的调度策略或消费者可用性（consumer availability）假设时，方可设计独立隔离实验重新评估。
+
+## 证据来源
+
+- `R7 §5`、`R9 §8`，详见 `evidence/reviews/`。
+
+## 防复发门禁
+
+- 性能类 `REJECT` 方案不得未经新假设与同条件对照实测重新启用。
+- 不得以历史报告或推演替代当前源码下的实测验证。

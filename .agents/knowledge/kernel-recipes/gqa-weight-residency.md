@@ -1,20 +1,30 @@
-# gqa-weight-residency
+# GQA 权重 VTCM 驻留复用（`gqa-weight-residency`）
 
-- Owner domain: HMX/VTCM
-- Provenance: R7 §3/§5; R8 §8 (bundled under `evidence/reviews/`).
-- Status: reusable pattern from project review, not a drop-in validated production kernel; verify applicability to current SDK, shape, encoding, hardware and workload.
+- **归属域**：HMX / VTCM
+- **来源**：R7 §3/§5；R8 §8（归档于 `evidence/reviews/`）
+- **状态**：项目评审沉淀的可复用模式，非即插即用的已验收生产内核；使用前须针对当前 SDK、shape、编码、硬件与负载重新核验适用性。
 
-## Problem / applicability
-Reuse same K/V group across Query heads with explicit VTCM lifetime.
+## 适用场景
 
-## Algorithm / implementation pattern
-Pack once per immutable KV group and valid prefix; use for seven Q heads in project shape, invalidate on group/generation or resource overwrite.
+在显式 VTCM 生命周期管理下，跨多个 Query 头复用同一 K/V 分组的已打包权重，降低重复搬运与打包开销。
 
-## Numerical and resource contract
-No reuse solely on pointer equality. Ensure HMX completion before reuse; output head mapping unchanged.
+## 核心实现与不变式
 
-## Evidence and limitations
-R7 QK logical weight write 0.281 MiB, prior repeated copy; AV potential not automatically retained (R8 mixed experiment). Historical reports retain their original scope and evidence labels; no device run performed for this library release.
+- 对不可变 KV 分组及其有效前缀仅打包一次；在当前项目 shape 下供 7 个 Q 头共享。
+- 当发生分组切换、代次（generation）变更或底层 VTCM 资源覆写时，立即令驻留面板失效。
 
-## Failure modes / acceptance
-Group/head/prefix boundaries, mutation stale panel, K/V exact output, memory trace, actual end-to-end; AV independently test. Read related failure cases and release-gates; only promote after applicable target/Oracle/identity gates.
+## 数值与内存契约
+
+- 严禁仅凭指针相等判定可复用。
+- 复用前必须确认前一轮 HMX 访问已完成；输出头映射关系保持不变。
+
+## 实测收益与限制
+
+- R7 中 QK 逻辑权重写入降至 `0.281 MiB`（消除了先前的重复拷贝）。
+- AV 侧复用收益不会自动成立（R8 混合实验未自动保留）。
+- 历史报告仅在其原始范围与证据标签内有效；本知识库发布未执行真机复测。
+
+## 验证要求
+
+- 覆盖分组/头/前缀边界、陈旧 panel 变异测试、K/V 精确输出比对、内存轨迹与端到端实测；AV 复用须独立验证。
+- 须结合关联 Failure Case 与发布门禁评估，仅在通过适用目标端 / Oracle / 身份校验门禁后方可晋级。

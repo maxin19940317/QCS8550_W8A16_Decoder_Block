@@ -1,20 +1,30 @@
-# rope-sign-lut
+# RoPE 符号匹配 LUT 优化（`rope-sign-lut`）
 
-- Owner domain: HVX
-- Provenance: R4 §4.2; R5 §4/§8 (bundled under `evidence/reviews/`).
-- Status: reusable pattern from project review, not a drop-in validated production kernel; verify applicability to current SDK, shape, encoding, hardware and workload.
+- **归属域**：HVX
+- **来源**：R4 §4.2；R5 §4/§8（归档于 `evidence/reviews/`）
+- **状态**：项目评审沉淀的可复用模式，非即插即用的已验收生产内核；使用前须针对当前 SDK、shape、编码、硬件与负载重新核验适用性。
 
-## Problem / applicability
-Avoid repeated signed swap conversions with LUT matched to actual sign.
+## 适用场景
 
-## Algorithm / implementation pattern
-Bind map to actual real-sign values and encoding; uniform half-sign optimization only if checked all lanes. Nonuniform/mixed-sign fall back using true per-lane sign, not a map built for another sign. Keep swap/signed/cos/sin/add node contracts.
+通过与实际符号严格绑定的查找表（LUT），消除 RoPE 路径中重复的有符号交换与类型转换开销。
 
-## Numerical and resource contract
-Do not assume ±1 after quantization. Preserve layout (row/head-major), exact floor and saturation.
+## 核心实现与不变式
 
-## Evidence and limitations
-R4 Host mismatch mixed sign; R5 Host regression rerun PASS; R4 RoPE ABBA 801.815→593.016 ms for that historical stack. Historical reports retain their original scope and evidence labels; no device run performed for this library release.
+- 将映射表严格绑定至实际真实符号值与量化编码。
+- 仅在校验全部 lane 符号均一后，才可启用半区均一符号优化；遇到非均一或混合符号时，必须按每 lane 真实符号回退，严禁复用为另一符号构造的映射表。
+- 完整保留 `swap / signed / cos / sin / add` 各子节点的数值契约。
 
-## Failure modes / acceptance
-Mixed sign including ±1 embedded in non-unit halves, sign map key/invalid, boundaries, target vector + scalar parity, all intermediate codes. Read related failure cases and release-gates; only promote after applicable target/Oracle/identity gates.
+## 数值与内存契约
+
+- 不得假定量化后的符号严格等于 `±1`。
+- 保持原有内存布局（row-major / head-major）、精确下取整（floor）与饱和截断语义。
+
+## 实测收益与限制
+
+- R4 Host 测试检出混合符号不一致问题，R5 Host 回归复测 `PASS`；R4 历史配置栈下 RoPE ABBA 实测 `801.815 -> 593.016 ms`。
+- 历史报告仅在其原始范围与证据标签内有效；本知识库发布未执行真机复测。
+
+## 验证要求
+
+- 覆盖混合符号（包括嵌入非单位半区中的 `±1`）、符号映射键值与非法输入、边界条件、目标端向量与标量一致性以及全部中间码值比对。
+- 须结合关联 Failure Case 与发布门禁评估，仅在通过适用目标端 / Oracle / 身份校验门禁后方可晋级。

@@ -1,13 +1,23 @@
-# projection-publish-race
+# 投影上下文指针重复发布的并发竞态（`projection-publish-race`）
 
-- Classification: CORRECTNESS (historical, scoped)
-- Source: R6-P1-01; R7 §3, see `evidence/reviews/`.
+## 状态与结论
 
-## Observation
-Repeated write to shared blocks pointer races with consumer even if same value.
+- **分类与决定**：`CORRECTNESS`（历史缺陷，限定范围）
+- **工程处置**：严禁在并发读取期间对共享指针执行未同步的重复写入；须基于当前源码与并发回归测试闭环。
 
-## Engineering rule / disposition
-Do not silently reintroduce this pattern. For performance REJECT or DEFER, retain the successful control until a new isolated experiment proves benefit. For correctness/proof/lifecycle, close the specific defect with current source and regression; never mistake historical model evidence for real device failure or a report for a new test.
+## 现象与根因
 
-## Reopen / acceptance
-Immutable context, explicit release/acquire and TSan/target stress.
+- 生产者向共享 `blocks` 指针重复写入，即使写入的值与原值完全相同，在 C/C++ 内存模型下仍与并发消费者读操作构成数据竞争（data race）。
+
+## 复现条件与重开前提
+
+- 采用不可变上下文设计，显式使用 release/acquire 同步语义，并通过 TSan 及目标端并发压力测试验证。
+
+## 证据来源
+
+- `R6-P1-01`、`R7 §3`，详见 `evidence/reviews/`。
+
+## 防复发门禁
+
+- 并发共享的上下文/句柄必须满足初始化即不可变或严格同步发布约束，禁止“写入相同值即安全”的错误假设。
+- 并发路径变更须通过 TSan 与真实目标端压测验证，不得以历史报告替代实测。

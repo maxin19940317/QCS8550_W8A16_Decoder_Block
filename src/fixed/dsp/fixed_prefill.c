@@ -22,9 +22,7 @@
 #if defined(DECODER_BLOCK_FIXED_T512_RMS_MASK_FALLBACK) && !defined(DECODER_BLOCK_FIXED_T512_RMS_SPLIT_FALLBACK)
 #error "RMS mask fallback requires split fallback"
 #endif
-#if defined(DECODER_BLOCK_FIXED_T512_RMS_FALLBACK_OPT) && \
-    (!defined(DECODER_BLOCK_FIXED_T512_RMS_MASK_FALLBACK) || !defined(DECODER_BLOCK_FIXED_T512_RMS_SPLIT_FALLBACK) || \
-     !defined(DECODER_BLOCK_FIXED_T512_RMS_HVX_SUM))
+#if 0 && (!defined(DECODER_BLOCK_FIXED_T512_RMS_MASK_FALLBACK) || !defined(DECODER_BLOCK_FIXED_T512_RMS_SPLIT_FALLBACK) || !defined(DECODER_BLOCK_FIXED_T512_RMS_HVX_SUM))
 #error "RMS fallback opt requires RMS_HVX_SUM, RMS_SPLIT_FALLBACK and RMS_MASK_FALLBACK"
 #endif
 
@@ -366,16 +364,6 @@ int fixed_prefill_create(const struct fixed_prefill_config *c, struct fixed_pref
 #endif
     p->exp_entries = fixed_prefill_exp_table(c->tensor[FIXED_PREFILL_MASKED_QK_NCF].scale, p->exp, 65536);
     if (!p->exp_entries) goto resource;
-#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_VTCM_LUT
-    {
-        size_t sm_max_entries = 0;
-        uint16_t *vtcm_exp = fixed_prefill_hmx_softmax_vtcm(p->hmx, &sm_max_entries, NULL);
-        if (!vtcm_exp) goto resource;
-        if (p->exp_entries <= sm_max_entries && p->exp_entries <= 65535u) {
-            memcpy(vtcm_exp, p->exp, p->exp_entries * sizeof(*p->exp));
-        }
-    }
-#endif
 #ifdef DECODER_BLOCK_FIXED_T512_RMS_HVX
     {
         float *g1 = p->rms_params;
@@ -500,18 +488,14 @@ static const uint32_t rms_lane_bits[32] __attribute__((aligned(128))) = {
 };
 #endif
 static inline uint32_t rms_failed_half(HVX_VectorPred safe
-#if defined(DECODER_BLOCK_FIXED_T512_RMS_FALLBACK_OPT) && defined(DECODER_BLOCK_FIXED_T512_RMS_MASK_FALLBACK)
+#if 0 && defined(DECODER_BLOCK_FIXED_T512_RMS_MASK_FALLBACK)
                                        , HVX_Vector v_lane_bits
 #endif
                                        ) {
 #ifdef DECODER_BLOCK_FIXED_T512_RMS_MASK_FALLBACK
-#ifdef DECODER_BLOCK_FIXED_T512_RMS_FALLBACK_OPT
-    HVX_Vector bad = Q6_V_vmux_QVV(safe, Q6_V_vzero(), v_lane_bits);
-#else
     HVX_Vector weights;
     memcpy(&weights, rms_lane_bits, sizeof weights);
     HVX_Vector bad = Q6_V_vmux_QVV(safe, Q6_V_vzero(), weights);
-#endif
 #else
     HVX_Vector bad = Q6_V_vand_QR(Q6_Q_not_Q(safe), -1);
 #endif
@@ -572,14 +556,6 @@ static __attribute__((noinline)) void rms_fallback_32(
     const uint64_t before = s->fallback_lanes;
     ++s->helper_calls;
 #endif
-#ifdef DECODER_BLOCK_FIXED_T512_RMS_FALLBACK_OPT
-    const int32_t in_offset = r->in.offset;
-    const double in_scale = r->in.scale;
-    const double out_scale = r->out.scale;
-    const int32_t out_offset = r->out.offset;
-    const double *const gamma = r->gamma;
-    const double *const bias = r->bias;
-#endif
 #ifdef DECODER_BLOCK_FIXED_T512_RMS_MASK_FALLBACK
     while (failed) {
         const size_t lane = (size_t)__builtin_ctz((unsigned int)failed);
@@ -593,15 +569,9 @@ static __attribute__((noinline)) void rms_fallback_32(
             ++s->fallback_lanes;
 #endif
             const size_t i = base + lane;
-#ifdef DECODER_BLOCK_FIXED_T512_RMS_FALLBACK_OPT
-            const double input = ((double)x[i] + in_offset) * in_scale;
-            const double value = input / root * gamma[i] + bias[i];
-            const double code = floor(value / out_scale - out_offset);
-#else
             const double input = ((double)x[i] + r->in.offset) * r->in.scale;
             const double value = input / root * r->gamma[i] + r->bias[i];
             const double code = floor(value / r->out.scale - r->out.offset);
-#endif
             y[i] = (uint16_t)(code < 0 ? 0 : code > 65535 ? 65535 : code);
         }
     }
@@ -681,7 +651,7 @@ int fixed_prefill_rms_part(const void *context, size_t first, size_t rows) {
     if (r->in.offset < -65535 || r->in.offset > 0) return -1;
     const HVX_Vector mask16 = Q6_V_vsplat_R(0xffff);
     const double scale_sq = r->in.scale * r->in.scale;
-#if defined(DECODER_BLOCK_FIXED_T512_RMS_FALLBACK_OPT) && defined(DECODER_BLOCK_FIXED_T512_RMS_MASK_FALLBACK)
+#if 0 && defined(DECODER_BLOCK_FIXED_T512_RMS_MASK_FALLBACK)
     const HVX_Vector v_lane_bits = *(const HVX_Vector *)rms_lane_bits;
 #endif
 #endif
@@ -704,21 +674,6 @@ int fixed_prefill_rms_part(const void *context, size_t first, size_t rows) {
             sum_lo = Q6_Vw_vadd_VwVw(sum_lo, Q6_V_vand_VV(sq_hi, mask16));
             sum_hi = Q6_Vw_vadd_VwVw(sum_hi, Q6_Vuw_vlsr_VuwR(sq_hi, 16));
         }
-#ifdef DECODER_BLOCK_FIXED_T512_RMS_FALLBACK_OPT
-        /* 896 terms * 65535 <= 58,719,360 < 2^26: 32-bit unsigned HVX tree sum cannot wrap. */
-        sum_lo = Q6_Vw_vadd_VwVw(sum_lo, Q6_V_vror_VR(sum_lo, 64));
-        sum_lo = Q6_Vw_vadd_VwVw(sum_lo, Q6_V_vror_VR(sum_lo, 32));
-        sum_lo = Q6_Vw_vadd_VwVw(sum_lo, Q6_V_vror_VR(sum_lo, 16));
-        sum_lo = Q6_Vw_vadd_VwVw(sum_lo, Q6_V_vror_VR(sum_lo, 8));
-        sum_lo = Q6_Vw_vadd_VwVw(sum_lo, Q6_V_vror_VR(sum_lo, 4));
-        sum_hi = Q6_Vw_vadd_VwVw(sum_hi, Q6_V_vror_VR(sum_hi, 64));
-        sum_hi = Q6_Vw_vadd_VwVw(sum_hi, Q6_V_vror_VR(sum_hi, 32));
-        sum_hi = Q6_Vw_vadd_VwVw(sum_hi, Q6_V_vror_VR(sum_hi, 16));
-        sum_hi = Q6_Vw_vadd_VwVw(sum_hi, Q6_V_vror_VR(sum_hi, 8));
-        sum_hi = Q6_Vw_vadd_VwVw(sum_hi, Q6_V_vror_VR(sum_hi, 4));
-        const uint64_t total_lo = (uint64_t)(uint32_t)Q6_R_vextract_VR(sum_lo, 0);
-        const uint64_t total_hi = (uint64_t)(uint32_t)Q6_R_vextract_VR(sum_hi, 0);
-#else
         uint32_t lo_lanes[32] __attribute__((aligned(128)));
         uint32_t hi_lanes[32] __attribute__((aligned(128)));
         *(HVX_Vector *)lo_lanes = sum_lo;
@@ -728,7 +683,6 @@ int fixed_prefill_rms_part(const void *context, size_t first, size_t rows) {
             total_lo += lo_lanes[lane];
             total_hi += hi_lanes[lane];
         }
-#endif
         const uint64_t sum_sq = total_lo + (total_hi << 16);
         const double sum = (double)sum_sq * scale_sq;
         const double root = sqrt(sum / (double)HIDDEN + r->epsilon);
@@ -862,7 +816,7 @@ int fixed_prefill_rms_part(const void *context, size_t first, size_t rows) {
             bad = Q6_V_vor_VV(bad, Q6_V_vror_VR(bad, 4));
             if (__builtin_expect(Q6_R_vextract_VR(bad, 0) != 0, 0)) {
 #ifdef DECODER_BLOCK_FIXED_T512_RMS_SPLIT_FALLBACK
-#if defined(DECODER_BLOCK_FIXED_T512_RMS_FALLBACK_OPT) && defined(DECODER_BLOCK_FIXED_T512_RMS_MASK_FALLBACK)
+#if 0 && defined(DECODER_BLOCK_FIXED_T512_RMS_MASK_FALLBACK)
                 const uint32_t failed0 = rms_failed_half(safe0, v_lane_bits);
                 const uint32_t failed1 = rms_failed_half(safe1, v_lane_bits);
 #else
@@ -1185,13 +1139,6 @@ static int project(struct fixed_prefill *p, int op, const uint16_t *input, size_
     const int bg_rc = fixed_pool_bg_join(p->projector);
     FIXED_MEASURE_END(ROPE_WORK, requant_mark);
     return (hmx_rc || bg_rc) ? -1 : 0;
-#elif defined(DECODER_BLOCK_FIXED_T512_PROJ_TILE_FUSE)
-    (void)in;
-    FIXED_MEASURE_START(hmx_mark);
-    const int result = fixed_prefill_hmx_project_tile_soa(
-        p->hmx, op, input, rows, out, p->project_op[op], &p->project_soa[op], codes);
-    FIXED_MEASURE_END(QKV_BIAS_WORK, hmx_mark);
-    return result;
 #elif defined(DECODER_BLOCK_FIXED_T512_PROJ_DIRECT)
     (void)in;
     FIXED_MEASURE_START(direct_project_mark);
@@ -1437,22 +1384,8 @@ static int run_attention_tile(struct fixed_prefill *p, const float *input, size_
 #if defined(DECODER_BLOCK_FIXED_T512_AV_PANEL) && \
     (!defined(DECODER_BLOCK_FIXED_T512_DUMP) || DECODER_BLOCK_FIXED_T512_DUMP != FIXED_T512_DUMP_ATTENTION_PROBS)
     const struct fixed_av_panel av_panel = {(uint8_t *)p->probability, p->probability_sums, first};
-#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_VTCM_LUT
-    {
-        size_t sm_max_entries = 0;
-        uint16_t *sm_scratch = NULL;
-        uint16_t *sm_vtcm = fixed_prefill_hmx_softmax_vtcm(p->hmx, &sm_max_entries, &sm_scratch);
-        const int use_vtcm = sm_vtcm && sm_scratch && p->exp_entries <= sm_max_entries && p->exp_entries <= 65535u;
-        if (fixed_pool_prefill_softmax_av_panel_vtcm(p->projector, p->score,
-                                                     use_vtcm ? sm_vtcm : p->exp, p->exp_entries,
-                                                     1, &av_panel,
-                                                     use_vtcm ? sm_scratch : NULL))
-            return DECODER_BLOCK_RESOURCE;
-    }
-#else
     if (fixed_pool_prefill_softmax_av_panel(p->projector, p->score, p->exp, p->exp_entries,
                                             1, &av_panel)) return DECODER_BLOCK_RESOURCE;
-#endif
 #else
     if (fixed_pool_prefill_softmax_tile(p->projector, p->score, TILE, first, p->exp,
                                         p->exp_entries, 1, p->probability)) return DECODER_BLOCK_RESOURCE;

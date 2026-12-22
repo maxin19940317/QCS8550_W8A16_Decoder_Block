@@ -875,15 +875,15 @@ class BuildContractTest(unittest.TestCase):
             "-DDECODER_BLOCK_FIXED_T512_PROJ_BLOCKED_SOA",
             "-DDECODER_BLOCK_FIXED_T512_PROJ_PIPELINE",
         )
-        for flag in (sync_flag, async_flag):
-            accepted = subprocess.run(
-                ["bash", str(BUILD), str(ROOT / "outside-build"), *base, flag],
-                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
-            )
-            self.assertEqual(accepted.returncode, 2)
-            self.assertIn("under build", accepted.stdout)
-        # Mutual exclusion and missing pipeline dependency must fail with usage
+        accepted = subprocess.run(
+            ["bash", str(BUILD), str(ROOT / "outside-build"), *base, sync_flag],
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
+        )
+        self.assertEqual(accepted.returncode, 2)
+        self.assertIn("under build", accepted.stdout)
+        # Rejected DMA_ASYNC and missing pipeline dependency must fail with usage
         for switches in (
+            (*base, async_flag),
             (*base, sync_flag, async_flag),
             ("-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16", "-DDECODER_BLOCK_FIXED_T512", sync_flag),
             ("-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16", "-DDECODER_BLOCK_FIXED_T512", async_flag),
@@ -939,45 +939,35 @@ class BuildContractTest(unittest.TestCase):
             self.assertEqual(rejected.returncode, 2)
             self.assertIn("usage", rejected.stdout)
 
-    def test_fixed_t512_r13_softmax_vtcm_and_av_epilogue_opt_dependencies(self) -> None:
+    def test_fixed_t512_rejected_experiment_macros_are_removed(self) -> None:
         t512 = ("-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16", "-DDECODER_BLOCK_FIXED_T512")
-        sm_base = (*t512, "-DDECODER_BLOCK_FIXED_T512_AV_PANEL", "-DDECODER_BLOCK_FIXED_T512_SOFTMAX_OPT")
-        sm_vtcm = "-DDECODER_BLOCK_FIXED_T512_SOFTMAX_VTCM_LUT"
-        sm_direct = "-DDECODER_BLOCK_FIXED_T512_SOFTMAX_DIRECT_LOOKUP"
-        av_base = (*t512, "-DDECODER_BLOCK_FIXED_T512_AV_PREFIX", "-DDECODER_BLOCK_FIXED_T512_AV_ZP0",
-                   "-DDECODER_BLOCK_FIXED_T512_AV_BLOCK_LUT", "-DDECODER_BLOCK_FIXED_T512_AV_EPILOGUE_HVX")
-        av_opt = "-DDECODER_BLOCK_FIXED_T512_AV_EPILOGUE_OPT"
-        for ok_flags in ((*sm_base, sm_vtcm), (*av_base, av_opt)):
-            res = subprocess.run(
-                ["bash", str(BUILD), str(ROOT / "outside-build"), *ok_flags],
-                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
-            )
-            self.assertEqual(res.returncode, 2)
-            self.assertIn("under build", res.stdout)
-        for bad_flags in (
-            (*sm_base, sm_vtcm, sm_direct),
-            (*t512, sm_vtcm),
-            (*t512, av_opt),
+        for removed in (
+            "-DDECODER_BLOCK_FIXED_T512_SOFTMAX_VTCM_LUT",
+            "-DDECODER_BLOCK_FIXED_T512_AV_EPILOGUE_OPT",
+            "-DDECODER_BLOCK_FIXED_T512_AV_ROW64_OPT",
+            "-DDECODER_BLOCK_FIXED_T512_AV_REQUANT_MERGE",
+            "-DDECODER_BLOCK_FIXED_T512_RMS_FALLBACK_OPT",
+            "-DDECODER_BLOCK_FIXED_T512_PROJ_QKVO_VTCM",
+            "-DDECODER_BLOCK_FIXED_T512_PROJ_TILE_FUSE",
+            "-DDECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_ASYNC",
+            "-DDECODER_BLOCK_FIXED_T512_PROJ_COPY4",
+            "-DDECODER_BLOCK_FIXED_T512_PROJ_COPY_VECTORS=4",
         ):
             res = subprocess.run(
-                ["bash", str(BUILD), str(ROOT / "outside-build"), *bad_flags],
+                ["bash", str(BUILD), str(ROOT / "outside-build"), *t512, removed],
                 text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
             )
             self.assertEqual(res.returncode, 2)
             self.assertIn("usage", res.stdout)
 
-    def test_fixed_t512_r14_hotspot_experiment_dependencies(self) -> None:
+    def test_fixed_t512_r15_commit_and_qk_vtcm_dependencies(self) -> None:
         t512 = ("-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16", "-DDECODER_BLOCK_FIXED_T512")
-        rms_base = (*t512, "-DDECODER_BLOCK_FIXED_T512_PARALLEL_ROWS",
-                    "-DDECODER_BLOCK_FIXED_T512_PROJ_PRECOMPUTE", "-DDECODER_BLOCK_FIXED_T512_PROJ_INTEGER",
+        par_base = (*t512, "-DDECODER_BLOCK_FIXED_T512_PROJ_PRECOMPUTE",
+                    "-DDECODER_BLOCK_FIXED_T512_PROJ_INTEGER",
                     "-DDECODER_BLOCK_FIXED_T512_PROJ_CACHED",
-                    "-DDECODER_BLOCK_FIXED_T512_RMS_HVX", "-DDECODER_BLOCK_FIXED_T512_RMS_HVX_SUM",
-                    "-DDECODER_BLOCK_FIXED_T512_RMS_DYNAMIC_GUARD", "-DDECODER_BLOCK_FIXED_T512_RMS_OPT",
-                    "-DDECODER_BLOCK_FIXED_T512_RMS_SPLIT_FALLBACK", "-DDECODER_BLOCK_FIXED_T512_RMS_MASK_FALLBACK")
-        rms_opt = "-DDECODER_BLOCK_FIXED_T512_RMS_FALLBACK_OPT"
-        qk_base = (*t512, "-DDECODER_BLOCK_FIXED_T512_PARALLEL_ROWS",
-                   "-DDECODER_BLOCK_FIXED_T512_PROJ_PRECOMPUTE", "-DDECODER_BLOCK_FIXED_T512_PROJ_INTEGER",
-                   "-DDECODER_BLOCK_FIXED_T512_PROJ_CACHED", "-DDECODER_BLOCK_FIXED_T512_PROJ_BLOCKS32",
+                    "-DDECODER_BLOCK_FIXED_T512_PARALLEL_ROWS")
+        commit_opt = "-DDECODER_BLOCK_FIXED_T512_COMMIT_OPT"
+        qk_base = (*par_base, "-DDECODER_BLOCK_FIXED_T512_PROJ_BLOCKS32",
                    "-DDECODER_BLOCK_FIXED_T512_PROJ_HVX", "-DDECODER_BLOCK_FIXED_T512_PROJ_NO_STAGE",
                    "-DDECODER_BLOCK_FIXED_T512_PROJ_BLOCKED_SOA", "-DDECODER_BLOCK_FIXED_T512_PROJ_PIPELINE",
                    "-DDECODER_BLOCK_FIXED_T512_SCORE_LUT", "-DDECODER_BLOCK_FIXED_T512_QK_INTEGER",
@@ -985,52 +975,14 @@ class BuildContractTest(unittest.TestCase):
                    "-DDECODER_BLOCK_FIXED_T512_QK_WORKSPACE_OPT", "-DDECODER_BLOCK_FIXED_T512_QK_EPILOGUE_OPT",
                    "-DDECODER_BLOCK_FIXED_T512_QK_PIPELINE")
         qk_opt = "-DDECODER_BLOCK_FIXED_T512_QK_VTCM_LUT"
-        av_base = (*t512, "-DDECODER_BLOCK_FIXED_T512_AV_PREFIX", "-DDECODER_BLOCK_FIXED_T512_AV_ZP0",
-                   "-DDECODER_BLOCK_FIXED_T512_AV_BLOCK_LUT", "-DDECODER_BLOCK_FIXED_T512_AV_EPILOGUE_HVX")
-        av_opt = "-DDECODER_BLOCK_FIXED_T512_AV_ROW64_OPT"
-        for ok_flags in ((*rms_base, rms_opt), (*qk_base, qk_opt), (*av_base, av_opt)):
+        for ok_flags in (t512, (*par_base, commit_opt), (*qk_base, qk_opt)):
             res = subprocess.run(
                 ["bash", str(BUILD), str(ROOT / "outside-build"), *ok_flags],
                 text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
             )
             self.assertEqual(res.returncode, 2)
             self.assertIn("under build", res.stdout)
-        for bad_flags in (
-            (*t512, rms_opt),
-            (*t512, qk_opt),
-            (*t512, av_opt),
-            (*av_base, av_opt, "-DDECODER_BLOCK_FIXED_T512_AV_EPILOGUE_OPT"),
-        ):
-            res = subprocess.run(
-                ["bash", str(BUILD), str(ROOT / "outside-build"), *bad_flags],
-                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
-            )
-            self.assertEqual(res.returncode, 2)
-            self.assertIn("usage", res.stdout)
-
-    def test_fixed_t512_r15_commit_and_av_requant_merge_dependencies(self) -> None:
-        t512 = ("-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16", "-DDECODER_BLOCK_FIXED_T512")
-        par_base = (*t512, "-DDECODER_BLOCK_FIXED_T512_PROJ_PRECOMPUTE",
-                    "-DDECODER_BLOCK_FIXED_T512_PROJ_INTEGER",
-                    "-DDECODER_BLOCK_FIXED_T512_PROJ_CACHED",
-                    "-DDECODER_BLOCK_FIXED_T512_PARALLEL_ROWS")
-        commit_opt = "-DDECODER_BLOCK_FIXED_T512_COMMIT_OPT"
-        av_base = (*t512, "-DDECODER_BLOCK_FIXED_T512_AV_PREFIX", "-DDECODER_BLOCK_FIXED_T512_AV_ZP0",
-                   "-DDECODER_BLOCK_FIXED_T512_AV_BLOCK_LUT", "-DDECODER_BLOCK_FIXED_T512_AV_EPILOGUE_HVX")
-        av_merge = "-DDECODER_BLOCK_FIXED_T512_AV_REQUANT_MERGE"
-        for ok_flags in ((*par_base, commit_opt), (*av_base, av_merge)):
-            res = subprocess.run(
-                ["bash", str(BUILD), str(ROOT / "outside-build"), *ok_flags],
-                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
-            )
-            self.assertEqual(res.returncode, 2)
-            self.assertIn("under build", res.stdout)
-        for bad_flags in (
-            (*t512, commit_opt),
-            (*t512, av_merge),
-            (*av_base, av_merge, "-DDECODER_BLOCK_FIXED_T512_AV_EPILOGUE_OPT"),
-            (*av_base, av_merge, "-DDECODER_BLOCK_FIXED_T512_AV_ROW64_OPT"),
-        ):
+        for bad_flags in ((*t512, commit_opt), (*t512, qk_opt)):
             res = subprocess.run(
                 ["bash", str(BUILD), str(ROOT / "outside-build"), *bad_flags],
                 text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,

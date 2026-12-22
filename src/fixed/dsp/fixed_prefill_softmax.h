@@ -38,12 +38,6 @@ void fixed_prefill_av_pack_row(const uint16_t *probability, size_t head, size_t 
 int fixed_prefill_softmax_av_pack(const uint16_t *scores, size_t visible, const uint16_t *table,
                                   size_t entries, int allow_hvx, size_t head, size_t row,
                                   const struct fixed_av_panel *panel, uint16_t *scratch_row);
-#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_VTCM_LUT
-int fixed_prefill_softmax_av_pack_vtcm(const uint16_t *scores, size_t visible, const uint16_t *table,
-                                       size_t entries, int allow_hvx, size_t head, size_t row,
-                                       const struct fixed_av_panel *panel, uint16_t *scratch_row,
-                                       uint16_t *vtcm_scratch);
-#endif
 #endif
 #endif
 

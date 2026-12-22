@@ -173,14 +173,6 @@ void fixed_prefill_av_pack_row(const uint16_t *probability, size_t head, size_t 
     panel->sums[head * FIXED_AV_PANEL_ROWS + row] = sum;
 }
 
-#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_VTCM_LUT
-#if !defined(DECODER_BLOCK_FIXED_T512_SOFTMAX_OPT) || !defined(DECODER_BLOCK_FIXED_T512_AV_PANEL)
-#error "DECODER_BLOCK_FIXED_T512_SOFTMAX_VTCM_LUT requires SOFTMAX_OPT and AV_PANEL"
-#endif
-#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_DIRECT_LOOKUP
-#error "DECODER_BLOCK_FIXED_T512_SOFTMAX_VTCM_LUT requires variable-length LUT (incompatible with DIRECT_LOOKUP)"
-#endif
-#endif
 
 #ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_OPT
 static int fixed_prefill_softmax_av_pack_impl(const uint16_t *scores, size_t visible,
@@ -194,9 +186,6 @@ static int fixed_prefill_softmax_av_pack_impl(const uint16_t *scores, size_t vis
         panel->first > MAX_ROWS - FIXED_AV_PANEL_ROWS || (panel->first % FIXED_AV_PANEL_ROWS) ||
         visible != panel->first + row + 1 || !entries || entries > MAX_DELTA + 1u ||
         table[0] != FIRST_WEIGHT || (entries <= MAX_DELTA && table[entries - 1])) return -1;
-#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_VTCM_LUT
-    if (vtcm_scratch && (((uintptr_t)vtcm_scratch | (uintptr_t)table) & 127)) return -1;
-#endif
 #ifdef __HVX__
     if (allow_hvx && visible >= 64 && entries <= MAX_DELTA &&
         !(((uintptr_t)scores | (uintptr_t)scratch_row) & 127)) {
@@ -217,32 +206,6 @@ static int fixed_prefill_softmax_av_pack_impl(const uint16_t *scores, size_t vis
         const HVX_Vector vtop = Q6_Vh_vsplat_R((int)(int16_t)top);
         const HVX_Vector vlast = Q6_Vh_vsplat_R((int)(int16_t)(entries - 1u));
         uint32_t sum = 0;
-#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_VTCM_LUT
-        if (vtcm_scratch) {
-            HVX_Vector v_esum = Q6_V_vzero();
-            HVX_Vector *const vdst = (HVX_Vector *)vtcm_scratch;
-            const int region_len = (int)(entries * 2u - 1u);
-            const int table_addr = (int)(uintptr_t)table;
-            for (size_t i = 0; i < vectors; ++i) {
-                const HVX_Vector vdelta = Q6_Vuh_vmin_VuhVuh(Q6_Vh_vsub_VhVh(vtop, input[i]), vlast);
-                const HVX_VectorPair d32 = Q6_Wuw_vunpack_Vuh(vdelta);
-                const HVX_VectorPair off = Q6_W_vcombine_VV(
-                    Q6_Vw_vasl_VwR(Q6_V_hi_W(d32), 1),
-                    Q6_Vw_vasl_VwR(Q6_V_lo_W(d32), 1));
-                Q6_vgather_ARMWw(vdst, table_addr, region_len, off);
-                const HVX_Vector evec = Q6_Vh_vdeal_Vh(*vdst);
-                ((HVX_Vector *)scratch_row)[i] = evec;
-                const HVX_VectorPair eu = Q6_Wuw_vunpack_Vuh(evec);
-                v_esum = Q6_Vw_vadd_VwVw(v_esum, Q6_Vw_vadd_VwVw(Q6_V_lo_W(eu), Q6_V_hi_W(eu)));
-            }
-            v_esum = Q6_Vw_vadd_VwVw(v_esum, Q6_V_vror_VR(v_esum, 64));
-            v_esum = Q6_Vw_vadd_VwVw(v_esum, Q6_V_vror_VR(v_esum, 32));
-            v_esum = Q6_Vw_vadd_VwVw(v_esum, Q6_V_vror_VR(v_esum, 16));
-            v_esum = Q6_Vw_vadd_VwVw(v_esum, Q6_V_vror_VR(v_esum, 8));
-            v_esum = Q6_Vw_vadd_VwVw(v_esum, Q6_V_vror_VR(v_esum, 4));
-            sum = (uint32_t)Q6_R_vextract_VR(v_esum, 0);
-        } else
-#endif
         for (size_t i = 0; i < vectors; ++i) {
             uint16_t deltas[64] __attribute__((aligned(128)));
             *(HVX_Vector *)deltas = Q6_Vuh_vmin_VuhVuh(Q6_Vh_vsub_VhVh(vtop, input[i]), vlast);
@@ -328,14 +291,5 @@ int fixed_prefill_softmax_av_pack(const uint16_t *scores, size_t visible, const 
                                               head, row, panel, scratch_row, NULL);
 }
 
-#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_VTCM_LUT
-int fixed_prefill_softmax_av_pack_vtcm(const uint16_t *scores, size_t visible, const uint16_t *table,
-                                       size_t entries, int allow_hvx, size_t head, size_t row,
-                                       const struct fixed_av_panel *panel, uint16_t *scratch_row,
-                                       uint16_t *vtcm_scratch) {
-    return fixed_prefill_softmax_av_pack_impl(scores, visible, table, entries, allow_hvx,
-                                              head, row, panel, scratch_row, vtcm_scratch);
-}
-#endif
 #endif
 #endif

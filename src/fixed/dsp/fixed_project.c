@@ -64,9 +64,6 @@ struct prefill_softmax_job {
     int *status;
 #ifdef DECODER_BLOCK_FIXED_T512_AV_PANEL
     const struct fixed_av_panel *av_panel;
-#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_VTCM_LUT
-    uint16_t *vtcm_scratch;
-#endif
 #endif
 };
 #endif
@@ -212,22 +209,12 @@ static void run_part(const struct job *j, int index, struct part *scratch) {
 #ifdef DECODER_BLOCK_FIXED_T512_AV_PANEL
             if (a->av_panel) {
 #ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_OPT
-#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_VTCM_LUT
-                uint16_t *const sm_slot = a->vtcm_scratch ? (a->vtcm_scratch + (size_t)index * 64u) : NULL;
-                if (fixed_prefill_softmax_av_pack_vtcm(a->scores + at, visible, a->table, a->entries,
-                                                       a->allow_hvx, i / rows, row, a->av_panel,
-                                                       scratch->probability_row, sm_slot)) {
-                    a->status[index] = -1;
-                    break;
-                }
-#else
                 if (fixed_prefill_softmax_av_pack(a->scores + at, visible, a->table, a->entries,
                                                   a->allow_hvx, i / rows, row, a->av_panel,
                                                   scratch->probability_row)) {
                     a->status[index] = -1;
                     break;
                 }
-#endif
 #else
                 if (fixed_prefill_softmax(a->scores + at, visible, a->table, a->entries,
                                           a->allow_hvx, scratch->probability_row)) {
@@ -674,29 +661,5 @@ int fixed_pool_prefill_softmax_av_panel(struct fixed_projector *p, const uint16_
     return 0;
 }
 
-#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_VTCM_LUT
-int fixed_pool_prefill_softmax_av_panel_vtcm(struct fixed_projector *p, const uint16_t *scores,
-                                              const uint16_t *table, size_t entries, int allow_hvx,
-                                              const struct fixed_av_panel *panel,
-                                              uint16_t *vtcm_scratch) {
-    if (!p || !scores || !table || !panel || !panel->bytes || !panel->sums ||
-        ((uintptr_t)panel->bytes & 127) || panel->first % FIXED_AV_PANEL_ROWS ||
-        panel->first > DECODER_BLOCK_BATCH - FIXED_AV_PANEL_ROWS ||
-        !entries || entries > 65536 || table[0] != 32768 ||
-        (entries <= 65535 && table[entries - 1]) ||
-        (vtcm_scratch && (((uintptr_t)vtcm_scratch | (uintptr_t)table) & 127))) return -1;
-    int status[PARTS];
-    const struct prefill_softmax_job softmax = {
-        .scores = scores, .table = table, .entries = entries, .rows = FIXED_AV_PANEL_ROWS,
-        .first = panel->first, .allow_hvx = allow_hvx, .status = status, .av_panel = panel,
-        .vtcm_scratch = vtcm_scratch
-    };
-    const struct job job = {.prefill_softmax = &softmax};
-    if (dispatch(p, &job)) return -1;
-    for (int part = 0; part < PARTS; ++part)
-        if (status[part]) return status[part];
-    return 0;
-}
-#endif
 #endif
 #endif

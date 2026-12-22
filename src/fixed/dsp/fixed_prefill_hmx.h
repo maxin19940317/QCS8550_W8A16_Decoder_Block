@@ -85,15 +85,6 @@ int fixed_prefill_hmx_pack_activation_parallel(struct fixed_prefill_hmx *h,
                                                const uint16_t *input, size_t rows);
 #endif
 #endif
-#ifdef DECODER_BLOCK_FIXED_T512_PROJ_TILE_FUSE
-struct fixed_prefill_project_channel;
-struct project_soa;
-int fixed_prefill_hmx_project_tile_soa(struct fixed_prefill_hmx *h, int op,
-                                       const uint16_t *input, size_t rows,
-                                       struct fixed_encoding out,
-                                       const struct fixed_prefill_project_channel *channel,
-                                       const struct project_soa *soa, uint16_t *codes);
-#endif
 #endif
 #ifdef DECODER_BLOCK_FIXED_T512_PROJ_DIRECT
 struct fixed_prefill_project_channel;
@@ -193,10 +184,6 @@ int fixed_prefill_hmx_av(struct fixed_prefill_hmx *h, const uint16_t *probabilit
                          struct fixed_encoding value_encoding, struct fixed_encoding out,
                          uint16_t *attention);
 
-#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_VTCM_LUT
-uint16_t *fixed_prefill_hmx_softmax_vtcm(struct fixed_prefill_hmx *h, size_t *max_entries_out,
-                                         uint16_t **scratch_out);
-#endif
 
 #ifdef FIXED_PREFILL_HMX_FAKE
 void fixed_prefill_hmx_fake_reset(void);

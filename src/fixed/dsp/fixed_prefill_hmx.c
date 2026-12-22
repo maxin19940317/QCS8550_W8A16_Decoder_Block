@@ -2,25 +2,18 @@
 #if defined(DECODER_BLOCK_FIXED_HMX_PROJ) && defined(DECODER_BLOCK_FIXED_T512_PROJ_BLOCKS32)
 #error "DECODER_BLOCK_FIXED_HMX_PROJ is incompatible with DECODER_BLOCK_FIXED_T512_PROJ_BLOCKS32"
 #endif
-#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC) && \
-    defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_ASYNC)
+#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC) && 0
 #error "PROJ_WEIGHT_DMA_SYNC and PROJ_WEIGHT_DMA_ASYNC are mutually exclusive"
 #endif
-#if (defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC) || \
-     defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_ASYNC)) && \
-    (!defined(DECODER_BLOCK_FIXED_T512_PROJ_PIPELINE) || !defined(DECODER_BLOCK_FIXED_T512_PROJ_BLOCKS32))
+#if (defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC)) && (!defined(DECODER_BLOCK_FIXED_T512_PROJ_PIPELINE) || !defined(DECODER_BLOCK_FIXED_T512_PROJ_BLOCKS32))
 #error "PROJ_WEIGHT_DMA requires PROJ_PIPELINE and PROJ_BLOCKS32"
 #endif
 #ifdef DECODER_BLOCK_FIXED_T512_AV_PANEL
 #include "fixed_prefill_softmax.h"
 #endif
 #include "fixed_profile.h"
-#if defined(DECODER_BLOCK_FIXED_T512_QK_INTEGER) || defined(DECODER_BLOCK_FIXED_T512_PROJ_DIRECT) || \
-    defined(DECODER_BLOCK_FIXED_T512_PROJ_TILE_FUSE) || defined(DECODER_BLOCK_FIXED_T512_PROJ_PIPELINE)
+#if defined(DECODER_BLOCK_FIXED_T512_QK_INTEGER) || defined(DECODER_BLOCK_FIXED_T512_PROJ_DIRECT) || defined(DECODER_BLOCK_FIXED_T512_PROJ_PIPELINE)
 #include "fixed_prefill_kernels.h"
-#endif
-#ifdef DECODER_BLOCK_FIXED_T512_PROJ_TILE_FUSE
-#include "fixed_prefill_soa.h"
 #endif
 #if defined(DECODER_BLOCK_FIXED_T512_QK_PIPELINE) || defined(DECODER_BLOCK_FIXED_T512_PROJ_ACT_PARALLEL)
 #include "fixed_project.h"
@@ -32,15 +25,6 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-
-#ifndef DECODER_BLOCK_FIXED_T512_PROJ_COPY_VECTORS
-#define DECODER_BLOCK_FIXED_T512_PROJ_COPY_VECTORS 4
-#endif
-#if DECODER_BLOCK_FIXED_T512_PROJ_COPY_VECTORS != 2 && \
-    DECODER_BLOCK_FIXED_T512_PROJ_COPY_VECTORS != 4 && \
-    DECODER_BLOCK_FIXED_T512_PROJ_COPY_VECTORS != 8
-#error "projection copy batch must contain 2, 4 or 8 vectors"
-#endif
 
 enum { TILE = 32, ALIGN = 128, MAX_WIDTH = 4864, MAX_OUTPUTS = 4864 };
 enum { ATTENTION_ROWS = 64, ATTENTION_HEADS = 14, ATTENTION_GROUPS = 2,
@@ -86,20 +70,9 @@ static int multiply_size(size_t a, size_t b, size_t *result) {
 #if !defined(FIXED_PREFILL_HMX_FAKE) || defined(FIXED_PREFILL_HMX_PLAN_TEST)
 struct fixed_hmx_vtcm_plan {
     size_t config_at, grouped_at, grouped_stride, grouped_tiles, bytes;
-#ifdef DECODER_BLOCK_FIXED_T512_PROJ_QKVO_VTCM
-    size_t qkvo_at[4];
-#endif
-#ifdef DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_ASYNC
-    size_t weight_slot1_at;
-#endif
 #ifdef DECODER_BLOCK_FIXED_T512_SWIGLU_VTCM_LUT
     size_t swiglu_lut_at;
     size_t swiglu_scratch_at;
-#endif
-#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_VTCM_LUT
-    size_t softmax_lut_at;
-    size_t softmax_scratch_at;
-    size_t softmax_max_entries;
 #endif
 #ifdef DECODER_BLOCK_FIXED_T512_QK_VTCM_LUT
     size_t qk_lut_at;
@@ -125,24 +98,6 @@ static int plan_hmx_vtcm(size_t config_bytes, size_t grouped_tiles,
     additional = (grouped_tiles - 1) * stride;
     if (grouped_at > SIZE_MAX - additional || grouped_at + additional > UINT32_MAX) return -1;
     size_t total = grouped_at + additional;
-#ifdef DECODER_BLOCK_FIXED_T512_PROJ_QKVO_VTCM
-    if (align_size(total, ACT_TILE, &total)) return -1;
-    for (int op = FIXED_PREFILL_Q; op <= FIXED_PREFILL_O; ++op) {
-        size_t op_bytes;
-        if (multiply_size((size_t)required_widths[op], (size_t)required_outputs[op], &op_bytes))
-            return -1;
-        if (total > SIZE_MAX - op_bytes || total + op_bytes > UINT32_MAX) return -1;
-        plan->qkvo_at[op] = total;
-        total += op_bytes;
-    }
-#endif
-#ifdef DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_ASYNC
-    const size_t slot1_bytes = (size_t)(MAX_WIDTH / TILE) * WEIGHT_TILE;
-    if (align_size(total, ACT_TILE, &total)) return -1;
-    if (total > SIZE_MAX - slot1_bytes || total + slot1_bytes > UINT32_MAX) return -1;
-    plan->weight_slot1_at = total;
-    total += slot1_bytes;
-#endif
 #ifdef DECODER_BLOCK_FIXED_T512_SWIGLU_VTCM_LUT
     const size_t swiglu_lut_bytes = (size_t)65536 * sizeof(uint16_t);
     const size_t swiglu_scratch_bytes = (size_t)4 * 128;
@@ -153,19 +108,6 @@ static int plan_hmx_vtcm(size_t config_bytes, size_t grouped_tiles,
     total += swiglu_lut_bytes;
     plan->swiglu_scratch_at = total;
     total += swiglu_scratch_bytes;
-#endif
-#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_VTCM_LUT
-    const size_t softmax_max_entries = 16384u;
-    const size_t softmax_lut_bytes = softmax_max_entries * sizeof(uint16_t);
-    const size_t softmax_scratch_bytes = (size_t)4 * 128;
-    if (align_size(total, 128, &total)) return -1;
-    if (total > SIZE_MAX - (softmax_lut_bytes + softmax_scratch_bytes) ||
-        total + softmax_lut_bytes + softmax_scratch_bytes > UINT32_MAX) return -1;
-    plan->softmax_lut_at = total;
-    plan->softmax_max_entries = softmax_max_entries;
-    total += softmax_lut_bytes;
-    plan->softmax_scratch_at = total;
-    total += softmax_scratch_bytes;
 #endif
 #ifdef DECODER_BLOCK_FIXED_T512_QK_VTCM_LUT
     const size_t qk_lut_bytes = (size_t)32768 * sizeof(uint16_t);
@@ -280,9 +222,7 @@ static uint16_t mix_add_code(uint16_t a, struct fixed_encoding ea, int64_t ia,
      !defined(DECODER_BLOCK_FIXED_T512_QK_SCORE_FUSE))
 #error "QK VTCM LUT requires QK_PIPELINE, QK_BLOCK_LUT and QK_SCORE_FUSE"
 #endif
-#if defined(DECODER_BLOCK_FIXED_T512_AV_ROW64_OPT) && \
-    (!defined(DECODER_BLOCK_FIXED_T512_AV_EPILOGUE_HVX) || !defined(DECODER_BLOCK_FIXED_T512_AV_BLOCK_LUT) || \
-     !defined(DECODER_BLOCK_FIXED_T512_AV_ZP0) || !defined(DECODER_BLOCK_FIXED_T512_AV_PREFIX))
+#if 0 && (!defined(DECODER_BLOCK_FIXED_T512_AV_EPILOGUE_HVX) || !defined(DECODER_BLOCK_FIXED_T512_AV_BLOCK_LUT) || !defined(DECODER_BLOCK_FIXED_T512_AV_ZP0) || !defined(DECODER_BLOCK_FIXED_T512_AV_PREFIX))
 #error "AV_ROW64_OPT requires AV_EPILOGUE_HVX, AV_BLOCK_LUT, AV_ZP0 and AV_PREFIX"
 #endif
 
@@ -397,8 +337,7 @@ struct fake_op {
     int32_t *row_sums;
 };
 
-#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC) || \
-    defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_ASYNC)
+#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC)
 enum fixed_hmx_dma_state {
     FIXED_HMX_DMA_IDLE = 0,
     FIXED_HMX_DMA_INFLIGHT = 1,
@@ -728,23 +667,6 @@ int fixed_prefill_hmx_project_blocks_stream(struct fixed_prefill_hmx *h, int op,
     return cb_ctx && fake_stream_fail_after == published ? -1 : 0;
 }
 #endif
-#ifdef DECODER_BLOCK_FIXED_T512_PROJ_TILE_FUSE
-int fixed_prefill_hmx_project_tile_soa(struct fixed_prefill_hmx *h, int op,
-                                       const uint16_t *input, size_t rows,
-                                       struct fixed_encoding out,
-                                       const struct fixed_prefill_project_channel *channel,
-                                       const struct project_soa *soa, uint16_t *codes) {
-    const int32_t *blocks = NULL;
-    if (!soa || !codes || fixed_prefill_hmx_project_blocks(h, op, input, rows, &blocks)) return -1;
-    const size_t outputs = (size_t)h->op[op].outputs;
-    uint16_t *stage = malloc(rows * outputs * sizeof(*stage));
-    if (!stage) return -1;
-    const int rc = fixed_prefill_project_blocks_prepared(blocks, rows, outputs, out, channel,
-                                                         stage, rows * outputs, codes);
-    free(stage);
-    return rc;
-}
-#endif
 #endif
 
 #ifdef DECODER_BLOCK_FIXED_T512_PROJ_DIRECT
@@ -916,8 +838,7 @@ static int av_backend(struct fixed_prefill_hmx *h, const uint16_t *probability,
 #include <hexagon_types.h>
 #include <hexkl_micro.h>
 #include <hvx_hexagon_protos.h>
-#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC) || \
-    defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_ASYNC)
+#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC)
 #include <hexagon_protos.h>
 #include <qurt_memory.h>
 #endif
@@ -928,8 +849,7 @@ struct fixed_hmx_op {
     int width, outputs;
 };
 
-#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC) || \
-    defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_ASYNC)
+#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC)
 enum fixed_hmx_dma_state {
     FIXED_HMX_DMA_IDLE = 0,
     FIXED_HMX_DMA_INFLIGHT = 1,
@@ -972,8 +892,7 @@ struct fixed_prefill_hmx {
 #endif
     struct fixed_hmx_op op[FIXED_PREFILL_OPS];
     struct fixed_hmx_vtcm_plan vtcm_plan;
-#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC) || \
-    defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_ASYNC)
+#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC)
     uint8_t *dma_desc;
     enum fixed_hmx_dma_state dma_state;
 #endif
@@ -1050,8 +969,7 @@ static int prepare(struct fixed_hmx_op *op, const int8_t *weights, int width, in
                                               column, g, 0, TILE);
     }
     free(column);
-#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC) || \
-    defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_ASYNC)
+#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC)
     if (!rc && qurt_mem_cache_clean((qurt_addr_t)op->tiles, tile_bytes,
                                     QURT_MEM_CACHE_FLUSH, QURT_MEM_DCACHE))
         rc = -1;
@@ -1062,8 +980,7 @@ static int prepare(struct fixed_hmx_op *op, const int8_t *weights, int width, in
 int fixed_prefill_hmx_faulted(const struct fixed_prefill_hmx *h) {
     if (!h) return 0;
     if (h->lifecycle == FIXED_HMX_CLEANUP_PENDING) return 1;
-#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC) || \
-    defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_ASYNC)
+#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC)
     if (h->dma_state == FIXED_HMX_DMA_FAILED_UNDRAINED) return 1;
 #endif
     return 0;
@@ -1081,8 +998,7 @@ size_t fixed_prefill_hmx_vtcm_bytes(const struct fixed_prefill_hmx *h) {
 // resources or losing the sole owner `h`. Returns 0 only when DM0 is proven IDLE.
 int fixed_prefill_hmx_prepare_destroy(struct fixed_prefill_hmx *h) {
     if (!h) return 0;
-#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC) || \
-    defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_ASYNC)
+#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC)
     if (h->dma_state == FIXED_HMX_DMA_INFLIGHT) {
         const uint32_t st = (uint32_t)Q6_R_dmwait();
         __asm__ volatile("" ::: "memory");
@@ -1128,8 +1044,7 @@ int fixed_prefill_hmx_destroy(struct fixed_prefill_hmx *h) {
 #endif
         h->powered = 0;
     }
-#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC) || \
-    defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_ASYNC)
+#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC)
     free(h->dma_desc);
     h->dma_desc = NULL;
 #endif
@@ -1236,14 +1151,7 @@ int fixed_prefill_hmx_create(const int8_t *const weights[FIXED_PREFILL_OPS],
     if (!h->context) goto failed;
     h->vtcm = HAP_compute_res_attr_get_vtcm_ptr(&attr);
     if (!h->vtcm) goto failed;
-#ifdef DECODER_BLOCK_FIXED_T512_PROJ_QKVO_VTCM
-    for (int op = FIXED_PREFILL_Q; op <= FIXED_PREFILL_O; ++op) {
-        const size_t bytes = (size_t)h->op[op].width * (size_t)h->op[op].outputs;
-        memcpy(h->vtcm + h->vtcm_plan.qkvo_at[op], h->op[op].tiles, bytes);
-    }
-#endif
-#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC) || \
-    defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_ASYNC)
+#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC)
     /* V73 hardware rule (verified on QCS8550 unsigned PD): DM0 descriptors must reside
      * in 32B-aligned L2-cached heap/DDR, never in VTCM. */
     h->dma_desc = aligned_allocate(64, 2 * 64);
@@ -1265,8 +1173,7 @@ failed:
 
 int fixed_prefill_hmx_lock(struct fixed_prefill_hmx *h) {
     if (!h || h->lifecycle != FIXED_HMX_READY || h->locked || !h->context || !h->vtcm) return -1;
-#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC) || \
-    defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_ASYNC)
+#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC)
     if (h->dma_state != FIXED_HMX_DMA_IDLE) return -1;
 #endif
     if (HAP_compute_res_hmx_lock(h->context)) return -1;
@@ -1477,11 +1384,6 @@ int fixed_prefill_hmx_project_blocks(struct fixed_prefill_hmx *h, int op,
     int32_t *target = (int32_t *)h->sum;
     for (int tile = 0; tile < outputs / TILE; ++tile) {
         int weight_base = WEIGHT_AT;
-#ifdef DECODER_BLOCK_FIXED_T512_PROJ_QKVO_VTCM
-        if (op <= FIXED_PREFILL_O) {
-            weight_base = (int)(h->vtcm_plan.qkvo_at[op] + (size_t)tile * chunk);
-        } else
-#endif
         {
             const uint8_t *weights = h->op[op].tiles + (size_t)tile * chunk;
             for (size_t i = 0; i < chunk / sizeof(HVX_Vector); ++i)
@@ -1547,8 +1449,7 @@ int fixed_prefill_hmx_pack_activation_parallel(struct fixed_prefill_hmx *h,
         fixed_prefill_hmx_projection_end(h);
         return -1;
     }
-#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC) || \
-    defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_ASYNC)
+#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC)
     // R11-P1-02: Never touch VTCM or dispatch pack workers on a faulted/non-IDLE DMA engine.
     if (h->dma_state != FIXED_HMX_DMA_IDLE) {
         fixed_prefill_hmx_projection_end(h);
@@ -1591,8 +1492,7 @@ int fixed_prefill_hmx_pack_activation_parallel(struct fixed_prefill_hmx *h,
     return 0;
 }
 #endif
-#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC) || \
-    defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_ASYNC)
+#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC)
 static inline void dma_kick_weight_tile(struct fixed_prefill_hmx *h,
                                         volatile hexagon_udma_descriptor_type0_t *desc,
                                         const uint8_t *src, uint8_t *dst, size_t bytes) {
@@ -1632,8 +1532,7 @@ int fixed_prefill_hmx_project_blocks_stream(struct fixed_prefill_hmx *h, int op,
         fixed_prefill_hmx_projection_end(h);
         return -1;
     }
-#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC) || \
-    defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_ASYNC)
+#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC)
     if (h->dma_state != FIXED_HMX_DMA_IDLE) {
         fixed_prefill_hmx_projection_end(h);
         return -1;
@@ -1683,50 +1582,10 @@ int fixed_prefill_hmx_project_blocks_stream(struct fixed_prefill_hmx *h, int op,
     const int total_tiles = outputs / TILE;
     const int chunk_tiles = PROJ_PIPE_CHUNK_COLS / TILE;
     int chunk_start = 0;
-#ifdef DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_ASYNC
-    const int dma_slots[2] = {WEIGHT_AT, (int)h->vtcm_plan.weight_slot1_at};
-    volatile hexagon_udma_descriptor_type0_t *const dma_descs[2] = {
-        (volatile hexagon_udma_descriptor_type0_t *)h->dma_desc,
-        (volatile hexagon_udma_descriptor_type0_t *)(h->dma_desc + 64),
-    };
-    int dma_inflight_slot = -1;
-    int dma_resident = 0;
-#ifdef DECODER_BLOCK_FIXED_T512_PROJ_QKVO_VTCM
-    dma_resident = (op <= FIXED_PREFILL_O);
-#endif
-    if (!dma_resident && total_tiles > 0) {
-        PROJ_MEASURE_START(kick0_mark);
-        dma_kick_weight_tile(h, dma_descs[0], h->op[op].tiles, h->vtcm + dma_slots[0], chunk);
-        dma_inflight_slot = 0;
-        PROJ_MEASURE_END(PROJ_WEIGHT_COPY, kick0_mark);
-    }
-#endif
     for (int tile = 0; tile < total_tiles; ++tile) {
         int weight_base = WEIGHT_AT;
-#ifdef DECODER_BLOCK_FIXED_T512_PROJ_QKVO_VTCM
-        if (op <= FIXED_PREFILL_O) {
-            weight_base = (int)(h->vtcm_plan.qkvo_at[op] + (size_t)tile * chunk);
-        } else
-#endif
         {
-#ifdef DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_ASYNC
-            const int cur = tile & 1;
-            const int nxt = cur ^ 1;
-            PROJ_MEASURE_START(copy_mark);
-            const int wait_rc = dma_wait_weight_tile(h, dma_descs[cur]);
-            if (wait_rc) {
-                PROJ_MEASURE_END(PROJ_WEIGHT_COPY, copy_mark);
-                goto stream_fail;
-            }
-            dma_inflight_slot = -1;
-            if (tile + 1 < total_tiles) {
-                dma_kick_weight_tile(h, dma_descs[nxt], h->op[op].tiles + (size_t)(tile + 1) * chunk,
-                                     h->vtcm + dma_slots[nxt], chunk);
-                dma_inflight_slot = nxt;
-            }
-            PROJ_MEASURE_END(PROJ_WEIGHT_COPY, copy_mark);
-            weight_base = dma_slots[cur];
-#elif defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC)
+#if defined(DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC)
             const uint8_t *weights = h->op[op].tiles + (size_t)tile * chunk;
             volatile hexagon_udma_descriptor_type0_t *const desc0 =
                 (volatile hexagon_udma_descriptor_type0_t *)h->dma_desc;
@@ -1741,36 +1600,8 @@ int fixed_prefill_hmx_project_blocks_stream(struct fixed_prefill_hmx *h, int op,
 #else
             const uint8_t *weights = h->op[op].tiles + (size_t)tile * chunk;
             PROJ_MEASURE_START(copy_mark);
-#ifdef DECODER_BLOCK_FIXED_T512_PROJ_COPY4
-            // Packed widths are multiples of 32: chunk is a multiple of 1024 bytes.
-            HVX_Vector *const dst = (HVX_Vector *)(h->vtcm + WEIGHT_AT);
-            const HVX_Vector *const src = (const HVX_Vector *)weights;
-            for (size_t i = 0; i < chunk / sizeof(HVX_Vector); i += DECODER_BLOCK_FIXED_T512_PROJ_COPY_VECTORS) {
-                const HVX_Vector v0 = src[i], v1 = src[i + 1];
-#if DECODER_BLOCK_FIXED_T512_PROJ_COPY_VECTORS >= 4
-                const HVX_Vector v2 = src[i + 2], v3 = src[i + 3];
-#endif
-#if DECODER_BLOCK_FIXED_T512_PROJ_COPY_VECTORS == 8
-                const HVX_Vector v4 = src[i + 4], v5 = src[i + 5];
-                const HVX_Vector v6 = src[i + 6], v7 = src[i + 7];
-#endif
-                dst[i] = v0;
-                dst[i + 1] = v1;
-#if DECODER_BLOCK_FIXED_T512_PROJ_COPY_VECTORS >= 4
-                dst[i + 2] = v2;
-                dst[i + 3] = v3;
-#endif
-#if DECODER_BLOCK_FIXED_T512_PROJ_COPY_VECTORS == 8
-                dst[i + 4] = v4;
-                dst[i + 5] = v5;
-                dst[i + 6] = v6;
-                dst[i + 7] = v7;
-#endif
-            }
-#else
             for (size_t i = 0; i < chunk / sizeof(HVX_Vector); ++i)
                 ((HVX_Vector *)(h->vtcm + WEIGHT_AT))[i] = ((const HVX_Vector *)weights)[i];
-#endif
             PROJ_MEASURE_END(PROJ_WEIGHT_COPY, copy_mark);
 #endif
         }
@@ -1809,164 +1640,8 @@ int fixed_prefill_hmx_project_blocks_stream(struct fixed_prefill_hmx *h, int op,
     }
     return 0;
 stream_fail:
-#ifdef DECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_ASYNC
-    if (dma_inflight_slot >= 0 && h->dma_state == FIXED_HMX_DMA_INFLIGHT) {
-        (void)dma_wait_weight_tile(h, dma_descs[dma_inflight_slot]);
-        dma_inflight_slot = -1;
-    }
-#endif
     fixed_prefill_hmx_projection_end(h);
     return -1;
-}
-#endif
-#ifdef DECODER_BLOCK_FIXED_T512_PROJ_TILE_FUSE
-static __attribute__((noinline)) int project_tile_soa_rows(
-        const HVX_Vector *low_vtcm, const HVX_Vector *high_vtcm,
-        size_t rows_per_tile, size_t outputs, struct fixed_encoding out,
-        const struct fixed_prefill_project_channel *channel_col,
-        const struct project_soa *soa, size_t col, uint16_t *codes_base) {
-    const HVX_Vector zero = Q6_V_vsplat_R(0);
-    const HVX_Vector limit = Q6_V_vsplat_R(1 << 22);
-    const HVX_Vector neg_limit = Q6_V_vsplat_R(-(1 << 22));
-    const HVX_Vector bias = Q6_V_vsplat_R((int)UINT32_C(0x80800000));
-    const HVX_Vector offset = Q6_V_vsplat_R(-out.offset);
-    const HVX_Vector max_code = Q6_V_vsplat_R(65535);
-    const HVX_Vector margin = Q6_V_vsplat_R(4096);
-    const HVX_Vector correction = *(const HVX_Vector *)(soa->correction + col);
-    const HVX_Vector vm0 = *(const HVX_Vector *)(soa->m0 + col);
-    const HVX_Vector vm1 = *(const HVX_Vector *)(soa->m1 + col);
-    const HVX_Vector vm2 = *(const HVX_Vector *)(soa->m2 + col);
-    const HVX_VectorPred vvalid = Q6_Q_vcmp_gt_VwVw(*(const HVX_Vector *)(soa->valid + col), zero);
-    for (size_t row = 0; row < rows_per_tile; ++row) {
-#ifdef FIXED_PREFILL_HMX_SWAP_PLANES
-        const HVX_Vector p = Q6_Vw_vadd_VwVw(low_vtcm[row], Q6_Vw_vasr_VwR(high_vtcm[row], 8));
-#else
-        const HVX_Vector p = Q6_Vw_vadd_VwVw(high_vtcm[row], Q6_Vw_vasr_VwR(low_vtcm[row], 8));
-#endif
-        const HVX_Vector block = Q6_Vw_vadd_VwVw(p, correction);
-        HVX_VectorPred good = Q6_Q_and_QQ(vvalid, Q6_Q_vcmp_eq_VwVw(block, Q6_Vw_vadd_VwVw_sat(p, correction)));
-        good = Q6_Q_and_QQ(good, Q6_Q_vcmp_gt_VwVw(block, neg_limit));
-        good = Q6_Q_and_QQ(good, Q6_Q_vcmp_gt_VwVw(limit, block));
-        const HVX_VectorPair p0 = Q6_W_vmpye_VwVuh(block, vm0);
-        const HVX_VectorPair p1 = Q6_W_vmpye_VwVuh(block, vm1);
-        const HVX_Vector lo0 = Q6_V_vor_VV(Q6_Vuw_vlsr_VuwR(Q6_V_lo_W(p0), 16),
-                                           Q6_Vw_vasl_VwR(Q6_V_hi_W(p0), 16));
-        const HVX_Vector lo1 = Q6_V_vor_VV(Q6_Vuw_vlsr_VuwR(Q6_V_lo_W(p1), 16),
-                                           Q6_Vw_vasl_VwR(Q6_V_hi_W(p1), 16));
-        HVX_Vector low = Q6_Vw_vadd_VwVw(lo0, Q6_Vw_vasl_VwR(lo1, 16));
-        HVX_Vector high = Q6_Vw_vadd_VwVw(Q6_Vw_vasr_VwR(Q6_V_hi_W(p0), 16),
-                                           Q6_Vw_vasl_VwR(Q6_Vw_vasr_VwR(Q6_V_hi_W(p1), 16), 16));
-        high = Q6_Vw_vadd_VwVw(high, Q6_Vuw_vlsr_VuwR(lo1, 16));
-        high = Q6_Vw_vadd_VwVw(high, Q6_V_vand_QR(Q6_Q_vcmp_gt_VuwVuw(lo0, low), 1));
-        high = Q6_Vw_vadd_VwVw(high, Q6_Vw_vmpyie_VwVuh(block, vm2));
-        const HVX_Vector unbiased = low;
-        low = Q6_Vw_vadd_VwVw(low, bias);
-        high = Q6_Vw_vadd_VwVw(high, Q6_V_vand_QR(Q6_Q_vcmp_gt_VuwVuw(unbiased, low), 1));
-        const HVX_Vector error = Q6_Vw_vadd_VwVw(Q6_Vw_vabs_Vw(block), margin);
-        good = Q6_Q_and_QQ(good, Q6_Q_vcmp_gt_VuwVuw(low, error));
-        good = Q6_Q_and_QQ(good, Q6_Q_vcmp_gt_VuwVuw(Q6_Vw_vsub_VwVw(zero, low), error));
-        HVX_Vector bad = Q6_V_vand_QR(Q6_Q_not_Q(good), -1);
-        bad = Q6_V_vor_VV(bad, Q6_V_vror_VR(bad, 64));
-        bad = Q6_V_vor_VV(bad, Q6_V_vror_VR(bad, 32));
-        bad = Q6_V_vor_VV(bad, Q6_V_vror_VR(bad, 16));
-        bad = Q6_V_vor_VV(bad, Q6_V_vror_VR(bad, 8));
-        bad = Q6_V_vor_VV(bad, Q6_V_vror_VR(bad, 4));
-        uint16_t *dst = codes_base + row * outputs;
-        if (Q6_R_vextract_VR(bad, 0)) {
-            int32_t partial_tmp[TILE] __attribute__((aligned(128)));
-            uint16_t scratch[TILE];
-            *(HVX_Vector *)partial_tmp = p;
-            if (fixed_prefill_project_blocks_prepared(partial_tmp, 1, TILE, out, channel_col,
-                                                      scratch, TILE, dst)) return -1;
-        } else {
-            const HVX_Vector result = Q6_Vw_vmin_VwVw(max_code,
-                Q6_Vw_vmax_VwVw(zero, Q6_Vw_vadd_VwVw(high, offset)));
-            const HVX_Vector packed = Q6_Vuh_vpack_VwVw_sat(result, result);
-            memcpy(dst, &packed, TILE * sizeof(*dst));
-        }
-    }
-    return 0;
-}
-
-int fixed_prefill_hmx_project_tile_soa(struct fixed_prefill_hmx *h, int op,
-                                       const uint16_t *input, size_t rows,
-                                       struct fixed_encoding out,
-                                       const struct fixed_prefill_project_channel *channel,
-                                       const struct project_soa *soa, uint16_t *codes) {
-    if (!h || h->lifecycle != FIXED_HMX_READY || !h->locked || op < 0 || op >= FIXED_PREFILL_OPS ||
-        !input || !channel || !soa || !soa->memory || channel != soa->channels || !codes ||
-        !valid_projection_rows(op, rows) || ((uintptr_t)input & (ALIGN - 1)) ||
-        out.offset > 0 || out.offset < -65535 || !isfinite(out.scale) || !(out.scale > 0.0) ||
-        !isfinite(out.scale * (double)(-out.offset > 65535 + out.offset ? -out.offset : 65535 + out.offset))) {
-        fixed_prefill_hmx_projection_end(h);
-        return -1;
-    }
-    uint64_t bound;
-    if (!project_blocks32_bound(h->op[op].width, &bound)) {
-        fixed_prefill_hmx_projection_end(h);
-        return -1;
-    }
-    const int width = h->op[op].width, outputs = h->op[op].outputs;
-    if ((size_t)outputs != soa->outputs || outputs % TILE) {
-        fixed_prefill_hmx_projection_end(h);
-        return -1;
-    }
-    const size_t chunk = (size_t)width / TILE * WEIGHT_TILE;
-    size_t activation[FIXED_PREFILL_FFN_TILES] = {0};
-    size_t tiles = 1, rows_per_tile = rows;
-#ifdef DECODER_BLOCK_FIXED_T512_FFN_GROUP
-    if (rows > FIXED_PREFILL_ROWS) {
-        tiles = FIXED_PREFILL_FFN_TILES;
-        rows_per_tile = FIXED_PREFILL_ROWS;
-        for (size_t tile = 1; tile < tiles; ++tile)
-            activation[tile] = h->vtcm_plan.grouped_at +
-                               (tile - 1) * h->vtcm_plan.grouped_stride;
-    }
-#endif
-    const int reuse_activation = h->projection_reuse && h->projection_activation == input &&
-                                 h->projection_width == width &&
-                                 h->projection_rows == rows;
-    if (!reuse_activation) {
-        for (size_t tile = 0; tile < tiles; ++tile)
-            load_activation(h->vtcm + activation[tile],
-                            input + tile * rows_per_tile * width, width, rows_per_tile);
-        if (h->projection_reuse) {
-            h->projection_activation = input;
-            h->projection_width = width;
-            h->projection_rows = rows;
-        }
-    }
-    for (int tile = 0; tile < outputs / TILE; ++tile) {
-        const uint8_t *weights = h->op[op].tiles + (size_t)tile * chunk;
-        for (size_t i = 0; i < chunk / sizeof(HVX_Vector); ++i)
-            ((HVX_Vector *)(h->vtcm + WEIGHT_AT))[i] = ((const HVX_Vector *)weights)[i];
-        const size_t col = (size_t)tile * TILE;
-        for (size_t block = 0; block < tiles; ++block) {
-            for (int plane = 0; plane < 2; ++plane) {
-                const int offset = (int)activation[block] + (plane ? HI_AT : LO_AT);
-                hexkl_micro_hmx_acc_clear_int32();
-                for (int k = 0; k < width / TILE; ++k)
-                    if (hexkl_micro_hmx_mm_u8i8(h->vtcm, offset + k * ACT_TILE,
-                                                WEIGHT_AT + k * WEIGHT_TILE)) {
-                        fixed_prefill_hmx_projection_end(h);
-                        return -1;
-                    }
-                if (hexkl_micro_hmx_acc_read_int32(h->vtcm, CONFIG_AT,
-                                                   RESULT_AT + plane * RESULT_BYTES)) {
-                    fixed_prefill_hmx_projection_end(h);
-                    return -1;
-                }
-            }
-            if (project_tile_soa_rows((const HVX_Vector *)(h->vtcm + RESULT_AT),
-                                      (const HVX_Vector *)(h->vtcm + RESULT_AT + RESULT_BYTES),
-                                      rows_per_tile, (size_t)outputs, out, channel + col, soa, col,
-                                      codes + block * rows_per_tile * (size_t)outputs + col)) {
-                fixed_prefill_hmx_projection_end(h);
-                return -1;
-            }
-        }
-    }
-    return 0;
 }
 #endif
 #endif
@@ -2345,11 +2020,7 @@ static int av_lut_row(struct fixed_prefill_hmx *h, const int32_t *low, const int
     if (pe.offset == 0 && probability_sum <= 65536 &&
         isfinite(multiplier) && multiplier > 0.0 && multiplier <= 1.0 &&
         out.offset >= -65535 && out.offset <= 0) {
-#ifdef DECODER_BLOCK_FIXED_T512_AV_EPILOGUE_OPT
-        const uint64_t mult = hoisted_mult;
-#else
         const uint64_t mult = (uint64_t)floor(multiplier * 0x1p40);
-#endif
         if (mult && mult <= (UINT64_C(1) << 40)) {
             const HVX_Vector *low_vectors = (const HVX_Vector *)low;
             const HVX_Vector *high_vectors = (const HVX_Vector *)high;
@@ -2485,7 +2156,7 @@ static int av_lut_row(struct fixed_prefill_hmx *h, const int32_t *low, const int
 }
 #endif
 
-#if defined(DECODER_BLOCK_FIXED_T512_AV_ROW64_OPT) && defined(__HVX__) && !defined(FIXED_PREFILL_AV_LUT_STATS)
+#if 0 && defined(__HVX__) && !defined(FIXED_PREFILL_AV_LUT_STATS)
 static __attribute__((noinline)) void av_row64_lane_repair(
         HVX_Vector block, HVX_VectorPred good, double multiplier,
         struct fixed_encoding out, uint16_t *dst) {
@@ -2538,55 +2209,6 @@ static void av_epilogue_hvx_tile_rows(
                         Q6_Q_vcmp_eq_VwVw(vhi, Q6_Vw_vasr_VwR(vhi_sh, 8)),
                         Q6_Q_vcmp_eq_VwVw(raw, Q6_Vw_vadd_VwVw_sat(vlo, vhi_sh)));
                     ovf = Q6_Q_and_QQ(ovf, Q6_Q_vcmp_eq_VwVw(centered, Q6_Vw_vadd_VwVw_sat(raw, vcorr)));
-#ifdef DECODER_BLOCK_FIXED_T512_AV_REQUANT_MERGE
-                    const HVX_Vector block = Q6_Vw_vasr_VwR(centered, 8);
-                    HVX_VectorPred good = Q6_Q_and_QQ(ovf, Q6_Q_and_QQ(Q6_Q_vcmp_gt_VwVw(block, neg_limit),
-                                                                       Q6_Q_vcmp_gt_VwVw(limit, block)));
-                    const HVX_VectorPair p0 = Q6_W_vmpye_VwVuh(block, vm0);
-                    const HVX_VectorPair p1 = Q6_W_vmpye_VwVuh(block, vm1);
-                    const HVX_Vector lo0 = Q6_V_vor_VV(Q6_Vuw_vlsr_VuwR(Q6_V_lo_W(p0), 16),
-                                                       Q6_Vw_vasl_VwR(Q6_V_hi_W(p0), 16));
-                    const HVX_Vector lo1 = Q6_V_vor_VV(Q6_Vuw_vlsr_VuwR(Q6_V_lo_W(p1), 16),
-                                                       Q6_Vw_vasl_VwR(Q6_V_hi_W(p1), 16));
-                    HVX_Vector low32 = Q6_Vw_vadd_VwVw(lo0, Q6_Vw_vasl_VwR(lo1, 16));
-                    HVX_Vector high32 = Q6_Vw_vadd_VwVw(Q6_Vw_vasr_VwR(Q6_V_hi_W(p0), 16),
-                                                        Q6_Vw_vasl_VwR(Q6_Vw_vasr_VwR(Q6_V_hi_W(p1), 16), 16));
-                    high32 = Q6_Vw_vadd_VwVw(high32, Q6_Vuw_vlsr_VuwR(lo1, 16));
-                    high32 = Q6_Vw_vadd_VwVw(high32, Q6_V_vand_QR(Q6_Q_vcmp_gt_VuwVuw(lo0, low32), 1));
-                    high32 = Q6_Vw_vadd_VwVw(high32, Q6_Vw_vmpyie_VwVuh(block, vm2));
-                    const HVX_Vector unbiased = low32;
-                    low32 = Q6_Vw_vadd_VwVw(low32, bias);
-                    high32 = Q6_Vw_vadd_VwVw(high32, Q6_V_vand_QR(Q6_Q_vcmp_gt_VuwVuw(unbiased, low32), 1));
-                    const HVX_Vector error = Q6_Vw_vadd_VwVw(Q6_Vw_vabs_Vw(block), margin);
-                    good = Q6_Q_and_QQ(good, Q6_Q_vcmp_gt_VuwVuw(low32, error));
-                    good = Q6_Q_and_QQ(good, Q6_Q_vcmp_gt_VuwVuw(Q6_Vw_vsub_VwVw(zero, low32), error));
-                    const HVX_Vector result = Q6_Vw_vmin_VwVw(max_code,
-                        Q6_Vw_vmax_VwVw(zero, Q6_Vw_vadd_VwVw(high32, v_out_off)));
-                    const HVX_Vector packed = Q6_Vuh_vpack_VwVw_sat(result, result);
-                    memcpy(dst_row, &packed, TILE * sizeof(*dst_row));
-                    HVX_Vector bad = Q6_V_vand_QR(Q6_Q_not_Q(good), -1);
-                    bad = Q6_V_vor_VV(bad, Q6_V_vror_VR(bad, 64));
-                    bad = Q6_V_vor_VV(bad, Q6_V_vror_VR(bad, 32));
-                    bad = Q6_V_vor_VV(bad, Q6_V_vror_VR(bad, 16));
-                    bad = Q6_V_vor_VV(bad, Q6_V_vror_VR(bad, 8));
-                    bad = Q6_V_vor_VV(bad, Q6_V_vror_VR(bad, 4));
-                    if (__builtin_expect(Q6_R_vextract_VR(bad, 0) != 0, 0)) {
-                        HVX_Vector bad_ovf = Q6_V_vand_QR(Q6_Q_not_Q(ovf), -1);
-                        bad_ovf = Q6_V_vor_VV(bad_ovf, Q6_V_vror_VR(bad_ovf, 64));
-                        bad_ovf = Q6_V_vor_VV(bad_ovf, Q6_V_vror_VR(bad_ovf, 32));
-                        bad_ovf = Q6_V_vor_VV(bad_ovf, Q6_V_vror_VR(bad_ovf, 16));
-                        bad_ovf = Q6_V_vor_VV(bad_ovf, Q6_V_vror_VR(bad_ovf, 8));
-                        bad_ovf = Q6_V_vor_VV(bad_ovf, Q6_V_vror_VR(bad_ovf, 4));
-                        if (Q6_R_vextract_VR(bad_ovf, 0)) {
-                            av_epilogue_row_scalar(h, low + row * TILE, high + row * TILE, first, source_group,
-                                                   head, tile, row, p_total, value, av_prefix, pe, ve, out,
-                                                   multiplier, lut_eligible, dst_row);
-                        } else {
-                            av_row64_lane_repair(block, good, multiplier, out, dst_row);
-                        }
-                    }
-                    continue;
-#else
                     HVX_Vector bad_ovf = Q6_V_vand_QR(Q6_Q_not_Q(ovf), -1);
                     bad_ovf = Q6_V_vor_VV(bad_ovf, Q6_V_vror_VR(bad_ovf, 64));
                     bad_ovf = Q6_V_vor_VV(bad_ovf, Q6_V_vror_VR(bad_ovf, 32));
@@ -2629,7 +2251,6 @@ static void av_epilogue_hvx_tile_rows(
                             av_row64_lane_repair(block, good, multiplier, out, dst_row);
                         continue;
                     }
-#endif
                 }
             }
             const size_t visible = first + row + 1;
@@ -3083,20 +2704,14 @@ static int av_backend(struct fixed_prefill_hmx *h, const uint16_t *probability,
 #endif
                 const int32_t *low = (const int32_t *)(h->vtcm + RESULT_AT);
                 const int32_t *high = (const int32_t *)(h->vtcm + RESULT_AT + RESULT_BYTES);
-#if defined(DECODER_BLOCK_FIXED_T512_AV_ROW64_OPT) && defined(__HVX__) && !defined(FIXED_PREFILL_AV_LUT_STATS)
+#if 0 && defined(__HVX__) && !defined(FIXED_PREFILL_AV_LUT_STATS)
                 if (!rc)
                     av_epilogue_hvx_tile_rows(h, low, high, first, source_group, head, tile,
                                               p_total, value, av_prefix, pe, ve, out,
                                               multiplier, lut_eligible, stage);
 #else
 #ifdef DECODER_BLOCK_FIXED_T512_AV_BLOCK_LUT
-#ifdef DECODER_BLOCK_FIXED_T512_AV_EPILOGUE_OPT
-                const uint64_t av_hoisted_mult = (isfinite(multiplier) && multiplier > 0.0 && multiplier <= 1.0)
-                                                     ? (uint64_t)floor(multiplier * 0x1p40)
-                                                     : 0;
-#else
                 const uint64_t av_hoisted_mult = 0;
-#endif
 #endif
                 for (size_t row = 0; !rc && row < ATTENTION_ROWS; ++row) {
                     const size_t visible = first + row + 1;
@@ -3854,15 +3469,6 @@ uint16_t *fixed_prefill_hmx_swiglu_vtcm(struct fixed_prefill_hmx *h, uint16_t **
 }
 #endif
 
-#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_VTCM_LUT
-uint16_t *fixed_prefill_hmx_softmax_vtcm(struct fixed_prefill_hmx *h, size_t *max_entries_out,
-                                         uint16_t **scratch_out) {
-    if (!h || !h->vtcm) return NULL;
-    if (max_entries_out) *max_entries_out = h->vtcm_plan.softmax_max_entries;
-    if (scratch_out) *scratch_out = (uint16_t *)(h->vtcm + h->vtcm_plan.softmax_scratch_at);
-    return (uint16_t *)(h->vtcm + h->vtcm_plan.softmax_lut_at);
-}
-#endif
 
 const int32_t *fixed_prefill_hmx_row_sums(const struct fixed_prefill_hmx *h, int op) {
     return h && op >= 0 && op < FIXED_PREFILL_OPS ? h->op[op].row_sums : NULL;

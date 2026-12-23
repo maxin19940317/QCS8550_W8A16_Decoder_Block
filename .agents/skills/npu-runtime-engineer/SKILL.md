@@ -29,4 +29,4 @@ metadata:
 ## Done Criteria & 按需下钻
 
 - **Done Criteria**：① 四层状态机 + Host 6 状态全覆盖；② 故障矩阵 + Mutation + 冻结快照 TSan 全 `PASS`；③ 目标候选独立完成真机 `target_concurrency_vtcm_probe` `PASS`。
-- **按需下钻**：`references/{route-dynamic.md,route-fixed.md}`、`../../knowledge/runtime-patterns/{session-lifecycle,weight-dma-pipeline,power-session}.md`、`../../knowledge/failure-cases/{cleanup-owner-loss,busy-destroy-vote,projection-publish-race}.md`。
+- **按需下钻**：`references/{route-dynamic.md,route-fixed.md}`、`../../knowledge/{01-hardware-and-memory-model,05-runtime-lifecycle-and-atomicity}.md`、`../../evidence/anti-patterns-checklist.md`。

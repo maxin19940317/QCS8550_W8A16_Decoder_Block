@@ -30,4 +30,4 @@
 
 ## 扩展发布门禁
 
-详细门禁见根目录 `knowledge/standards/release-gates.md`（从本 `references/` 目录上四级到 `.agents/` 根）。适用的 P1 必须有实际通过证据；工程候选性能 `RETAIN` 不等同于生产发布 `PASS`。
+详细门禁见根目录 `knowledge/06-measurement-and-release-gates.md`（从本 `references/` 目录上四级到 `.agents/` 根）。适用的 P1 必须有实际通过证据；工程候选性能 `RETAIN` 不等同于生产发布 `PASS`。

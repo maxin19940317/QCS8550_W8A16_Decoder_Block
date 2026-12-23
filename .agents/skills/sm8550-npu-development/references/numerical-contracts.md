@@ -44,4 +44,4 @@ y = clamp_u16(floor(floor(v * 256 + 0.5) / 256 + 0.5) - offset_y)
 - **Strict**：逐码值一致，实际测试覆盖边界、随机、负数舍入、临界点、极值、tail、mask、layout、alias、并发及错误路径。
 - **Approximate**：独立 opt-in 变体，明确最大误差、码值不一致率、模型任务精度门槛，经授权方可替代严格路径。
 - **边界声明**：与自研 Scalar Oracle 一致不能称为 QNN bit-exact；Kernel 数值精度与整模型质量须分别报告。
-- **扩展证明义务**：见根目录 `knowledge/numerical-proofs/guard-proof-obligations.md`。精确 fallback 必须覆盖所有改写的归约、root、转换和中间节点；有限操作数不能保证有限中间结果。
+- **扩展证明义务**：见根目录 `knowledge/04-numerical-contracts-and-proofs.md`。精确 fallback 必须覆盖所有改写的归约、root、转换和中间节点；有限操作数不能保证有限中间结果。

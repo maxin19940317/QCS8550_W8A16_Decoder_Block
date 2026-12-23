@@ -29,4 +29,4 @@ metadata:
 ## Done Criteria & 按需下钻
 
 - **Done Criteria**：① 单快照 `2×ABBA` 全张量 `288/288 EXACT`；② 同步报告 Prefill / T1 / 序列级 Decode 与热遥测；③ 明确给出 `RETAIN / REJECT / DEFER` 决定与限制声明。
-- **按需下钻**：`../../knowledge/standards/benchmark-contract.md`、`../../knowledge/kernel-recipes/reproducible-t512-stack.md`、`../../project-state/baseline.json`。
+- **按需下钻**：`../../knowledge/{06-measurement-and-release-gates,reproducible-t512-stack}.md`、`../../project-state/baseline.json`。

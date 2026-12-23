@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0 — 2026-12-23（`.agents/knowledge` 六大第一性原理支柱重构）
+
+- **51 份碎片 → 8 份高内聚体系**：彻底移除 6 个旧嵌套子目录（`failure-cases/`、`kernel-recipes/`、`hardware/`、`numerical-proofs/`、`runtime-patterns/`、`standards/`）共 49 份按事件打补丁的历史便利贴，用系统架构师视角重组为 6 大正交领域支柱（`01-hardware-and-memory-model`、`02-hmx-and-dataflow-architecture`、`03-hvx-vector-and-lut-design`、`04-numerical-contracts-and-proofs`、`05-runtime-lifecycle-and-atomicity`、`06-measurement-and-release-gates`）+ 平铺 `reproducible-t512-stack.md` + 极简 `INDEX.md`，强/弱 Agent 均可 1 跳直达完整心智模型。
+- **全链路零断链同步**：同步更新 6 个主力 `SKILL.md`、4 份 `references/`、`baseline.json`、`test_v02.py` 与 `.agents/manifest.sha256`。
+
 ## 0.5.0 — 2026-12-23（R17 封版）
 
 - **封版实测基线与双契约复现栈**：`project-state/baseline.json` 与 `knowledge/kernel-recipes/reproducible-t512-stack.md` 同步至封版 `c6b0677`：默认 3-macro 硬件原生 HVX `qf32` 栈 MAX **`34.923 ms`** / TURBO **`38.327 ms`**（60s `1.000 Hz` `CLOCK_MONOTONIC` 持续压测零降频，Short/Long Decode `18/18` 与 `next.k/v` 逐字节 `0 diff`）；显式 `-DDECODER_BLOCK_FIXED_T512_STRICT` 严格 `fp64` 参考栈 MAX **`52.012 ms`**（较 R15 `59.952 ms` 净降 `-7.94 ms`）。

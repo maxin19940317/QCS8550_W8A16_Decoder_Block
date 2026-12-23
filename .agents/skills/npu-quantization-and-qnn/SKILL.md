@@ -29,4 +29,4 @@ metadata:
 ## Done Criteria & 按需下钻
 
 - **Done Criteria**：① 明确最坏位宽与舍入/饱和证明；② 独立 Oracle 全覆盖差分 + 边界/极值/Mutation `PASS`；③ 严格区分 Oracle 一致与真实 QNN dump 结论。
-- **按需下钻**：`references/{metrics-and-diagnostics,workflow-map,optrace-and-binary,evidence-identity,experiment-gates,metrics-and-comparison}.md`、`../../knowledge/numerical-proofs/guard-proof-obligations.md`。
+- **按需下钻**：`references/{metrics-and-diagnostics,workflow-map,optrace-and-binary,evidence-identity,experiment-gates,metrics-and-comparison}.md`、`../../knowledge/04-numerical-contracts-and-proofs.md`。

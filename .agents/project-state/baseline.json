@@ -153,7 +153,7 @@
     "RMS_HVX_SUM": true,
     "RMS_SPLIT_FALLBACK": true,
     "RMS_MASK_FALLBACK": true,
-    "reproduction_recipe": "knowledge/kernel-recipes/reproducible-t512-stack.md"
+    "reproduction_recipe": "knowledge/reproducible-t512-stack.md"
   },
   "limitations": [
     "production default promotion remains BLOCKED: formal build gate FAIL (experimental flags differ from official route) and stack_audit --require-external-budgets UNVERIFIED (external SDK/libc symbols)",

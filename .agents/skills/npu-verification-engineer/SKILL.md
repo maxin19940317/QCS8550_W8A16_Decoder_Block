@@ -31,4 +31,4 @@ metadata:
 ## Done Criteria & 按需下钻
 
 - **Done Criteria**：① 冻结快照 `0 mismatch`；② 全套单元/Mutation/TSan/并发/Formal 真实命令与退出码留档；③ 三维状态分离，未闭环项诚实标 `BLOCKED / UNVERIFIED`。
-- **按需下钻**：`../../knowledge/standards/{evidence-contract,release-gates,knowledge-update}.md`、`../../VALIDATION.md`。
+- **按需下钻**：`../../knowledge/06-measurement-and-release-gates.md`、`../../VALIDATION.md`。

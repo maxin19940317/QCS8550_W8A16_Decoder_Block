@@ -25,4 +25,4 @@
   `python3 .agents/skills/sm8550-npu-development/scripts/profile_tsv.py FILE --frequency-hz 19200000 --rep-min 1 --kv-length 0`
   默认只计算各列独立统计，不推断总耗时。若 FILE 有真实总耗时列，加 `--total-column ELAPSED`；仅当已经确认互斥且完整时使用 `--exclusive PREP,PROJECT,...`。
 - 同条件 `2×ABBA` 汇总：使用根目录 `tools/abba_analyzer.py` 处理实际 `steps.tsv`，同一 rep 配对再求统计。
-- 详细对照契约见根目录 `knowledge/standards/benchmark-contract.md`。不得将请求 corner 当锁频，不得把 pairwise win rate 当统计置信度，不得把独立单因子收益直接相加。
+- 详细对照契约见根目录 `knowledge/06-measurement-and-release-gates.md`。不得将请求 corner 当锁频，不得把 pairwise win rate 当统计置信度，不得把独立单因子收益直接相加。

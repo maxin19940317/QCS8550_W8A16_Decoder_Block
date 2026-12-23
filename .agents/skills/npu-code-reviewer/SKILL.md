@@ -34,4 +34,4 @@ metadata:
 ## Done Criteria & 按需下钻
 
 - **Done Criteria**：① 全程只读；② 12 条红线逐条覆盖且所有 Findings 含复算证据与 `file:line`；③ 三维状态分离并给出明确 `READY / CHANGES REQUIRED / BLOCKED` 结论。
-- **按需下钻**：`../../templates/review.md`、`../../knowledge/standards/{evidence-contract,release-gates}.md`、`../sm8550-npu-development/references/coding-standard.md`。
+- **按需下钻**：`../../templates/review.md`、`../../knowledge/{04-numerical-contracts-and-proofs,05-runtime-lifecycle-and-atomicity,06-measurement-and-release-gates}.md`、`../sm8550-npu-development/references/coding-standard.md`。

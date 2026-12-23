@@ -1,6 +1,0 @@
-# 权重数据流 — R10–R14 验证结论（`DMA_SYNC` `RETAIN`，`DMA_ASYNC` 与 `PROJ_QKVO_VTCM` `REJECT`）
-
-1. **已验证同步 DMA（`PROJ_WEIGHT_DMA_SYNC`，R10 `RETAIN`）**：在 QCS8550/kalama（Hexagon v73，SDK `6.6.0.0`）上，使用同步 Hexagon User DMA 将打包后的 TILE32 权重块从 DDR 搬运至 VTCM（`K896 = 28,672 B`、`K4864 = 155,648 B`、`CHUNK256`、`FFN_GROUP4`，4 个消费者），使 MAX/MASK T512 P50 从 `80.870521 -> 71.461224 ms`（`-9.409 ms`），残余暴露传输等待约 `~1.68 ms`。保留 R9 `COPY4` 作为回退基线。详见 `kernel-recipes/proj-weight-dma-sync.md`。
-2. **已拒绝异步乒乓缓冲（`PROJ_WEIGHT_DMA_ASYNC`，R10 `REJECT`）**：端到端性能较 `DMA_SYNC` 退化；在缺乏实测数据时不得将 DDR/AXI 竞争断言为已证实根因。详见 `failure-cases/proj-weight-dma-async.md`。
-3. **已拒绝会话常驻 QKVO VTCM（`PROJ_QKVO_VTCM`，R14 `REJECT`）**：QCS8550 真机 `HAP_compute_res_query_VTCM` 证实 `4.430 MiB > 4.000 MiB` 跨过 QuRT 的 `4 MiB` VTCM 页边界，导致系统级 `vtcm_avail_bytes` 从 `4,194,304 B` 骤降至 **`0 B`**，仅换取 `-0.600 ms` MAX / `-0.430 ms` TURBO（`221/400`）。详见 `failure-cases/proj-qkvo-vtcm-page-cliff.md`。
-4. **一致性、静默（Quiescence）与生命周期契约**：提交 DMA 前必须清理 DDR 描述符与载荷缓存（`qurt_mem_cache_clean`）；CPU release/acquire 语义不构成 DMA 栅栏。须跟踪 `DMA_IDLE / DMA_ACTIVE / DMA_FAILED_UNDRAINED`；若 DMA 排空失败，转入 `CLEANUP_PENDING` 并返回 `DECODER_BLOCK_ENGINE_FAULT`，**在硬件静默未获证实前严禁释放或复用 VTCM/描述符所有者**（参见 `failure-cases/cleanup-owner-loss.md`）。

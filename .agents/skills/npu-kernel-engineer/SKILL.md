@@ -34,4 +34,4 @@ metadata:
 ## Done Criteria & 按需下钻
 
 - **Done Criteria**：① 明确位宽/对齐/VTCM 页余量证明；② 通过真实 v73 差分与 Mutation；③ 单一冻结快照下真机 `2×ABBA` 全张量 bit-exact。
-- **按需下钻**：`../../knowledge/kernel-recipes/{w8a16-blocks32,vtcm-gather-lut,proj-weight-dma-sync,proj-act-parallel,reproducible-t512-stack}.md`、`../../knowledge/failure-cases/`。
+- **按需下钻**：`../../knowledge/{01-hardware-and-memory-model,02-hmx-and-dataflow-architecture,03-hvx-vector-and-lut-design,reproducible-t512-stack}.md`、`../../evidence/anti-patterns-checklist.md`。

@@ -1,8 +1,0 @@
-# 基准测试契约（V0.3.0 — R14 加固版）
-
-1. 先界定负载与测量边界：单 block T512/T1、完整模型 TTFT、tokens/s、load/acquire/commit/export、冷/热启动。软件对比须保持相同输入、权重/常量哈希、模式、worker 数与实际功耗策略；分别报告请求频率与实测频率。跨工作点实验须仅隔离档位变量（例如 `r14-turbo-base vs r14-max-base`，严禁将已拒绝特性混入档位对比）。禁止未经授权修改设备配置。
-2. **单一冻结源码快照溯源（R13/R14 强制）**：在构建任何 ABBA arm 或运行 TSan 之前，须先冻结所有受追踪的 `src/`、`scripts/`、`tests/`、`tools/` 并计算 SHA-256（`frozen-source.sha256`，`PYTHONDONTWRITEBYTECODE=1`）。逐一核验每份 `build-identity.txt` 与 TSan 快照均为 `0` 处 SHA-256 失配。即使仅相差单个宏，只要两个 arm 的源码哈希不一致，即严禁归因单因子收益。
-3. 冻结对照组；测试前须预先声明候选变更、护栏指标、重复次数、预热规则、arm 顺序与判定阈值。微小收益优先采用双轮 ABBA（`A1 B1 B2 A2` 执行两轮，`n=20/arm`，与 CPU Oracle 对比 `288/288` EXACT）。Profile/诊断二进制必须与无 profile 计时构建严格隔离；子循环插桩（例如 R14 中给 `PREP` 增加 `+0.607 ms` 的 `RMS_PROFILE`）必须置于独立构建，确保干净 Base 阶段中位数不受干扰。
-4. 按确认的时间单位换算毫秒（`profile.tsv` 使用 QTimer `19.2 MHz`，`steps.tsv` 使用 `CLOCK_MONOTONIC` ns）。`p50` 取中位数，`p95 = sorted[ceil(0.95*n)-1]`（nearest-rank）；同步报告 `min/max/n`、原始样本及配对同次重复（same-rep）总负载耗时。严禁相加独立阶段中位数或重复计入嵌套列。成对 `B < A` 计数仅为描述性统计，不构成显著性检验或置信区间。
-5. 正式验收分离（`R13-P1-04`）：将 `--mode formal --scenes short long` 运行至与 `qnn-0.3c-formal-d2.tar.gz` 对应的独立目录，将 `--scenes prefill` 保留在独立实验目录。完整保留 `summarize.py` 真实退出码与 `verdict.tsv`；严禁手工编辑 `completed.txt` 或放宽门禁。
-6. **统一 `CLOCK_MONOTONIC` `1.000 Hz` 热遥测（`R13-P2-03`）**：禁止使用 Shell `sleep 1` + `/proc/uptime`（周期会漂移至 `~1.21–1.26 s`，且位于与 `CLOCK_MONOTONIC` 存在偏移的 `CLOCK_BOOTTIME`）。须使用编译态 C 采样器，调用 `clock_gettime(CLOCK_MONOTONIC)` + `clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, ...)` 以精确 `1,000,000,000 ns` 节拍采样，若 `nspss-* == 0` 立即失败退出，并完整报告 `same_clock_overlap_pct`、`effective_hz`、`median_dt_s`、`max_dt_s`、`read_errors`、`missed_deadlines` 及 `batt_states`（区分 USB 充电态与纯电池能耗测试）。

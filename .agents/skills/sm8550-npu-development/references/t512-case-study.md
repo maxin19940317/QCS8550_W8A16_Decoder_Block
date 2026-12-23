@@ -32,4 +32,4 @@ R2 独立调用 `p50 / min / max = 1645.857 / 1621.920 / 1667.636 ms`（19.2 MHz
 
 经 R2–R15 连续单因子 `2×ABBA` 实证（逐次引入 Blocks32、SoA Q40 重量化、4-worker 流水线、`DMA_SYNC`、`ACTPAR`、`SWIGLU_VTCM_LUT`、`QK_VTCM_LUT`、`COMMIT_OPT`），QCS8550 MAX T512 P50 已由 R2 起点 **`1645.857 ms`** 收敛至 R15 主保留候选 **`60.340 ms`**（TURBO `67.310 ms`，`288/288 EXACT`），并已完成 3 宏构建收敛（`-DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16 -DDECODER_BLOCK_FIXED_T512 -DDECODER_BLOCK_DSP_CORNER=...`）。
 
-> 本文件仅保留 R2 起点剖面作为方法论示范；最新项目基线、完整复现配置栈与历轮实验台账见 `.agents/project-state/baseline.json`、`.agents/knowledge/kernel-recipes/reproducible-t512-stack.md` 与 `.agents/evidence/`，严禁将历史不同阶段的独立 p50、时钟策略或 profile 字段混用相加。
+> 本文件仅保留 R2 起点剖面作为方法论示范；最新项目基线、完整复现配置栈与历轮实验台账见 `.agents/project-state/baseline.json`、`.agents/knowledge/reproducible-t512-stack.md` 与 `.agents/evidence/`，严禁将历史不同阶段的独立 p50、时钟策略或 profile 字段混用相加。

@@ -1,9 +1,9 @@
 {
-  "as_of": "2026-12-21",
-  "review": "R14",
-  "status": "ENGINEERING_CANDIDATE_ONLY",
+  "as_of": "2026-12-23",
+  "review": "R17-FINAL",
+  "status": "FROZEN_RELEASE_SNAPSHOT",
   "production": "BLOCKED",
-  "source": "evidence/reviews/R14.md",
+  "source": "evidence/reviews/R17.md",
   "route": "qnn_aligned_fixed_a16_v1",
   "device": "QCS8550/kalama (soc_id=603)",
   "sdk": "6.6.0.0",
@@ -11,10 +11,48 @@
   "arch": "v73",
   "hvx_bytes": 128,
   "workers": 4,
-  "source_commit": "7c218fbcf0faf7e0ebf7f3e962a404355407c3ee",
-  "dirty": true,
-  "scope": "one decoder block, no-profile T512+next RPC + short/long continuous decode, not full model; single frozen R14 snapshot (346 files, 0 mismatch)",
+  "source_commit": "c6b0677",
+  "dirty": false,
+  "scope": "one decoder block, no-profile T512+next RPC + short/long continuous decode + 60s 1Hz CLOCK_MONOTONIC sustained, not full model; single frozen R17 snapshot (346 files, 0 mismatch)",
   "performance": [
+    {
+      "variant": "R17 c6b0677 MAX Native qf32 (default 3-macro)",
+      "p50_ms": 34.923333,
+      "p95_ms": 35.998125,
+      "t1_p50_ms": 6.730938,
+      "short_step_p50_ms": 6.174843,
+      "long_step_p50_ms": 17.290416,
+      "sustained_60s_p50_ms": 35.5336,
+      "numeric_contract": "native_qf32_approx",
+      "decision": "RETAIN_FINAL_DEFAULT",
+      "ledger": "E-R16-INPUT-KV"
+    },
+    {
+      "variant": "R17 c6b0677 TURBO Native qf32 (default 3-macro)",
+      "p50_ms": 38.327083,
+      "p95_ms": 39.073073,
+      "t1_p50_ms": 7.235364,
+      "numeric_contract": "native_qf32_approx",
+      "decision": "RETAIN_FINAL_DEFAULT",
+      "ledger": "E-R16-INPUT-KV"
+    },
+    {
+      "variant": "R17 c6b0677 MAX Strict fp64 (-DDECODER_BLOCK_FIXED_T512_STRICT)",
+      "p50_ms": 52.011979,
+      "p95_ms": 53.191562,
+      "t1_p50_ms": 6.408542,
+      "short_step_p50_ms": 6.250078,
+      "long_step_p50_ms": 17.437317,
+      "numeric_contract": "strict_fp64_reference",
+      "decision": "RETAIN_STRICT_REFERENCE",
+      "ledger": "E-R17-STRICT-STACK"
+    },
+    {
+      "variant": "R15 9f25497 MAX Strict fp64 (+ COMMIT_OPT + load_activation_rows 0-spill)",
+      "p50_ms": 59.952,
+      "decision": "FROZEN_BASELINE",
+      "ledger": "E-R15-ACT-REG"
+    },
     {
       "variant": "R14 MAX + QK_VTCM_LUT (experimental opt-in)",
       "p50_ms": 61.481432,

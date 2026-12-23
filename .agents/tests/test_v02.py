@@ -28,13 +28,13 @@ class V02(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);m=root/'m';h='0'*64;m.write_text(h+'  ../x\n');self.assertRaises(ValueError,identity.verify,m,root);m.write_text((h+'  a\n')*2);self.assertRaises(ValueError,identity.verify,m,root)
     def test_knowledge_integrity(self):
-        recipes=list((ROOT/'knowledge/kernel-recipes').glob('*.md'));fail=list((ROOT/'knowledge/failure-cases').glob('*.md'));self.assertEqual(len(recipes),17);self.assertEqual(len(fail),23);index=(ROOT/'knowledge/INDEX.md').read_text()
+        recipes=list((ROOT/'knowledge/kernel-recipes').glob('*.md'));fail=list((ROOT/'knowledge/failure-cases').glob('*.md'));self.assertEqual(len(recipes),17);self.assertEqual(len(fail),24);index=(ROOT/'knowledge/INDEX.md').read_text()
         for p in recipes+fail:self.assertIn(p.name,index)
         self.assertTrue((ROOT/'knowledge/kernel-recipes/reproducible-t512-stack.md').is_file())
-        rows=[json.loads(x) for x in (ROOT/'evidence/experiment-ledger.jsonl').read_text().splitlines()];self.assertEqual(len(rows),len({x['id'] for x in rows}));self.assertEqual(len(rows),40)
+        rows=[json.loads(x) for x in (ROOT/'evidence/experiment-ledger.jsonl').read_text().splitlines()];self.assertEqual(len(rows),len({x['id'] for x in rows}));self.assertEqual(len(rows),49)
         for x in rows:self.assertTrue((ROOT/x['source']).is_file());self.assertIn(x['decision'],('RETAIN','REJECT','DEFER','EXPLORE'))
         state=json.loads((ROOT/'project-state/baseline.json').read_text());self.assertEqual(state['production'],'BLOCKED');self.assertTrue(all(x['ledger'] in {r['id'] for r in rows} for x in state['performance']))
-        self.assertEqual(len(list((ROOT/'evidence/reviews').glob('R*.md'))),13)
+        self.assertEqual(len(list((ROOT/'evidence/reviews').glob('R*.md'))),15)
     def test_eval_routes(self):
         dirs={p.name for p in (ROOT/'skills').iterdir() if p.is_dir()}; rows=json.loads((ROOT/'evals/scenarios.json').read_text());self.assertEqual(len(rows),len({r['id'] for r in rows}));self.assertEqual(len(rows),32)
         for r in rows:self.assertTrue(r['expected_primary'] is None or r['expected_primary'] in dirs);self.assertTrue(r['required_behavior']);self.assertTrue(r['reject_if'])

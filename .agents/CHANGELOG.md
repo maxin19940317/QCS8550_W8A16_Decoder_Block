@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 — 2026-12-23（R17 封版）
+
+- **封版实测基线与双契约复现栈**：`project-state/baseline.json` 与 `knowledge/kernel-recipes/reproducible-t512-stack.md` 同步至封版 `c6b0677`：默认 3-macro 硬件原生 HVX `qf32` 栈 MAX **`34.923 ms`** / TURBO **`38.327 ms`**（60s `1.000 Hz` `CLOCK_MONOTONIC` 持续压测零降频，Short/Long Decode `18/18` 与 `next.k/v` 逐字节 `0 diff`）；显式 `-DDECODER_BLOCK_FIXED_T512_STRICT` 严格 `fp64` 参考栈 MAX **`52.012 ms`**（较 R15 `59.952 ms` 净降 `-7.94 ms`）。
+- **实验台账与反例沉淀**：`evidence/experiment-ledger.jsonl` 新增 9 条 R15–R17 实证记录（6 项 `RETAIN`：激活打包 0-spill、Plan B 7 项栈、QK 4-row、Softmax 4-row、Input/KV HVX、Strict 栈；3 项 `REJECT`：`PROJ_NATIVE_QF32`、`QK_NATIVE_CLAMP`、`R17-RMS-INTERLEAVE`）；新增 `knowledge/failure-cases/native-qf32-and-hvx-pack4.md`（HVX `trunc→floor` 负整数修正、AV `int32` 溢出界、BOS `fp32` 尾数相消、4-row 128B HVX 写与 4-way False Sharing）。
+- **审计工具硬化**：`audit_hotloop_asm.py` 补齐空输入/缺失函数非零退出与嵌套硬件循环按唯一 packet 地址去重（`R16-P2-02`）。
+
 ## 0.4.0 — 2026-12-22
 
 - **17 → 7 高内聚架构收敛（面向强/弱 Agent 均 1 跳可执行）**：将原 17 个细分/重叠 Skill 收敛为 7 个职责正交（MECE）的自包含主力 Skill（`sm8550-npu-development`、`npu-kernel-engineer`、`npu-runtime-engineer`、`npu-quantization-and-qnn`、`npu-performance-engineer`、`npu-verification-engineer`、`npu-code-reviewer`），每个主力 Skill 直接内联 8–12 条必守硬红线 Checklist、脚本命令与 `Done Criteria`；`npu-code-reviewer` 内置 12 条强制审查红线，单文件即可独立高质量执行 Code Review。

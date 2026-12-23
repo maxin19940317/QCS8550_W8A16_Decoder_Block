@@ -1,4 +1,4 @@
-# 知识索引 — 渐进式披露（V0.3.0 / R14）
+# 知识索引 — 渐进式披露（V0.5.0 / R17 封版）
 
 稳定宪法：根目录 `AGENTS.md` + 路由 `references/{coding-standard,numerical-contracts,acceptance,profiling,kernel-playbook}.md`；扩展规范见下文。本索引为按需检索入口，并非要求通读全部评审文档。从单个 Skill 目录出发时，安装根目录为 `../..`；下文路径均相对于安装根目录。仅阅读相关文档并核实证据时效性。Recipe 为经验证的模式/复现指南，不是独立 SDK 二进制。
 
@@ -30,7 +30,8 @@
 - [`proj-act-parallel`](kernel-recipes/proj-act-parallel.md) — HMX/HVX/Runtime；R11 `RETAIN`（`71.46 -> 68.97 ms`）
 - [`vtcm-gather-lut`](kernel-recipes/vtcm-gather-lut.md) — HVX/VTCM；R12 `SWIGLU_VTCM_LUT`（`68.97 -> 62.11 ms`）与 R14 `QK_VTCM_LUT`（`62.25 -> 61.48 ms` MAX，`70.22 -> 69.04 ms` TURBO）
 
-## 失败与已拒绝案例（Failure / Rejected Cases，23 项）
+## 失败与已拒绝案例（Failure / Rejected Cases，24 项）
+- [`native-qf32-and-hvx-pack4`](failure-cases/native-qf32-and-hvx-pack4.md) — `CORRECTNESS / PERF_PATTERN`；R16–R17（HVX `trunc→floor` 负整数修正、AV `int32` 溢出界、BOS `fp32` 相消、4-row 128B 写与 False Sharing）
 - [`single-thread-tile-fusion`](failure-cases/single-thread-tile-fusion.md) — `PERF_REJECT`；R5 §6.3
 - [`fixed-rms-guard`](failure-cases/fixed-rms-guard.md) — `CORRECTNESS`；R3 §4
 - [`rms-root-oracle-drift`](failure-cases/rms-root-oracle-drift.md) — `CORRECTNESS`；R6-P1-02

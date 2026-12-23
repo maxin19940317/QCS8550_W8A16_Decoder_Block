@@ -1023,6 +1023,7 @@ int fixed_prefill_swiglu_codes(const uint16_t *gate, const uint16_t *up, size_t 
 }
 
 #ifdef DECODER_BLOCK_FIXED_T512_SWIGLU_INTEGER
+#if !defined(DECODER_BLOCK_FIXED_T512_SWIGLU_NATIVE_INT) || !defined(__HVX__)
 #ifdef FIXED_PREFILL_SWIGLU_STATS
 static uint64_t swiglu_fast_count, swiglu_fallback_count;
 void fixed_prefill_swiglu_stats_reset(void) { swiglu_fast_count = swiglu_fallback_count = 0; }
@@ -1050,7 +1051,7 @@ static uint16_t swiglu_code(uint16_t s, uint16_t u, struct fixed_encoding silu,
 }
 #if defined(DECODER_BLOCK_FIXED_T512_SWIGLU_OPT) && defined(DECODER_BLOCK_FIXED_T512_SWIGLU_HVX) && \
     defined(__HVX__) && !defined(FIXED_PREFILL_SWIGLU_STATS) && !defined(FIXED_PREFILL_ROPE_STATS) && \
-    !defined(FIXED_PREFILL_MUTATION)
+    !defined(FIXED_PREFILL_MUTATION) && !defined(DECODER_BLOCK_FIXED_T512_SWIGLU_NATIVE_INT)
 static __attribute__((noinline)) void swiglu_fallback_32(
         const uint16_t *silu_ptr, const uint16_t *up_ptr,
         const struct fixed_encoding *silu, const struct fixed_encoding *up_e,
@@ -1060,6 +1061,7 @@ static __attribute__((noinline)) void swiglu_fallback_32(
         if (!flags[lane])
             dst[lane] = swiglu_code(silu_ptr[lane], up_ptr[lane], *silu, *up_e, *out, mult);
 }
+#endif
 #endif
 #endif
 
@@ -1118,13 +1120,77 @@ static int swiglu_hvx_impl(const uint16_t *gate, const uint16_t *up, size_t coun
     if (!gate || !up || !table || !product || !count || count > SIZE_MAX / sizeof *product ||
         !valid_u16_encoding(silu) || !valid_u16_encoding(up_encoding) || !valid_u16_encoding(out))
         return -1;
-#ifdef DECODER_BLOCK_FIXED_T512_SWIGLU_INTEGER
+#if defined(DECODER_BLOCK_FIXED_T512_SWIGLU_INTEGER) && !(defined(DECODER_BLOCK_FIXED_T512_SWIGLU_NATIVE_INT) && defined(__HVX__))
     const uint64_t multiplier = mul_multiplier(silu, up_encoding, out);
 #endif
 #ifdef __hexagon__
     if (((uintptr_t)gate | (uintptr_t)up | (uintptr_t)table | (uintptr_t)product |
          (uintptr_t)vtcm_scratch) & 127) return -1;
-#if defined(DECODER_BLOCK_FIXED_T512_SWIGLU_HVX) && defined(DECODER_BLOCK_FIXED_T512_SWIGLU_INTEGER) && \
+#if defined(DECODER_BLOCK_FIXED_T512_SWIGLU_NATIVE_INT) && defined(DECODER_BLOCK_FIXED_T512_SWIGLU_VTCM_LUT) && \
+    defined(__HVX__) && !defined(FIXED_PREFILL_SWIGLU_STATS) && !defined(FIXED_PREFILL_ROPE_STATS) && \
+    !defined(FIXED_PREFILL_MUTATION)
+    {
+        /* Explicit opt-in hardware-native HVX qf32 contract (no guard, no fallback, <= 1 ULP vs fp64). */
+        const float sf_scale = (float)((silu.scale * up_encoding.scale) / out.scale);
+        const float sf_bias = (float)(-out.offset) + 0.5f;
+        const float f_zero = 0.0f, f_max = 65535.0f;
+        uint32_t scale_bits, bias_bits, zero_bits, max_bits;
+        memcpy(&scale_bits, &sf_scale, sizeof scale_bits);
+        memcpy(&bias_bits, &sf_bias, sizeof bias_bits);
+        memcpy(&zero_bits, &f_zero, sizeof zero_bits);
+        memcpy(&max_bits, &f_max, sizeof max_bits);
+        const HVX_Vector v_scale = Q6_V_vsplat_R((int)scale_bits);
+        const HVX_Vector v_bias = Q6_V_vsplat_R((int)bias_bits);
+        const HVX_Vector v_zero_sf = Q6_V_vsplat_R((int)zero_bits);
+        const HVX_Vector v_max_sf = Q6_V_vsplat_R((int)max_bits);
+        const HVX_Vector off_l = Q6_V_vsplat_R(silu.offset);
+        const HVX_Vector off_r = Q6_V_vsplat_R(up_encoding.offset);
+        size_t begin = 0;
+        if (vtcm_scratch) {
+            HVX_Vector *const vdst = (HVX_Vector *)vtcm_scratch;
+            const int table_base = (int)(uintptr_t)table;
+            for (; begin + 64 <= count; begin += 64) {
+                const HVX_Vector vg = *(const HVX_Vector *)(gate + begin);
+                const HVX_VectorPair p_idx = Q6_Wuw_vunpack_Vuh(vg);
+                const HVX_VectorPair p_off = Q6_W_vcombine_VV(
+                    Q6_Vw_vasl_VwR(Q6_V_hi_W(p_idx), 1),
+                    Q6_Vw_vasl_VwR(Q6_V_lo_W(p_idx), 1));
+                Q6_vgather_ARMWw(vdst, table_base, 65536 * 2 - 1, p_off);
+                const HVX_Vector vl = Q6_Vh_vdeal_Vh(*vdst);
+                const HVX_Vector vr = *(const HVX_Vector *)(up + begin);
+                const HVX_VectorPair pl = Q6_Wuw_vunpack_Vuh(vl);
+                const HVX_VectorPair pr = Q6_Wuw_vunpack_Vuh(vr);
+
+                const HVX_Vector fl0 = Q6_Vsf_equals_Vw(Q6_Vw_vadd_VwVw(Q6_V_lo_W(pl), off_l));
+                const HVX_Vector fr0 = Q6_Vsf_equals_Vw(Q6_Vw_vadd_VwVw(Q6_V_lo_W(pr), off_r));
+                const HVX_Vector p0 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(fl0, fr0));
+                const HVX_Vector s0 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(p0, v_scale));
+                const HVX_Vector e0 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_VsfVsf(s0, v_bias));
+                const HVX_Vector r0 = Q6_Vw_equals_Vsf(
+                    Q6_Vsf_vmin_VsfVsf(Q6_Vsf_vmax_VsfVsf(e0, v_zero_sf), v_max_sf));
+
+                const HVX_Vector fl1 = Q6_Vsf_equals_Vw(Q6_Vw_vadd_VwVw(Q6_V_hi_W(pl), off_l));
+                const HVX_Vector fr1 = Q6_Vsf_equals_Vw(Q6_Vw_vadd_VwVw(Q6_V_hi_W(pr), off_r));
+                const HVX_Vector p1 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(fl1, fr1));
+                const HVX_Vector s1 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(p1, v_scale));
+                const HVX_Vector e1 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_VsfVsf(s1, v_bias));
+                const HVX_Vector r1 = Q6_Vw_equals_Vsf(
+                    Q6_Vsf_vmin_VsfVsf(Q6_Vsf_vmax_VsfVsf(e1, v_zero_sf), v_max_sf));
+
+                *(HVX_Vector *)(product + begin) = Q6_Vuh_vpack_VwVw_sat(r1, r0);
+            }
+        }
+        for (; begin < count; ++begin) {
+            const float fl = (float)((int32_t)table[gate[begin]] + silu.offset);
+            const float fr = (float)((int32_t)up[begin] + up_encoding.offset);
+            float e = (fl * fr) * sf_scale + sf_bias;
+            if (e < 0.0f) e = 0.0f;
+            if (e > 65535.0f) e = 65535.0f;
+            product[begin] = (uint16_t)(int32_t)e;
+        }
+        return 0;
+    }
+#elif defined(DECODER_BLOCK_FIXED_T512_SWIGLU_HVX) && defined(DECODER_BLOCK_FIXED_T512_SWIGLU_INTEGER) && \
     defined(__HVX__) && !defined(FIXED_PREFILL_SWIGLU_STATS) && !defined(FIXED_PREFILL_ROPE_STATS) && \
     !defined(FIXED_PREFILL_MUTATION)
     if (multiplier) {
@@ -1307,6 +1373,9 @@ static int swiglu_hvx_impl(const uint16_t *gate, const uint16_t *up, size_t coun
         return 0;
     }
 #endif
+#if !(defined(DECODER_BLOCK_FIXED_T512_SWIGLU_NATIVE_INT) && defined(DECODER_BLOCK_FIXED_T512_SWIGLU_VTCM_LUT) && \
+      defined(__HVX__) && !defined(FIXED_PREFILL_SWIGLU_STATS) && !defined(FIXED_PREFILL_ROPE_STATS) && \
+      !defined(FIXED_PREFILL_MUTATION))
     for (size_t begin = 0; begin < count; begin += 64) {
         const size_t lanes = count - begin < 64 ? count - begin : 64;
         uint16_t gate_lanes[64] __attribute__((aligned(128)));
@@ -1337,6 +1406,7 @@ static int swiglu_hvx_impl(const uint16_t *gate, const uint16_t *up, size_t coun
             for (size_t lane = 0; lane < lanes; ++lane) product[begin + lane] = out_lanes[lane];
     }
     return 0;
+#endif
 #else
 #ifdef DECODER_BLOCK_FIXED_T512_SWIGLU_INTEGER
     for (size_t i = 0; i < count; ++i)

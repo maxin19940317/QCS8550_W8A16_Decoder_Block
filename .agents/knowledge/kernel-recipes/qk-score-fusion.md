@@ -1,7 +1,7 @@
 # QK 与 Score 融合（`qk-score-fusion`）
 
 - **归属域**：HMX / HVX
-- **来源**：R3 §7；R4 §6；R6 §6（归档于 `evidence/reviews/`）
+- **来源**：R3 §7；R4 §6；R6 §6（归档于 `docs/fixed/review/`）
 - **状态**：项目评审沉淀的可复用模式，非即插即用的已验收生产内核；使用前须针对当前 SDK、shape、编码、硬件与负载重新核验适用性。
 
 ## 适用场景

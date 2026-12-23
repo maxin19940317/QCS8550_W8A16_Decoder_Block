@@ -3,7 +3,7 @@
   "review": "R17-FINAL",
   "status": "FROZEN_RELEASE_SNAPSHOT",
   "production": "BLOCKED",
-  "source": "evidence/reviews/R17.md",
+  "source": "evidence/lessons-learned.md",
   "route": "qnn_aligned_fixed_a16_v1",
   "device": "QCS8550/kalama (soc_id=603)",
   "sdk": "6.6.0.0",

@@ -15,7 +15,7 @@
 
 ## 证据来源
 
-- `R9 §3.2`，详见 `evidence/reviews/`。
+- `R9 §3.2`，详见 `docs/fixed/review/`。
 
 ## 防复发门禁
 

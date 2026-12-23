@@ -17,8 +17,8 @@
 
 ## 证据来源
 
-- `evidence/reviews/R13.md`
-- `evidence/reviews/R14.md`
+- `docs/fixed/review/（仓库归档）`
+- `docs/fixed/review/（仓库归档）`
 
 ## 防复发门禁
 

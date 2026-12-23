@@ -1,7 +1,7 @@
 # GQA 权重 VTCM 驻留复用（`gqa-weight-residency`）
 
 - **归属域**：HMX / VTCM
-- **来源**：R7 §3/§5；R8 §8（归档于 `evidence/reviews/`）
+- **来源**：R7 §3/§5；R8 §8（归档于 `docs/fixed/review/`）
 - **状态**：项目评审沉淀的可复用模式，非即插即用的已验收生产内核；使用前须针对当前 SDK、shape、编码、硬件与负载重新核验适用性。
 
 ## 适用场景

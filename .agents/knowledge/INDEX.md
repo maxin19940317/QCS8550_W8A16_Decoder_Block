@@ -56,8 +56,8 @@
 - [`rms-fallback-vror-opt`](failure-cases/rms-fallback-vror-opt.md) — `PERF_REJECT`；R14（`+0.338 ms` MAX）
 - [`av-manual-hoist-opt`](failure-cases/av-manual-hoist-opt.md) — `PERF_REJECT`；R13 & R14（`-0.199 ms`，位于噪声区间内）
 
-## 证据与可变项目快照
+## 经验沉淀与可变项目快照
 
-- `evidence/case-index.md`、`evidence/experiment-ledger.jsonl`（40 条）、`evidence/reviews/R2.md` … `R14.md`（13 份历史评审/交接原始副本）。
-- `project-state/baseline.json`、`findings.json`、`backlog.md`：R14 项目快照（`production: BLOCKED`），使用前须先核实。
+- `evidence/lessons-learned.md`（R2–R17 五大工程律与思维升级复盘）、`evidence/anti-patterns-checklist.md`（开工前 30 秒 12 条红灯速查卡）、`evidence/experiment-ledger.jsonl`（49 条结构化 `RETAIN/REJECT` 台账）；原始历史评审全文统一归档于仓库 `docs/fixed/review/`。
+- `project-state/baseline.json`、`findings.json`、`backlog.md`：项目快照（`production: BLOCKED`），使用前须先核实。
 - `templates/` 用于实验清单、交接、评审与知识变更提案；`tools/` 仅提供可移植校验工具；`evals/` 为建议的 Agent 行为回归集，不代表实测 Agent 性能。

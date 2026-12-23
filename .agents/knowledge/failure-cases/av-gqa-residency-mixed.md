@@ -15,7 +15,7 @@
 
 ## 证据来源
 
-- `R8 §3/§8`，详见 `evidence/reviews/`。
+- `R8 §3/§8`，详见 `docs/fixed/review/`。
 
 ## 防复发门禁
 

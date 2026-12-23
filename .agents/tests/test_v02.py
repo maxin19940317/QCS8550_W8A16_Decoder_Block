@@ -34,7 +34,7 @@ class V02(unittest.TestCase):
         rows=[json.loads(x) for x in (ROOT/'evidence/experiment-ledger.jsonl').read_text().splitlines()];self.assertEqual(len(rows),len({x['id'] for x in rows}));self.assertEqual(len(rows),49)
         for x in rows:self.assertTrue((ROOT/x['source']).is_file());self.assertIn(x['decision'],('RETAIN','REJECT','DEFER','EXPLORE'))
         state=json.loads((ROOT/'project-state/baseline.json').read_text());self.assertEqual(state['production'],'BLOCKED');self.assertTrue(all(x['ledger'] in {r['id'] for r in rows} for x in state['performance']))
-        self.assertEqual(len(list((ROOT/'evidence/reviews').glob('R*.md'))),15)
+        self.assertTrue((ROOT/'evidence/lessons-learned.md').is_file());self.assertTrue((ROOT/'evidence/anti-patterns-checklist.md').is_file())
     def test_eval_routes(self):
         dirs={p.name for p in (ROOT/'skills').iterdir() if p.is_dir()}; rows=json.loads((ROOT/'evals/scenarios.json').read_text());self.assertEqual(len(rows),len({r['id'] for r in rows}));self.assertEqual(len(rows),32)
         for r in rows:self.assertTrue(r['expected_primary'] is None or r['expected_primary'] in dirs);self.assertTrue(r['required_behavior']);self.assertTrue(r['reject_if'])

@@ -17,7 +17,7 @@
 
 ## 证据来源
 
-- `evidence/reviews/R10.md`
+- `docs/fixed/review/（仓库归档）`
 
 ## 防复发门禁
 

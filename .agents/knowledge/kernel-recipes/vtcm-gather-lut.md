@@ -7,7 +7,7 @@
 - **编译宏**：
   - `-DDECODER_BLOCK_FIXED_T512_SWIGLU_VTCM_LUT`（`128 KiB` `uint16_t[65536]` 表 + `4 × 128 B` 每 worker VTCM scratch）
   - `-DDECODER_BLOCK_FIXED_T512_QK_VTCM_LUT`（`64 KiB` `uint16_t[32768]` `qk_codes` 表 + `4 × 128 B` 每 worker VTCM scratch）
-- **来源**：`evidence/reviews/R12.md`、`evidence/reviews/R13.md`、`evidence/reviews/R14.md`
+- **来源**：`docs/fixed/review/（仓库归档）`、`docs/fixed/review/（仓库归档）`、`docs/fixed/review/（仓库归档）`
 
 ## 适用场景
 

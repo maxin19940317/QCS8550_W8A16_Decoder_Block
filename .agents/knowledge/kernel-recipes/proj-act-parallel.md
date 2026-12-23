@@ -3,7 +3,7 @@
 - **归属域**：HMX / HVX / Runtime
 - **状态**：`RETAIN`（R11 于 QCS8550/kalama、Hexagon v73 验证通过）
 - **编译宏**：`-DDECODER_BLOCK_FIXED_T512_PROJ_ACT_PARALLEL`（依赖 `PROJ_PIPELINE` + `PARALLEL_ROWS`）
-- **来源**：`evidence/reviews/R11.md`、`evidence/reviews/R12.md`、`evidence/reviews/R14.md`
+- **来源**：`docs/fixed/review/（仓库归档）`、`docs/fixed/review/（仓库归档）`、`docs/fixed/review/（仓库归档）`
 
 ## 适用场景
 

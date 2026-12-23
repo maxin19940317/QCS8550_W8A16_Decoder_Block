@@ -22,7 +22,7 @@ QCS8550 真机、单一冻结快照、288/288 `EXACT` 实测结果：
 
 ## 证据来源
 
-- `evidence/reviews/R14.md`
+- `docs/fixed/review/（仓库归档）`
 
 ## 防复发门禁
 

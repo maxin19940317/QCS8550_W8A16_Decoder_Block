@@ -3,7 +3,7 @@
 - **归属域**：HMX / VTCM / DMA
 - **状态**：`RETAIN`（R10 于 QCS8550/kalama、Hexagon v73、SDK `6.6.0.0` 验证通过）
 - **编译宏**：`-DDECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC`（依赖 `PROJ_PIPELINE` + `PROJ_BLOCKS32`；与 `PROJ_WEIGHT_DMA_ASYNC` 互斥）
-- **来源**：`evidence/reviews/R10.md`、`evidence/reviews/R11.md`、`evidence/reviews/R14.md`
+- **来源**：`docs/fixed/review/（仓库归档）`、`docs/fixed/review/（仓库归档）`、`docs/fixed/review/（仓库归档）`
 
 ## 适用场景
 

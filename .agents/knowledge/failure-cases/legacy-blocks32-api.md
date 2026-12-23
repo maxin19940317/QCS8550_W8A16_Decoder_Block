@@ -16,7 +16,7 @@
 
 ## 证据来源
 
-- `R2-P1-01`、`R3 §2`，详见 `evidence/reviews/`。
+- `R2-P1-01`、`R3 §2`，详见 `docs/fixed/review/`。
 
 ## 防复发门禁
 

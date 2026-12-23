@@ -694,7 +694,8 @@ static inline uint16_t rope_output_code(uint16_t input_code, uint16_t swapped_in
 }
 
 #if (defined(DECODER_BLOCK_FIXED_T512_ROPE_HVX) || defined(DECODER_BLOCK_FIXED_T512_SWIGLU_HVX)) && \
-    defined(__HVX__) && !defined(FIXED_PREFILL_ROPE_STATS) && !defined(FIXED_PREFILL_MUTATION)
+    defined(__HVX__) && !defined(FIXED_PREFILL_ROPE_STATS) && !defined(FIXED_PREFILL_MUTATION) && \
+    !(defined(DECODER_BLOCK_FIXED_T512_ROPE_NATIVE_QF32) && defined(DECODER_BLOCK_FIXED_T512_SWIGLU_OPT))
 static __attribute__((noinline)) void rope_mul_hvx_32(
         const uint16_t *left_ptr, const uint16_t *right_ptr, int hi_half,
         const struct fixed_encoding *left_e, const struct fixed_encoding *right_e,
@@ -770,6 +771,87 @@ static __attribute__((noinline)) void rope_mul_hvx_32(
 
 #if defined(DECODER_BLOCK_FIXED_T512_ROPE_HVX) && defined(__HVX__) && \
     !defined(FIXED_PREFILL_ROPE_STATS) && !defined(FIXED_PREFILL_MUTATION)
+#ifdef DECODER_BLOCK_FIXED_T512_ROPE_NATIVE_QF32
+/* Explicit opt-in hardware-native HVX qf32 fused RoPE (no guard, no fallback, 0 helper calls). */
+static __attribute__((noinline)) void rope_rows_hvx(
+        const uint16_t *x, size_t rows, size_t heads,
+        const uint16_t *cos, const uint16_t *sin,
+        const struct fixed_rope_encodings *e, const uint16_t *map,
+        const struct add_parameters *add, uint64_t cos_multiplier,
+        uint64_t sin_multiplier, uint16_t *output) {
+    (void)add; (void)cos_multiplier; (void)sin_multiplier;
+    enum { DIM = 64, HALF = 32 };
+    uint16_t signed_buf[DIM] __attribute__((aligned(128)));
+    const float sc_cos = (float)((e->input.scale * e->cos.scale) / e->output.scale);
+    const float sc_sin = (float)((e->signed_value.scale * e->sin.scale) / e->output.scale);
+    const float sf_bias = (float)(-e->output.offset) + 0.5f;
+    const float f_zero = 0.0f, f_max = 65535.0f;
+    uint32_t bc_bits, bs_bits, bias_bits, zero_bits, max_bits;
+    memcpy(&bc_bits, &sc_cos, sizeof bc_bits);
+    memcpy(&bs_bits, &sc_sin, sizeof bs_bits);
+    memcpy(&bias_bits, &sf_bias, sizeof bias_bits);
+    memcpy(&zero_bits, &f_zero, sizeof zero_bits);
+    memcpy(&max_bits, &f_max, sizeof max_bits);
+    const HVX_Vector v_sc_cos = Q6_V_vsplat_R((int)bc_bits);
+    const HVX_Vector v_sc_sin = Q6_V_vsplat_R((int)bs_bits);
+    const HVX_Vector v_bias = Q6_V_vsplat_R((int)bias_bits);
+    const HVX_Vector v_zero_sf = Q6_V_vsplat_R((int)zero_bits);
+    const HVX_Vector v_max_sf = Q6_V_vsplat_R((int)max_bits);
+    const HVX_Vector off_x = Q6_V_vsplat_R(e->input.offset);
+    const HVX_Vector off_c = Q6_V_vsplat_R(e->cos.offset);
+    const HVX_Vector off_sx = Q6_V_vsplat_R(e->signed_value.offset);
+    const HVX_Vector off_s = Q6_V_vsplat_R(e->sin.offset);
+    for (size_t row = 0; row < rows; ++row) {
+        HVX_Vector vc_raw, vs_raw;
+        memcpy(&vc_raw, cos + row * DIM, sizeof vc_raw);
+        memcpy(&vs_raw, sin + row * DIM, sizeof vs_raw);
+        const HVX_VectorPair pc = Q6_Wuw_vunpack_Vuh(vc_raw);
+        const HVX_VectorPair ps = Q6_Wuw_vunpack_Vuh(vs_raw);
+        const HVX_Vector fc0 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(
+            Q6_Vsf_equals_Vw(Q6_Vw_vadd_VwVw(Q6_V_lo_W(pc), off_c)), v_sc_cos));
+        const HVX_Vector fc1 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(
+            Q6_Vsf_equals_Vw(Q6_Vw_vadd_VwVw(Q6_V_hi_W(pc), off_c)), v_sc_cos));
+        const HVX_Vector fs0 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(
+            Q6_Vsf_equals_Vw(Q6_Vw_vadd_VwVw(Q6_V_lo_W(ps), off_s)), v_sc_sin));
+        const HVX_Vector fs1 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(
+            Q6_Vsf_equals_Vw(Q6_Vw_vadd_VwVw(Q6_V_hi_W(ps), off_s)), v_sc_sin));
+        for (size_t head = 0; head < heads; ++head) {
+            const size_t base = (row * heads + head) * DIM;
+            const size_t output_base = e->output_layout == FIXED_ROPE_HEAD_MAJOR
+                ? (head * rows + row) * DIM : base;
+            const uint16_t *x_row = x + base;
+            for (size_t i = 0; i < HALF; ++i) {
+                signed_buf[i] = map[x_row[i + HALF]];
+                signed_buf[i + HALF] = map[65536u + x_row[i]];
+            }
+            HVX_Vector vx_raw;
+            memcpy(&vx_raw, x_row, sizeof vx_raw);
+            const HVX_Vector vsx_raw = *(const HVX_Vector *)signed_buf;
+            const HVX_VectorPair px = Q6_Wuw_vunpack_Vuh(vx_raw);
+            const HVX_VectorPair psx = Q6_Wuw_vunpack_Vuh(vsx_raw);
+
+            const HVX_Vector fx0 = Q6_Vsf_equals_Vw(Q6_Vw_vadd_VwVw(Q6_V_lo_W(px), off_x));
+            const HVX_Vector fsx0 = Q6_Vsf_equals_Vw(Q6_Vw_vadd_VwVw(Q6_V_lo_W(psx), off_sx));
+            const HVX_Vector t0 = Q6_Vqf32_vadd_Vqf32Vqf32(
+                Q6_Vqf32_vmpy_VsfVsf(fx0, fc0), Q6_Vqf32_vmpy_VsfVsf(fsx0, fs0));
+            const HVX_Vector e0 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(t0, v_bias));
+            const HVX_Vector o0 = Q6_Vw_equals_Vsf(
+                Q6_Vsf_vmin_VsfVsf(Q6_Vsf_vmax_VsfVsf(e0, v_zero_sf), v_max_sf));
+
+            const HVX_Vector fx1 = Q6_Vsf_equals_Vw(Q6_Vw_vadd_VwVw(Q6_V_hi_W(px), off_x));
+            const HVX_Vector fsx1 = Q6_Vsf_equals_Vw(Q6_Vw_vadd_VwVw(Q6_V_hi_W(psx), off_sx));
+            const HVX_Vector t1 = Q6_Vqf32_vadd_Vqf32Vqf32(
+                Q6_Vqf32_vmpy_VsfVsf(fx1, fc1), Q6_Vqf32_vmpy_VsfVsf(fsx1, fs1));
+            const HVX_Vector e1 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(t1, v_bias));
+            const HVX_Vector o1 = Q6_Vw_equals_Vsf(
+                Q6_Vsf_vmin_VsfVsf(Q6_Vsf_vmax_VsfVsf(e1, v_zero_sf), v_max_sf));
+
+            const HVX_Vector packed = Q6_Vuh_vpack_VwVw_sat(o1, o0);
+            memcpy(output + output_base, &packed, sizeof packed);
+        }
+    }
+}
+#else
 static __attribute__((noinline)) void rope_add_pack_hvx(
         const int32_t *cos_lo, const int32_t *sin_lo,
         const int32_t *cos_hi, const int32_t *sin_hi,
@@ -836,6 +918,7 @@ static __attribute__((noinline)) void rope_rows_hvx(
         }
     }
 }
+#endif
 #endif
 
 static int rope_rows(const uint16_t *x, size_t rows, size_t heads,

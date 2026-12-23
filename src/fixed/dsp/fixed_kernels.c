@@ -88,6 +88,31 @@ void fixed_input_encode_finite(const float *input, size_t count, struct fixed_in
         const float half_f = 0.5f, limit_f = 65535.0f;
         memcpy(&bits, &half_f, sizeof bits); const HVX_Vector vhalf = Q6_V_vsplat_R(bits);
         memcpy(&bits, &limit_f, sizeof bits); const HVX_Vector vlimit = Q6_V_vsplat_R(bits);
+#ifdef DECODER_BLOCK_FIXED_T512_INPUT_NATIVE_QF32
+        /* Explicit opt-in hardware-native HVX qf32 input encode (0 guards, 0 fallback, 64 floats/iter). */
+        const HVX_Vector zero = Q6_V_vzero();
+        size_t i = 0;
+        for (; i + 64 <= count; i += 64) {
+            HVX_Vector vx0, vx1;
+            memcpy(&vx0, input + i, sizeof vx0);
+            memcpy(&vx1, input + i + 32, sizeof vx1);
+            const HVX_Vector e0 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(
+                Q6_Vqf32_vmpy_VsfVsf(Q6_Vsf_equals_Vqf32(Q6_Vqf32_vsub_VsfVsf(vx0, vlow)), vinv), vhalf));
+            const HVX_Vector i0 = Q6_Vw_equals_Vsf(Q6_Vsf_vmin_VsfVsf(Q6_Vsf_vmax_VsfVsf(e0, zero), vlimit));
+            const HVX_Vector e1 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(
+                Q6_Vqf32_vmpy_VsfVsf(Q6_Vsf_equals_Vqf32(Q6_Vqf32_vsub_VsfVsf(vx1, vlow)), vinv), vhalf));
+            const HVX_Vector i1 = Q6_Vw_equals_Vsf(Q6_Vsf_vmin_VsfVsf(Q6_Vsf_vmax_VsfVsf(e1, zero), vlimit));
+            const HVX_Vector packed = Q6_Vuh_vpack_VwVw_sat(i1, i0);
+            memcpy(codes + i, &packed, sizeof packed);
+        }
+        for (; i < count; ++i) {
+            float e = (input[i] - range.low) * inv_span + 0.5f;
+            if (e < 0.0f) e = 0.0f;
+            if (e > 65535.0f) e = 65535.0f;
+            codes[i] = (uint16_t)(int32_t)e;
+        }
+        return;
+#else
 #ifdef DECODER_BLOCK_FIXED_T512_INPUT_DYNAMIC_GUARD
         const float one_f_s = 1.0f, es_s = 0x1.8p-20f, ef_s = 0x1p-12f, eh_s = 0x1p-6f, ec_s = 0.25f;
         memcpy(&bits, &one_f_s, sizeof bits); const HVX_Vector vone_f = Q6_V_vsplat_R(bits);
@@ -176,6 +201,7 @@ void fixed_input_encode_finite(const float *input, size_t count, struct fixed_in
             codes[i] = (uint16_t)(code < 0.0 ? 0 : code > 65535.0 ? 65535 : code);
         }
         return;
+#endif
     }
 #endif
     for (size_t i = 0; i < count; ++i) {

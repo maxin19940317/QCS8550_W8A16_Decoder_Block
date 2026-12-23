@@ -26,6 +26,9 @@ struct fixed_av_panel {
     uint8_t *bytes;
     uint32_t *sums;
     size_t first;
+#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_NATIVE_QF32
+    float exp_scale_log2e;
+#endif
 };
 
 static inline size_t fixed_av_panel_row_offset(size_t row, size_t col) {

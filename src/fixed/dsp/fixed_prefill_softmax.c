@@ -175,6 +175,32 @@ void fixed_prefill_av_pack_row(const uint16_t *probability, size_t head, size_t 
 
 
 #ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_OPT
+#if defined(__HVX__) && defined(DECODER_BLOCK_FIXED_T512_SOFTMAX_NATIVE_QF32)
+static inline HVX_Vector sm_splat_f(float x) {
+    uint32_t b;
+    memcpy(&b, &x, sizeof b);
+    return Q6_V_vsplat_R((int)b);
+}
+
+static inline HVX_Vector sm_exp2_neg_u16_w(HVX_Vector delta_w, HVX_Vector v_scale_l2e,
+                                           HVX_Vector v_clamp20, HVX_Vector v_127,
+                                           HVX_Vector v_c0, HVX_Vector v_c1, HVX_Vector v_c2,
+                                           HVX_Vector v_c3, HVX_Vector v_c4, HVX_Vector v_32768) {
+    const HVX_Vector y = Q6_Vsf_vmin_VsfVsf(
+        Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(Q6_Vsf_equals_Vw(delta_w), v_scale_l2e)),
+        v_clamp20);
+    const HVX_Vector k = Q6_Vw_equals_Vsf(y);
+    const HVX_Vector f = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vsub_VsfVsf(y, Q6_Vsf_equals_Vw(k)));
+    const HVX_Vector p2k = Q6_Vw_vasl_VwR(Q6_Vw_vsub_VwVw(v_127, k), 23);
+    HVX_Vector poly = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(Q6_Vqf32_vmpy_VsfVsf(v_c4, f), v_c3));
+    poly = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(Q6_Vqf32_vmpy_VsfVsf(poly, f), v_c2));
+    poly = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(Q6_Vqf32_vmpy_VsfVsf(poly, f), v_c1));
+    poly = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(Q6_Vqf32_vmpy_VsfVsf(poly, f), v_c0));
+    const HVX_Vector w = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(
+        Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(poly, p2k)), v_32768));
+    return Q6_Vw_equals_Vsf(w);
+}
+#endif
 static int fixed_prefill_softmax_av_pack_impl(const uint16_t *scores, size_t visible,
                                               const uint16_t *table, size_t entries, int allow_hvx,
                                               size_t head, size_t row,
@@ -203,6 +229,98 @@ static int fixed_prefill_softmax_av_pack_impl(const uint16_t *scores, size_t vis
         for (size_t i = vectors * 64; i < visible; ++i)
             if (scores[i] > top) top = scores[i];
 
+#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_NATIVE_QF32
+        /* Explicit opt-in hardware-native HVX qf32 Softmax (0 scalar LUT loads, 0 widen_product). */
+        const HVX_Vector vtop = Q6_Vh_vsplat_R((int)(int16_t)top);
+        const HVX_Vector v_scale_l2e = sm_splat_f(panel->exp_scale_log2e);
+        const HVX_Vector v_clamp20 = sm_splat_f(20.0f);
+        const HVX_Vector v_127 = Q6_V_vsplat_R(127);
+        const HVX_Vector v_c0 = sm_splat_f(1.0f);
+        const HVX_Vector v_c1 = sm_splat_f(-0.69314718f);
+        const HVX_Vector v_c2 = sm_splat_f(0.24022651f);
+        const HVX_Vector v_c3 = sm_splat_f(-0.05550411f);
+        const HVX_Vector v_c4 = sm_splat_f(0.00842478f);
+        const HVX_Vector v_32768 = sm_splat_f(32768.0f);
+        HVX_Vector v_wsum = Q6_V_vzero();
+        HVX_Vector *const wout = (HVX_Vector *)scratch_row;
+        for (size_t i = 0; i < vectors; ++i) {
+            const HVX_Vector vdelta = Q6_Vh_vsub_VhVh(vtop, input[i]);
+            const HVX_VectorPair pd = Q6_Wuw_vunpack_Vuh(vdelta);
+            const HVX_Vector w0 = sm_exp2_neg_u16_w(Q6_V_lo_W(pd), v_scale_l2e, v_clamp20,
+                                                    v_127, v_c0, v_c1, v_c2, v_c3, v_c4, v_32768);
+            const HVX_Vector w1 = sm_exp2_neg_u16_w(Q6_V_hi_W(pd), v_scale_l2e, v_clamp20,
+                                                    v_127, v_c0, v_c1, v_c2, v_c3, v_c4, v_32768);
+            v_wsum = Q6_Vw_vadd_VwVw(v_wsum, Q6_Vw_vadd_VwVw(w0, w1));
+            wout[i] = Q6_Vuh_vpack_VwVw_sat(w1, w0);
+        }
+        v_wsum = Q6_Vw_vadd_VwVw(v_wsum, Q6_V_vror_VR(v_wsum, 64));
+        v_wsum = Q6_Vw_vadd_VwVw(v_wsum, Q6_V_vror_VR(v_wsum, 32));
+        v_wsum = Q6_Vw_vadd_VwVw(v_wsum, Q6_V_vror_VR(v_wsum, 16));
+        v_wsum = Q6_Vw_vadd_VwVw(v_wsum, Q6_V_vror_VR(v_wsum, 8));
+        v_wsum = Q6_Vw_vadd_VwVw(v_wsum, Q6_V_vror_VR(v_wsum, 4));
+        uint32_t sum = (uint32_t)Q6_R_vextract_VR(v_wsum, 0);
+        for (size_t i = vectors * 64; i < visible; ++i) {
+            const uint16_t e = lookup(table, entries, top, scores[i]);
+            scratch_row[i] = e;
+            sum += e;
+        }
+        if (!sum) sum = 1;
+        const float inv_sum_f = 65536.0f / (float)sum;
+        const HVX_Vector v_inv = sm_splat_f(inv_sum_f);
+        const HVX_Vector v_max_f = sm_splat_f(65535.0f);
+        const size_t width = panel->first + FIXED_AV_PANEL_ROWS;
+        const size_t plane_bytes = width * FIXED_AV_PANEL_ROWS;
+        uint8_t *const low = panel->bytes + head * 2 * plane_bytes;
+        uint8_t *const high = low + plane_bytes;
+        const HVX_Vector *const wvec = (const HVX_Vector *)scratch_row;
+        HVX_Vector v_psum = Q6_V_vzero();
+        for (size_t i = 0; i < vectors; ++i) {
+            const HVX_VectorPair weights = Q6_Wuw_vunpack_Vuh(wvec[i]);
+            const HVX_Vector lo = Q6_Vw_equals_Vsf(Q6_Vsf_vmin_VsfVsf(
+                Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(Q6_Vsf_equals_Vw(Q6_V_lo_W(weights)), v_inv)),
+                v_max_f));
+            const HVX_Vector hi = Q6_Vw_equals_Vsf(Q6_Vsf_vmin_VsfVsf(
+                Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(Q6_Vsf_equals_Vw(Q6_V_hi_W(weights)), v_inv)),
+                v_max_f));
+            const HVX_Vector prob = Q6_Vuh_vpack_VwVw_sat(hi, lo);
+            v_psum = Q6_Vw_vadd_VwVw(v_psum, Q6_Vw_vadd_VwVw(lo, hi));
+            uint8_t lo_buf[128] __attribute__((aligned(128)));
+            uint8_t hi_buf[128] __attribute__((aligned(128)));
+            *(HVX_Vector *)lo_buf = Q6_Vb_vpacke_VhVh(prob, prob);
+            *(HVX_Vector *)hi_buf = Q6_Vb_vpacko_VhVh(prob, prob);
+            const size_t col0 = i * 64;
+            const size_t off0 = fixed_av_panel_row_offset(row, col0);
+            const size_t off1 = fixed_av_panel_row_offset(row, col0 + 32);
+            memcpy(low + off0, lo_buf, 32);
+            memcpy(low + off1, lo_buf + 32, 32);
+            memcpy(high + off0, hi_buf, 32);
+            memcpy(high + off1, hi_buf + 32, 32);
+        }
+        v_psum = Q6_Vw_vadd_VwVw(v_psum, Q6_V_vror_VR(v_psum, 64));
+        v_psum = Q6_Vw_vadd_VwVw(v_psum, Q6_V_vror_VR(v_psum, 32));
+        v_psum = Q6_Vw_vadd_VwVw(v_psum, Q6_V_vror_VR(v_psum, 16));
+        v_psum = Q6_Vw_vadd_VwVw(v_psum, Q6_V_vror_VR(v_psum, 8));
+        v_psum = Q6_Vw_vadd_VwVw(v_psum, Q6_V_vror_VR(v_psum, 4));
+        uint32_t panel_sum = (uint32_t)Q6_R_vextract_VR(v_psum, 0);
+        const uint32_t reciprocal = UINT32_MAX / sum;
+        for (size_t col = vectors * 64; col < width; col += FIXED_AV_PANEL_COLS) {
+            const size_t offset = fixed_av_panel_row_offset(row, col);
+            const size_t remaining = col < visible ? visible - col : 0;
+            const size_t count = remaining < FIXED_AV_PANEL_COLS ? remaining : FIXED_AV_PANEL_COLS;
+            for (size_t lane = 0; lane < count; ++lane) {
+                const uint16_t code = probability_code(scratch_row[col + lane], sum, reciprocal);
+                low[offset + lane] = (uint8_t)code;
+                high[offset + lane] = (uint8_t)(code >> 8);
+                panel_sum += code;
+            }
+            if (count < FIXED_AV_PANEL_COLS) {
+                memset(low + offset + count, 0, FIXED_AV_PANEL_COLS - count);
+                memset(high + offset + count, 0, FIXED_AV_PANEL_COLS - count);
+            }
+        }
+        panel->sums[head * FIXED_AV_PANEL_ROWS + row] = panel_sum;
+        return 0;
+#else
         const HVX_Vector vtop = Q6_Vh_vsplat_R((int)(int16_t)top);
         const HVX_Vector vlast = Q6_Vh_vsplat_R((int)(int16_t)(entries - 1u));
         uint32_t sum = 0;
@@ -277,6 +395,7 @@ static int fixed_prefill_softmax_av_pack_impl(const uint16_t *scores, size_t vis
         }
         panel->sums[head * FIXED_AV_PANEL_ROWS + row] = panel_sum;
         return 0;
+#endif
     }
 #endif
     if (fixed_prefill_softmax(scores, visible, table, entries, allow_hvx, scratch_row)) return -1;

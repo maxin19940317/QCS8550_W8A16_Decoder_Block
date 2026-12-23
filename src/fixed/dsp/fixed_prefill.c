@@ -1285,6 +1285,33 @@ static int rope_rows(struct fixed_prefill *p, const uint16_t *x, size_t first, s
 #endif
 }
 
+#if defined(DECODER_BLOCK_FIXED_T512_ADD_PARALLEL) && defined(DECODER_BLOCK_FIXED_T512_PARALLEL_ROWS)
+struct fixed_prefill_add_work {
+    const uint16_t *a, *b;
+    struct fixed_encoding ea, eb, out;
+    size_t width;
+    int broadcast_b;
+    uint16_t *y;
+};
+
+int fixed_prefill_add_part(const void *context, size_t first, size_t length) {
+    const struct fixed_prefill_add_work *w = context;
+    if (!w || !w->a || !w->b || !w->y || !w->width || !length) return -1;
+    const size_t off = first * w->width;
+    const size_t count = length * w->width;
+    fixed_add(w->a + off, w->ea, w->broadcast_b ? w->b : w->b + off, w->eb,
+              w->broadcast_b ? w->width : count, count, w->out, w->y + off);
+    return 0;
+}
+
+static int add_rows_parallel(struct fixed_prefill *p, const uint16_t *a, struct fixed_encoding ea,
+                             const uint16_t *b, struct fixed_encoding eb, int broadcast_b,
+                             size_t rows, size_t width, struct fixed_encoding out, uint16_t *y) {
+    const struct fixed_prefill_add_work work = {a, b, ea, eb, out, width, broadcast_b, y};
+    return fixed_pool_prefill_rows(p->projector, rows, FIXED_PREFILL_ROWS_ADD, &work);
+}
+#endif
+
 static int run_attention_tile(struct fixed_prefill *p, const float *input, size_t first, size_t local) {
     const struct fixed_prefill_config *c = &p->c;
     const struct fixed_encoding *t = c->tensor;
@@ -1320,7 +1347,12 @@ static int run_attention_tile(struct fixed_prefill *p, const float *input, size_
 #endif
     if (qkv_failed) return fixed_prefill_hmx_faulted(p->hmx) ? DECODER_BLOCK_ENGINE_FAULT : DECODER_BLOCK_RESOURCE;
     FIXED_LAP(PROJECT);
+#if defined(DECODER_BLOCK_FIXED_T512_ADD_PARALLEL) && defined(DECODER_BLOCK_FIXED_T512_PARALLEL_ROWS)
+    if (add_rows_parallel(p, p->q, t[FIXED_PREFILL_Q_MATMUL_SPLIT], c->q_bias, c->q_bias_encoding, 1,
+                          TILE, HIDDEN, t[FIXED_PREFILL_Q_CODE], p->q)) return DECODER_BLOCK_RESOURCE;
+#else
     fixed_add(p->q, t[FIXED_PREFILL_Q_MATMUL_SPLIT], c->q_bias, c->q_bias_encoding, HIDDEN, (size_t)TILE * HIDDEN, t[FIXED_PREFILL_Q_CODE], p->q);
+#endif
     fixed_add(p->k, t[FIXED_PREFILL_K_MATMUL_SPLIT], c->k_bias, c->k_bias_encoding, KV, (size_t)TILE * KV, t[FIXED_PREFILL_K_CODE], p->k);
 #if defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == FIXED_T512_DUMP_V
     fixed_add(p->v, t[FIXED_PREFILL_V_MATMUL_SPLIT], c->v_bias, c->v_bias_encoding, KV,
@@ -1427,7 +1459,14 @@ static int run_attention_tile(struct fixed_prefill *p, const float *input, size_
     FIXED_MEMORY_BEGIN(tile, SOFTMAX);
 #if defined(DECODER_BLOCK_FIXED_T512_AV_PANEL) && \
     (!defined(DECODER_BLOCK_FIXED_T512_DUMP) || DECODER_BLOCK_FIXED_T512_DUMP != FIXED_T512_DUMP_ATTENTION_PROBS)
+#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_NATIVE_QF32
+    const struct fixed_av_panel av_panel = {
+        (uint8_t *)p->probability, p->probability_sums, first,
+        (float)(t[FIXED_PREFILL_MASKED_QK_NCF].scale * 1.4426950408889634)
+    };
+#else
     const struct fixed_av_panel av_panel = {(uint8_t *)p->probability, p->probability_sums, first};
+#endif
     if (fixed_pool_prefill_softmax_av_panel(p->projector, p->score, p->exp, p->exp_entries,
                                             1, &av_panel)) return DECODER_BLOCK_RESOURCE;
 #else
@@ -1469,8 +1508,13 @@ static int run_attention_tile(struct fixed_prefill *p, const float *input, size_
     uint16_t *rms2 = p->rms + (FFN_ROWS > TILE ? TILE + local : 0) * HIDDEN;
     STAGE(RESIDUAL1);
     FIXED_MEASURE_START(residual1_mark);
+#if defined(DECODER_BLOCK_FIXED_T512_ADD_PARALLEL) && defined(DECODER_BLOCK_FIXED_T512_PARALLEL_ROWS)
+    if (add_rows_parallel(p, p->o, t[FIXED_PREFILL_O_CODE], p->hidden, t[FIXED_PREFILL_HIDDEN_IN], 0,
+                          TILE, HIDDEN, t[FIXED_PREFILL_RESIDUAL1], residual)) return DECODER_BLOCK_RESOURCE;
+#else
     fixed_add(p->o, t[FIXED_PREFILL_O_CODE], p->hidden, t[FIXED_PREFILL_HIDDEN_IN], (size_t)TILE * HIDDEN,
               (size_t)TILE * HIDDEN, t[FIXED_PREFILL_RESIDUAL1], residual);
+#endif
     FIXED_MEASURE_END(RESIDUAL1_WORK, residual1_mark);
     FIXED_LAP(MIDDLE);
 #if defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == FIXED_T512_DUMP_RESIDUAL1
@@ -1554,8 +1598,14 @@ static int run_ffn_group(struct fixed_prefill *p, size_t first) {
 #endif
     STAGE(RESIDUAL2);
     FIXED_MEASURE_START(residual2_mark);
+#if defined(DECODER_BLOCK_FIXED_T512_ADD_PARALLEL) && defined(DECODER_BLOCK_FIXED_T512_PARALLEL_ROWS)
+    if (add_rows_parallel(p, p->o, t[FIXED_PREFILL_DOWN_CODE], p->residual, t[FIXED_PREFILL_RESIDUAL1], 0,
+                          FFN_ROWS, HIDDEN, t[FIXED_PREFILL_HIDDEN_OUT], p->all_hidden + first * HIDDEN))
+        return DECODER_BLOCK_RESOURCE;
+#else
     fixed_add(p->o, t[FIXED_PREFILL_DOWN_CODE], p->residual, t[FIXED_PREFILL_RESIDUAL1], (size_t)FFN_ROWS * HIDDEN,
               (size_t)FFN_ROWS * HIDDEN, t[FIXED_PREFILL_HIDDEN_OUT], p->all_hidden + first * HIDDEN);
+#endif
     FIXED_MEASURE_END(RESIDUAL2_WORK, residual2_mark);
     FIXED_LAP(MIDDLE);
 #if defined(DECODER_BLOCK_FIXED_T512_DUMP) && DECODER_BLOCK_FIXED_T512_DUMP == FIXED_T512_DUMP_HIDDEN_OUT
@@ -1567,6 +1617,33 @@ static int run_ffn_group(struct fixed_prefill *p, size_t first) {
 }
 #endif
 #else
+#if defined(DECODER_BLOCK_FIXED_T512_ADD_PARALLEL) && defined(DECODER_BLOCK_FIXED_T512_PARALLEL_ROWS)
+struct fixed_prefill_add_work {
+    const uint16_t *a, *b;
+    struct fixed_encoding ea, eb, out;
+    size_t width;
+    int broadcast_b;
+    uint16_t *y;
+};
+
+int fixed_prefill_add_part(const void *context, size_t first, size_t length) {
+    const struct fixed_prefill_add_work *w = context;
+    if (!w || !w->a || !w->b || !w->y || !w->width || !length) return -1;
+    const size_t off = first * w->width;
+    const size_t count = length * w->width;
+    fixed_add(w->a + off, w->ea, w->broadcast_b ? w->b : w->b + off, w->eb,
+              w->broadcast_b ? w->width : count, count, w->out, w->y + off);
+    return 0;
+}
+
+static int add_rows_parallel(struct fixed_prefill *p, const uint16_t *a, struct fixed_encoding ea,
+                             const uint16_t *b, struct fixed_encoding eb, int broadcast_b,
+                             size_t rows, size_t width, struct fixed_encoding out, uint16_t *y) {
+    const struct fixed_prefill_add_work work = {a, b, ea, eb, out, width, broadcast_b, y};
+    return fixed_pool_prefill_rows(p->projector, rows, FIXED_PREFILL_ROWS_ADD, &work);
+}
+#endif
+
 static int run_attention_tile(struct fixed_prefill *p, const float *input, size_t first, size_t local) {
     (void)input;
     (void)local;

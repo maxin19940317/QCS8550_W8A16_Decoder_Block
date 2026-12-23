@@ -33,10 +33,16 @@ enum fixed_prefill_row_op {
 #ifdef DECODER_BLOCK_FIXED_T512_COMMIT_OPT
     FIXED_PREFILL_ROWS_COMMIT,
 #endif
+#ifdef DECODER_BLOCK_FIXED_T512_ADD_PARALLEL
+    FIXED_PREFILL_ROWS_ADD,
+#endif
     FIXED_PREFILL_ROWS_COUNT
 };
 #ifdef DECODER_BLOCK_FIXED_T512_COMMIT_OPT
 int fixed_prefill_commit_part(const void *context, size_t first, size_t length);
+#endif
+#ifdef DECODER_BLOCK_FIXED_T512_ADD_PARALLEL
+int fixed_prefill_add_part(const void *context, size_t first, size_t length);
 #endif
 // Each worker owns a non-overlapping row range. Dispatch joins every part before returning.
 int fixed_pool_prefill_rows(struct fixed_projector *p, size_t rows, enum fixed_prefill_row_op op,

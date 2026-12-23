@@ -188,6 +188,11 @@ static void run_part(const struct job *j, int index, struct part *scratch) {
                 status = fixed_prefill_commit_part(r->context, first, length);
                 break;
 #endif
+#ifdef DECODER_BLOCK_FIXED_T512_ADD_PARALLEL
+            case FIXED_PREFILL_ROWS_ADD:
+                status = fixed_prefill_add_part(r->context, first, length);
+                break;
+#endif
             case FIXED_PREFILL_ROWS_COUNT:
                 status = -1;
                 break;

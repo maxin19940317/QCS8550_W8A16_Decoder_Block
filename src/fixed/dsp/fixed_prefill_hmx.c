@@ -2741,6 +2741,42 @@ static int av_backend(struct fixed_prefill_hmx *h, const uint16_t *probability,
 #endif
                 const int32_t *low = (const int32_t *)(h->vtcm + RESULT_AT);
                 const int32_t *high = (const int32_t *)(h->vtcm + RESULT_AT + RESULT_BYTES);
+#if defined(DECODER_BLOCK_FIXED_T512_AV_NATIVE_QF32) && defined(__HVX__) && !defined(FIXED_PREFILL_AV_LUT_STATS)
+                if (!rc && pe.offset == 0 && isfinite(multiplier) && multiplier > 0.0 &&
+                    out.offset >= -65535 && out.offset <= 0) {
+                    /* Explicit opt-in hardware-native HVX qf32 AV requant (0 floor calls, 0 guards, 0 fallback). */
+                    const float sf_mult = (float)multiplier;
+                    const float sf_bias = (float)(-out.offset) + 0.5f;
+                    const float f_zero = 0.0f, f_max = 65535.0f;
+                    uint32_t m_bits, b_bits, z_bits, mx_bits;
+                    memcpy(&m_bits, &sf_mult, sizeof m_bits);
+                    memcpy(&b_bits, &sf_bias, sizeof b_bits);
+                    memcpy(&z_bits, &f_zero, sizeof z_bits);
+                    memcpy(&mx_bits, &f_max, sizeof mx_bits);
+                    const HVX_Vector v_mult = Q6_V_vsplat_R((int)m_bits);
+                    const HVX_Vector v_bias = Q6_V_vsplat_R((int)b_bits);
+                    const HVX_Vector v_zero_sf = Q6_V_vsplat_R((int)z_bits);
+                    const HVX_Vector v_max_sf = Q6_V_vsplat_R((int)mx_bits);
+                    const HVX_Vector *const low_v = (const HVX_Vector *)low;
+                    const HVX_Vector *const high_v = (const HVX_Vector *)high;
+                    const int32_t corr_coeff = 128 + ve.offset;
+                    uint16_t *const dst_base = stage + head * ATTENTION_HEAD + tile * TILE;
+                    for (size_t row = 0; row < ATTENTION_ROWS; ++row) {
+                        const HVX_Vector vlo = low_v[row];
+                        const HVX_Vector vhi = high_v[row];
+                        const HVX_Vector vcorr = Q6_V_vsplat_R((int)(corr_coeff * (int32_t)p_total[row]));
+                        const HVX_Vector centered = Q6_Vw_vadd_VwVw(
+                            Q6_Vw_vadd_VwVw(vlo, Q6_Vw_vasl_VwR(vhi, 8)), vcorr);
+                        const HVX_Vector prod = Q6_Vsf_equals_Vqf32(
+                            Q6_Vqf32_vmpy_VsfVsf(Q6_Vsf_equals_Vw(centered), v_mult));
+                        const HVX_Vector est = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_VsfVsf(prod, v_bias));
+                        const HVX_Vector res = Q6_Vw_equals_Vsf(
+                            Q6_Vsf_vmin_VsfVsf(Q6_Vsf_vmax_VsfVsf(est, v_zero_sf), v_max_sf));
+                        const HVX_Vector packed = Q6_Vuh_vpack_VwVw_sat(res, res);
+                        memcpy(dst_base + row * ATTENTION_HIDDEN, &packed, TILE * sizeof(uint16_t));
+                    }
+                } else {
+#endif
 #if 0 && defined(__HVX__) && !defined(FIXED_PREFILL_AV_LUT_STATS)
                 if (!rc)
                     av_epilogue_hvx_tile_rows(h, low, high, first, source_group, head, tile,
@@ -2787,6 +2823,9 @@ static int av_backend(struct fixed_prefill_hmx *h, const uint16_t *probability,
                                                    pe.offset, multiplier, out);
                     }
                 }
+#if defined(DECODER_BLOCK_FIXED_T512_AV_NATIVE_QF32) && defined(__HVX__) && !defined(FIXED_PREFILL_AV_LUT_STATS)
+                }
+#endif
 #endif
 #if defined(DECODER_BLOCK_PROFILE) && defined(DECODER_BLOCK_FIXED_T512)
                 fixed_ticks[FIXED_SEG_AV_REQUANT_WORK] += fixed_ticks_now() - av_requant_mark;

@@ -83,6 +83,11 @@ int fixed_prefill_encode_rows(const float *input, size_t rows, size_t width,
 #ifdef DECODER_BLOCK_FIXED_T512_INPUT_PARALLEL
 struct fixed_projector;
 void fixed_prefill_encode_part(const void *context, size_t first, size_t rows);
+int fixed_prefill_check_finite_parallel(struct fixed_projector *pool, const float *input,
+                                        size_t rows, size_t width);
+int fixed_prefill_encode_parallel_checked(struct fixed_projector *pool, const float *input,
+                                          size_t rows, size_t width, struct fixed_encoding out,
+                                          uint16_t *codes);
 int fixed_prefill_encode_parallel(struct fixed_projector *pool, const float *input, size_t rows,
                                   size_t width, struct fixed_encoding out, uint16_t *codes);
 #endif

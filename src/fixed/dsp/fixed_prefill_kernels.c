@@ -178,32 +178,61 @@ struct fixed_input_work {
     size_t width;
     struct fixed_encoding out;
     struct fixed_input_range range;
+    int check_only;
+    int nonfinite;
 };
 
 void fixed_prefill_encode_part(const void *context, size_t first, size_t rows) {
-    const struct fixed_input_work *work = context;
+    struct fixed_input_work *work = (struct fixed_input_work *)context;
     const size_t at = first * work->width;
-    fixed_input_encode_finite(work->input + at, rows * work->width, work->range, work->out, work->codes + at);
+    const size_t count = rows * work->width;
+    if (work->check_only) {
+#ifdef DECODER_BLOCK_FIXED_T512_INPUT_HVX
+        if (!fixed_input_finite_hvx(work->input + at, count))
+            __atomic_store_n(&work->nonfinite, 1, __ATOMIC_RELAXED);
+#else
+        for (size_t i = 0; i < count; ++i) {
+            if (!isfinite(work->input[at + i])) {
+                __atomic_store_n(&work->nonfinite, 1, __ATOMIC_RELAXED);
+                break;
+            }
+        }
+#endif
+        return;
+    }
+    fixed_input_encode_finite(work->input + at, count, work->range, work->out, work->codes + at);
 }
 
-int fixed_prefill_encode_parallel(struct fixed_projector *pool, const float *input, size_t rows,
-                                  size_t width, struct fixed_encoding out, uint16_t *codes) {
-    struct fixed_input_work work = {.input = input, .codes = codes, .width = width, .out = out};
+int fixed_prefill_check_finite_parallel(struct fixed_projector *pool, const float *input,
+                                        size_t rows, size_t width) {
+    if (!pool || !input || !rows || !width || rows > SIZE_MAX / width) return -1;
+    struct fixed_input_work work = {.input = input, .width = width, .check_only = 1, .nonfinite = 0};
+    FIXED_MEASURE_START(check_mark);
+    const int status = fixed_pool_prefill_rows(pool, rows, FIXED_PREFILL_ROWS_ENCODE, &work);
+    FIXED_MEASURE_END(INPUT_CHECK, check_mark);
+    if (status) return -1;
+    return __atomic_load_n(&work.nonfinite, __ATOMIC_RELAXED) ? -2 : 0;
+}
+
+int fixed_prefill_encode_parallel_checked(struct fixed_projector *pool, const float *input,
+                                          size_t rows, size_t width, struct fixed_encoding out,
+                                          uint16_t *codes) {
+    struct fixed_input_work work = {.input = input, .codes = codes, .width = width, .out = out, .check_only = 0};
     if (!pool || !input || !codes || !rows || !width || rows > SIZE_MAX / width ||
         !valid_u16_encoding(out) || fixed_input_range_prepare(out, &work.range)) return -1;
-    const size_t count = rows * width;
-    FIXED_MEASURE_START(check_mark);
-#ifdef DECODER_BLOCK_FIXED_T512_INPUT_HVX
-    if (!fixed_input_finite_hvx(input, count)) return -1;
-#else
-    for (size_t i = 0; i < count; ++i)
-        if (!isfinite(input[i])) return -1;
-#endif
-    FIXED_MEASURE_END(INPUT_CHECK, check_mark);
     FIXED_MEASURE_START(encode_mark);
     const int status = fixed_pool_prefill_rows(pool, rows, FIXED_PREFILL_ROWS_ENCODE, &work);
     FIXED_MEASURE_END(INPUT_ENCODE, encode_mark);
     return status;
+}
+
+int fixed_prefill_encode_parallel(struct fixed_projector *pool, const float *input, size_t rows,
+                                  size_t width, struct fixed_encoding out, uint16_t *codes) {
+    if (!pool || !input || !codes || !rows || !width || rows > SIZE_MAX / width ||
+        !valid_u16_encoding(out)) return -1;
+    const int check_rc = fixed_prefill_check_finite_parallel(pool, input, rows, width);
+    if (check_rc) return check_rc;
+    return fixed_prefill_encode_parallel_checked(pool, input, rows, width, out, codes);
 }
 #endif
 
@@ -1079,6 +1108,45 @@ int fixed_prefill_narrow_kv_rows(const uint16_t *k, const uint16_t *v, size_t ro
     enum { KV_WIDTH = 128 };
     if (!k || !v || !k_codes || !v_codes || !rows || rows > SIZE_MAX / KV_WIDTH ||
         !valid_narrow_pair(k16, k8) || !valid_narrow_pair(v16, v8)) return -1;
+#ifdef __HVX__
+    if (!(((uintptr_t)k | (uintptr_t)v | (uintptr_t)k_codes | (uintptr_t)v_codes) & 127)) {
+        const int32_t k_corr = k16.offset - 256 * k8.offset;
+        const int32_t v_corr = v16.offset - 256 * v8.offset;
+#if defined(FIXED_PREFILL_MUTATION) && FIXED_PREFILL_MUTATION == 2
+        const int32_t k_bias = 128, v_bias = 128;
+#else
+        const int32_t k_bias = 128 + (k_corr & 1), v_bias = 128 + (v_corr & 1);
+#endif
+        const HVX_Vector vk_add = Q6_V_vsplat_R(k_corr + k_bias);
+        const HVX_Vector vv_add = Q6_V_vsplat_R(v_corr + v_bias);
+        const HVX_Vector *const kv = (const HVX_Vector *)k;
+        const HVX_Vector *const vv = (const HVX_Vector *)v;
+        HVX_Vector *const ko = (HVX_Vector *)k_codes;
+        HVX_Vector *const vo = (HVX_Vector *)v_codes;
+        for (size_t row = 0; row < rows; ++row) {
+            const HVX_VectorPair kp0 = Q6_Wuw_vunpack_Vuh(kv[2 * row]);
+            const HVX_VectorPair kp1 = Q6_Wuw_vunpack_Vuh(kv[2 * row + 1]);
+            const HVX_Vector kh0 = Q6_Vh_vpack_VwVw_sat(
+                Q6_Vw_vasr_VwR(Q6_Vw_vadd_VwVw(Q6_V_hi_W(kp0), vk_add), 8),
+                Q6_Vw_vasr_VwR(Q6_Vw_vadd_VwVw(Q6_V_lo_W(kp0), vk_add), 8));
+            const HVX_Vector kh1 = Q6_Vh_vpack_VwVw_sat(
+                Q6_Vw_vasr_VwR(Q6_Vw_vadd_VwVw(Q6_V_hi_W(kp1), vk_add), 8),
+                Q6_Vw_vasr_VwR(Q6_Vw_vadd_VwVw(Q6_V_lo_W(kp1), vk_add), 8));
+            ko[row] = Q6_Vub_vpack_VhVh_sat(kh1, kh0);
+
+            const HVX_VectorPair vp0 = Q6_Wuw_vunpack_Vuh(vv[2 * row]);
+            const HVX_VectorPair vp1 = Q6_Wuw_vunpack_Vuh(vv[2 * row + 1]);
+            const HVX_Vector vh0 = Q6_Vh_vpack_VwVw_sat(
+                Q6_Vw_vasr_VwR(Q6_Vw_vadd_VwVw(Q6_V_hi_W(vp0), vv_add), 8),
+                Q6_Vw_vasr_VwR(Q6_Vw_vadd_VwVw(Q6_V_lo_W(vp0), vv_add), 8));
+            const HVX_Vector vh1 = Q6_Vh_vpack_VwVw_sat(
+                Q6_Vw_vasr_VwR(Q6_Vw_vadd_VwVw(Q6_V_hi_W(vp1), vv_add), 8),
+                Q6_Vw_vasr_VwR(Q6_Vw_vadd_VwVw(Q6_V_lo_W(vp1), vv_add), 8));
+            vo[row] = Q6_Vub_vpack_VhVh_sat(vh1, vh0);
+        }
+        return 0;
+    }
+#endif
     const size_t count = rows * KV_WIDTH;
     for (size_t i = 0; i < count; ++i) {
         k_codes[i] = narrow_code(k[i], k16, k8);

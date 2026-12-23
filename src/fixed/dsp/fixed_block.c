@@ -978,6 +978,8 @@ int fixed_block_run(struct fixed_block *b, unsigned expected, unsigned rows,
         if (!b || !b->prefill || !hidden || !output || expected || b->length) return DECODER_BLOCK_ARGUMENT;
         if (fixed_prefill_faulted(b->prefill)) return DECODER_BLOCK_ENGINE_FAULT;
         FIXED_START();
+#if !defined(DECODER_BLOCK_FIXED_T512_INPUT_PARALLEL) || \
+    (defined(FIXED_RMSNORM_INPUT_MUTATION) && FIXED_RMSNORM_INPUT_MUTATION == 1)
 #ifdef DECODER_BLOCK_PROFILE
         const uint64_t input_check_mark = fixed_ticks_now();
 #endif
@@ -989,6 +991,7 @@ int fixed_block_run(struct fixed_block *b, unsigned expected, unsigned rows,
 #endif
 #ifdef DECODER_BLOCK_PROFILE
         fixed_ticks[FIXED_SEG_INPUT_CHECK] += fixed_ticks_now() - input_check_mark;
+#endif
 #endif
         FIXED_LAP(MIDDLE);
         const int status = fixed_prefill_run(b->prefill, hidden, b->prefill_hidden, b->prefill_keys, b->prefill_values);

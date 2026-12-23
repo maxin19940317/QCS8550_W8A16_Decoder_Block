@@ -1320,8 +1320,8 @@ static int run_attention_tile(struct fixed_prefill *p, const float *input, size_
     STAGE(ENCODE);
 #if defined(DECODER_BLOCK_FIXED_T512_INPUT_PARALLEL) && \
     (!defined(FIXED_RMSNORM_INPUT_MUTATION) || FIXED_RMSNORM_INPUT_MUTATION != 1)
-    if (fixed_prefill_encode_parallel(p->projector, input, TILE, HIDDEN,
-                                       t[FIXED_PREFILL_HIDDEN_IN], p->hidden)) return DECODER_BLOCK_RESOURCE;
+    if (fixed_prefill_encode_parallel_checked(p->projector, input, TILE, HIDDEN,
+                                              t[FIXED_PREFILL_HIDDEN_IN], p->hidden)) return DECODER_BLOCK_RESOURCE;
 #else
     if (fixed_prefill_encode_rows(input, TILE, HIDDEN, t[FIXED_PREFILL_HIDDEN_IN], p->hidden)) return DECODER_BLOCK_RESOURCE;
 #endif
@@ -1408,12 +1408,35 @@ static int run_attention_tile(struct fixed_prefill *p, const float *input, size_
                                      p->key8 + first * KV, p->value8 + first * KV)) return DECODER_BLOCK_RESOURCE;
     memcpy(p->all_key + first * KV, p->k, (size_t)TILE * KV * sizeof(*p->k));
     memcpy(p->all_value + first * KV, p->v, (size_t)TILE * KV * sizeof(*p->v));
+#ifdef __HVX__
+    for (size_t row = 0; row < TILE; ++row) {
+        const HVX_Vector vk = *(const HVX_Vector *)(p->key8 + (first + row) * KV);
+        const HVX_VectorPair uh = Q6_Wuh_vunpack_Vub(vk);
+        const HVX_VectorPair g0 = Q6_Wuw_vunpack_Vuh(Q6_V_lo_W(uh));
+        const HVX_VectorPair g1 = Q6_Wuw_vunpack_Vuh(Q6_V_hi_W(uh));
+        HVX_Vector s0 = Q6_Vw_vadd_VwVw(Q6_V_lo_W(g0), Q6_V_hi_W(g0));
+        HVX_Vector s1 = Q6_Vw_vadd_VwVw(Q6_V_lo_W(g1), Q6_V_hi_W(g1));
+        s0 = Q6_Vw_vadd_VwVw(s0, Q6_V_vror_VR(s0, 64));
+        s1 = Q6_Vw_vadd_VwVw(s1, Q6_V_vror_VR(s1, 64));
+        s0 = Q6_Vw_vadd_VwVw(s0, Q6_V_vror_VR(s0, 32));
+        s1 = Q6_Vw_vadd_VwVw(s1, Q6_V_vror_VR(s1, 32));
+        s0 = Q6_Vw_vadd_VwVw(s0, Q6_V_vror_VR(s0, 16));
+        s1 = Q6_Vw_vadd_VwVw(s1, Q6_V_vror_VR(s1, 16));
+        s0 = Q6_Vw_vadd_VwVw(s0, Q6_V_vror_VR(s0, 8));
+        s1 = Q6_Vw_vadd_VwVw(s1, Q6_V_vror_VR(s1, 8));
+        s0 = Q6_Vw_vadd_VwVw(s0, Q6_V_vror_VR(s0, 4));
+        s1 = Q6_Vw_vadd_VwVw(s1, Q6_V_vror_VR(s1, 4));
+        p->key_sum[(first + row) * 2 + 0] = Q6_R_vextract_VR(s0, 0);
+        p->key_sum[(first + row) * 2 + 1] = Q6_R_vextract_VR(s1, 0);
+    }
+#else
     for (size_t row = 0; row < TILE; ++row)
         for (size_t group = 0; group < 2; ++group) {
             int32_t sum = 0;
             for (size_t d = 0; d < 64; ++d) sum += p->key8[(first + row) * KV + group * 64 + d];
             p->key_sum[(first + row) * 2 + group] = sum;
         }
+#endif
     FIXED_LAP(KV_CONVERT);
     STAGE(QK);
     FIXED_MEMORY_BEGIN(tile, QK);
@@ -1701,6 +1724,13 @@ int fixed_prefill_run(struct fixed_prefill *p, const float *hidden,
 #endif
 #ifdef DECODER_BLOCK_FIXED_T512_DUMP
     p->dump_ready = 0;
+#endif
+#if defined(DECODER_BLOCK_FIXED_T512_INPUT_PARALLEL) && !defined(FIXED_PREFILL_FAKE_PIPELINE) && \
+    (!defined(FIXED_RMSNORM_INPUT_MUTATION) || FIXED_RMSNORM_INPUT_MUTATION != 1)
+    {
+        const int check_rc = fixed_prefill_check_finite_parallel(p->projector, hidden, ROWS, HIDDEN);
+        if (check_rc) return check_rc == -2 ? DECODER_BLOCK_NONFINITE : DECODER_BLOCK_RESOURCE;
+    }
 #endif
 #if defined(DECODER_BLOCK_FIXED_T512_KV_PANELS) && !defined(FIXED_PREFILL_FAKE_PIPELINE)
     if (fixed_prefill_hmx_attention_begin(p->hmx)) return DECODER_BLOCK_RESOURCE;

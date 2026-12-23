@@ -41,6 +41,11 @@ void fixed_prefill_av_pack_row(const uint16_t *probability, size_t head, size_t 
 int fixed_prefill_softmax_av_pack(const uint16_t *scores, size_t visible, const uint16_t *table,
                                   size_t entries, int allow_hvx, size_t head, size_t row,
                                   const struct fixed_av_panel *panel, uint16_t *scratch_row);
+#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_NATIVE_QF32
+int fixed_prefill_softmax_av_pack_4rows(const uint16_t *scores4, const uint16_t *table,
+                                        size_t entries, int allow_hvx, size_t head, size_t row0,
+                                        const struct fixed_av_panel *panel, uint16_t *scratch4);
+#endif
 #endif
 #endif
 

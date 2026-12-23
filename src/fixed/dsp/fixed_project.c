@@ -103,7 +103,11 @@ struct job {
 // Scratch of one part.
 struct part {
 #ifdef DECODER_BLOCK_FIXED_T512_AV_PANEL
+#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_NATIVE_QF32
+    uint16_t probability_row[4 * DECODER_BLOCK_BATCH] __attribute__((aligned(128)));
+#else
     uint16_t probability_row[DECODER_BLOCK_BATCH] __attribute__((aligned(128)));
+#endif
 #endif
     uint8_t low[DECODER_BLOCK_FFN] __attribute__((aligned(128)));
     int8_t high[DECODER_BLOCK_FFN] __attribute__((aligned(128)));
@@ -208,6 +212,47 @@ static void run_part(const struct job *j, int index, struct part *scratch) {
         const size_t rows = a->rows;
         const size_t jobs = DECODER_BLOCK_HIDDEN / DECODER_BLOCK_HEAD * rows;
         a->status[index] = 0;
+#ifdef DECODER_BLOCK_FIXED_T512_AV_PANEL
+        if (a->av_panel && (rows & 3u) == 0) {
+            const size_t groups = jobs / 4;
+            for (size_t g = index; g < groups; g += PARTS) {
+                const size_t i0 = g * 4;
+                const size_t head = i0 / rows;
+                const size_t row0 = i0 % rows;
+                const size_t at0 = i0 * DECODER_BLOCK_BATCH;
+#if defined(DECODER_BLOCK_FIXED_T512_SOFTMAX_OPT) && defined(DECODER_BLOCK_FIXED_T512_SOFTMAX_NATIVE_QF32)
+                if (fixed_prefill_softmax_av_pack_4rows(a->scores + at0, a->table, a->entries,
+                                                        a->allow_hvx, head, row0, a->av_panel,
+                                                        scratch->probability_row)) {
+                    a->status[index] = -1;
+                    break;
+                }
+#else
+                for (size_t r = 0; r < 4; ++r) {
+                    const size_t row = row0 + r;
+                    const size_t at = (i0 + r) * DECODER_BLOCK_BATCH;
+                    const size_t visible = a->first + row + 1;
+#ifdef DECODER_BLOCK_FIXED_T512_SOFTMAX_OPT
+                    if (fixed_prefill_softmax_av_pack(a->scores + at, visible, a->table, a->entries,
+                                                      a->allow_hvx, head, row, a->av_panel,
+                                                      scratch->probability_row)) {
+                        a->status[index] = -1;
+                        return;
+                    }
+#else
+                    if (fixed_prefill_softmax(a->scores + at, visible, a->table, a->entries,
+                                              a->allow_hvx, scratch->probability_row)) {
+                        a->status[index] = -1;
+                        return;
+                    }
+                    fixed_prefill_av_pack_row(scratch->probability_row, head, row, a->av_panel);
+#endif
+                }
+#endif
+            }
+            return;
+        }
+#endif
         for (size_t i = index; i < jobs; i += PARTS) {
             const size_t row = i % rows, at = i * DECODER_BLOCK_BATCH;
             const size_t visible = a->first + row + 1;

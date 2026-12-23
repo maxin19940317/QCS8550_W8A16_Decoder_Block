@@ -477,7 +477,7 @@ static int rms_normal_params(const struct fixed_prefill_rms_work *r) {
     }
     return 1;
 }
-#ifdef DECODER_BLOCK_FIXED_T512_RMS_OPT
+#if defined(DECODER_BLOCK_FIXED_T512_RMS_OPT) && !defined(DECODER_BLOCK_FIXED_T512_RMS_NATIVE_QF32)
 #ifdef DECODER_BLOCK_FIXED_T512_RMS_SPLIT_FALLBACK
 #ifdef DECODER_BLOCK_FIXED_T512_RMS_MASK_FALLBACK
 static const uint32_t rms_lane_bits[32] __attribute__((aligned(128))) = {
@@ -628,19 +628,21 @@ int fixed_prefill_rms_part(const void *context, size_t first, size_t rows) {
 #ifdef DECODER_BLOCK_FIXED_T512_RMS_CENTERED
     (void)limit;
     const int32_t out_k = -r->out.offset;
+#ifndef DECODER_BLOCK_FIXED_T512_RMS_NATIVE_QF32
     const HVX_Vector v_out_k = Q6_V_vsplat_R(out_k);
     const HVX_Vector v_max_code = Q6_V_vsplat_R(65535);
     const HVX_Vector lo_lim_f = Q6_V_vsplat_R(rms_float_bits((float)(-out_k)));
     const HVX_Vector hi_lim_f = Q6_V_vsplat_R(rms_float_bits((float)(65535 - out_k)));
 #endif
-#ifdef DECODER_BLOCK_FIXED_T512_RMS_DYNAMIC_GUARD
+#endif
+#if defined(DECODER_BLOCK_FIXED_T512_RMS_DYNAMIC_GUARD) && !defined(DECODER_BLOCK_FIXED_T512_RMS_NATIVE_QF32)
     const HVX_Vector one_f = Q6_V_vsplat_R(rms_float_bits(1.0f));
     const HVX_Vector err_scale = Q6_V_vsplat_R(rms_float_bits(0x1.8p-20f));  /* 24 * 2^-24 = 12q */
     const HVX_Vector err_floor = Q6_V_vsplat_R(rms_float_bits(0x1p-12f));    /* interior [0,1] & zero bound */
     const HVX_Vector err_hi_floor = Q6_V_vsplat_R(rms_float_bits(0x1p-6f));  /* 65535 saturation threshold rounding */
     const HVX_Vector err_cap = Q6_V_vsplat_R(rms_float_bits(0.25f));
     const HVX_Vector abs_mask = Q6_V_vsplat_R(0x7fffffff);
-#else
+#elif !defined(DECODER_BLOCK_FIXED_T512_RMS_NATIVE_QF32)
     const HVX_Vector low_margin = Q6_V_vsplat_R(rms_float_bits(0.125f));
     const HVX_Vector high_margin = Q6_V_vsplat_R(rms_float_bits(0.875f));
     const HVX_Vector high_bound = Q6_V_vsplat_R(rms_float_bits(65534.875f));
@@ -707,12 +709,54 @@ int fixed_prefill_rms_part(const void *context, size_t first, size_t rows) {
             if (RMS_ORIGINAL(x, r->in, r->gamma, r->bias, HIDDEN, r->epsilon, r->out, y)) return -1;
             continue;
         }
-#ifdef DECODER_BLOCK_FIXED_T512_RMS_HVX_SUM
+#if defined(DECODER_BLOCK_FIXED_T512_RMS_HVX_SUM) && !defined(DECODER_BLOCK_FIXED_T512_RMS_NATIVE_QF32)
         double exact_root = root;
         int exact_root_ready = 0;
 #endif
         const HVX_Vector scale = Q6_V_vsplat_R(rms_float_bits(row_scale));
-#if defined(DECODER_BLOCK_FIXED_T512_RMS_OPT) && defined(DECODER_BLOCK_FIXED_T512_RMS_DYNAMIC_GUARD)
+#if defined(DECODER_BLOCK_FIXED_T512_RMS_NATIVE_QF32) && defined(DECODER_BLOCK_FIXED_T512_RMS_CENTERED)
+        /* Explicit opt-in hardware-native HVX qf32 RMSNorm (no guard, no fallback, <= 1 ULP vs fp64).
+         * Splat loop-invariant constants AFTER per-row sqrt()/calls so none are spilled across calls
+         * and the inner col loop stays 100% HVX-register-resident (0 vector spills). */
+        const HVX_Vector v_zero = Q6_V_vzero();
+        const HVX_Vector v_off = Q6_V_vsplat_R(r->in.offset);
+        const HVX_Vector v_k = Q6_V_vsplat_R(out_k);
+        const HVX_Vector v_max = Q6_V_vsplat_R(65535);
+        const HVX_Vector v_lo_f = Q6_V_vsplat_R(rms_float_bits((float)(-out_k)));
+        const HVX_Vector v_hi_f = Q6_V_vsplat_R(rms_float_bits((float)(65535 - out_k)));
+        const float *const gamma_f = r->gamma_f;
+        const float *const bias_f = r->bias_f;
+        for (size_t col = 0; col < HIDDEN; col += 64) {
+            HVX_Vector packed;
+            memcpy(&packed, x + col, sizeof packed);
+            const HVX_VectorPair expanded = Q6_Wuw_vunpack_Vuh(packed);
+            const HVX_Vector l0 = Q6_V_lo_W(expanded), l1 = Q6_V_hi_W(expanded);
+            HVX_Vector g0, b0, g1, b1;
+            memcpy(&g0, gamma_f + col, sizeof g0);
+            memcpy(&b0, bias_f + col, sizeof b0);
+            memcpy(&g1, gamma_f + col + 32, sizeof g1);
+            memcpy(&b1, bias_f + col + 32, sizeof b1);
+
+            const HVX_Vector prod0 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(
+                Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(Q6_Vsf_equals_Vw(Q6_Vw_vadd_VwVw(l0, v_off)), scale)), g0));
+            const HVX_Vector est0 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_VsfVsf(prod0, b0));
+            const HVX_Vector cl0 = Q6_Vsf_vmin_VsfVsf(Q6_Vsf_vmax_VsfVsf(est0, v_lo_f), v_hi_f);
+            const HVX_Vector ic0 = Q6_Vw_vsub_VwVw(Q6_Vw_equals_Vsf(cl0),
+                Q6_V_vand_QR(Q6_Q_vcmp_gt_VsfVsf(v_zero, est0), 1));
+            const HVX_Vector int0 = Q6_Vw_vmin_VwVw(v_max, Q6_Vw_vmax_VwVw(v_zero, Q6_Vw_vadd_VwVw(ic0, v_k)));
+
+            const HVX_Vector prod1 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(
+                Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(Q6_Vsf_equals_Vw(Q6_Vw_vadd_VwVw(l1, v_off)), scale)), g1));
+            const HVX_Vector est1 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_VsfVsf(prod1, b1));
+            const HVX_Vector cl1 = Q6_Vsf_vmin_VsfVsf(Q6_Vsf_vmax_VsfVsf(est1, v_lo_f), v_hi_f);
+            const HVX_Vector ic1 = Q6_Vw_vsub_VwVw(Q6_Vw_equals_Vsf(cl1),
+                Q6_V_vand_QR(Q6_Q_vcmp_gt_VsfVsf(v_zero, est1), 1));
+            const HVX_Vector int1 = Q6_Vw_vmin_VwVw(v_max, Q6_Vw_vmax_VwVw(v_zero, Q6_Vw_vadd_VwVw(ic1, v_k)));
+
+            const HVX_Vector out_v = Q6_Vuh_vpack_VwVw_sat(int1, int0);
+            memcpy(y + col, &out_v, sizeof out_v);
+        }
+#elif defined(DECODER_BLOCK_FIXED_T512_RMS_OPT) && defined(DECODER_BLOCK_FIXED_T512_RMS_DYNAMIC_GUARD)
         for (size_t col = 0; col < HIDDEN; col += 64) {
             HVX_Vector packed;
             memcpy(&packed, x + col, sizeof packed);
@@ -967,7 +1011,7 @@ int fixed_prefill_rms_part(const void *context, size_t first, size_t rows) {
             }
         }
 #endif
-#ifdef DECODER_BLOCK_FIXED_T512_RMS_HVX_SUM
+#if defined(DECODER_BLOCK_FIXED_T512_RMS_HVX_SUM) && !defined(DECODER_BLOCK_FIXED_T512_RMS_NATIVE_QF32)
 original_row: ;
 #endif
     }

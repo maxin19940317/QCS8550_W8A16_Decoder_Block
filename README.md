@@ -136,19 +136,19 @@ python3 tools/fixed/run_qnn_reference.py build/device-inputs build/qnn-candidate
 
 ## 实测性能基线
 
-以下为 QCS8550 真机上 `qnn_aligned_fixed_a16_v1` **单 Decoder Block `T512` Prefill** 完整调用壁钟时间（单快照 `2×ABBA` P50，全张量 `288/288 EXACT` 逐字节一致）：
+以下为 QCS8550 真机上 `qnn_aligned_fixed_a16_v1` **单 Decoder Block `T512` Prefill** 完整调用壁钟时间（`R9–R15` 为严格 `fp64` bit-exact 契约 `288/288 EXACT`，`Plan B` 及之后为硬件原生 HVX `qf32` 契约，可随时通过 `-DDECODER_BLOCK_FIXED_T512_STRICT` 切回严格参考栈）：
 
-| 里程碑 | 关键优化栈 | MAX T512 P50 | TURBO T512 P50 | 精度校验 |
+| 里程碑 | 关键优化栈 | MAX T512 P50 | TURBO T512 P50 | 精度契约与校验 |
 | --- | --- | ---: | ---: | --- |
-| R9 基线 | `COPY4` + `RMS_HVX_SUM` + `CHUNK256` + `FFN_GROUP=4` | `80.871 ms` | — | `288/288 EXACT` |
-| R10 | + `DMA_SYNC` 权重同步搬运 | `71.461 ms` | `79.822 ms` | `288/288 EXACT` |
-| R11 | + `ACTPAR` 4-worker 并行激活打包 | `68.975 ms` | — | `288/288 EXACT` |
-| R12 | + `SWIGLU_VTCM_LUT`（128B 对齐 VTCM Gather） | `62.107 ms` | `69.776 ms` | `288/288 EXACT` |
-| R14 | + `QK_VTCM_LUT` + 四层事务生命周期硬化 | `61.481 ms` | `69.039 ms` | `288/288 EXACT` |
-| R15 | + `COMMIT_OPT` 4-worker 并行提交 | `60.340 ms` | `67.310 ms` | `288/288 EXACT` |
-| R15 (`9f25497`) | `fp64` bit-exact 完整栈（+ `COMMIT_OPT` + 激活打包寄存器驻留） | `59.952 ms` | `67.134 ms` | `288/288 EXACT` |
-| Plan B (`ef01dca`) | + 无 Guard 原生 `qf32`（SwiGLU/RMS/RoPE/Softmax/AV/Input）+ 并行 Add | `40.741 ms` | `46.198 ms` | `SNR 84.8–102.9 dB` / `cos > 0.999999998` |
-| **当前默认（`034f5fb`）** | **+ QK 4-row 128B HVX VTCM 打包 + Softmax 4-row 零 False Sharing + Input/KV HVX** | **`34.852 ms`** | **`38.362 ms`** | **相对 `ef01dca` 36/36 `0 diff`（`SNR 84.8–102.9 dB`）** |
+| R9 基线 | `COPY4` + `RMS_HVX_SUM` + `CHUNK256` + `FFN_GROUP=4` | `80.871 ms` | — | 严格 `fp64`（`288/288 EXACT`） |
+| R10 | + `DMA_SYNC` 权重同步搬运 | `71.461 ms` | `79.822 ms` | 严格 `fp64`（`288/288 EXACT`） |
+| R11 | + `ACTPAR` 4-worker 并行激活打包 | `68.975 ms` | — | 严格 `fp64`（`288/288 EXACT`） |
+| R12 | + `SWIGLU_VTCM_LUT`（128B 对齐 VTCM Gather） | `62.107 ms` | `69.776 ms` | 严格 `fp64`（`288/288 EXACT`） |
+| R14 | + `QK_VTCM_LUT` + 四层事务生命周期硬化 | `61.481 ms` | `69.039 ms` | 严格 `fp64`（`288/288 EXACT`） |
+| R15 | + `COMMIT_OPT` 4-worker 并行提交 | `60.340 ms` | `67.310 ms` | 严格 `fp64`（`288/288 EXACT`） |
+| R15 (`9f25497`) | 严格 `fp64` bit-exact 完整栈（`-DDECODER_BLOCK_FIXED_T512_STRICT`） | `59.952 ms` | `67.134 ms` | 严格 `fp64`（`288/288 EXACT`） |
+| Plan B (`ef01dca`) | + 无 Guard 原生 `qf32`（SwiGLU/RMS/RoPE/Softmax/AV/Input）+ 并行 Add | `40.741 ms` | `46.198 ms` | 原生 `qf32`（`SNR 84.8–102.9 dB` / `cos > 0.999999998`） |
+| **当前默认（`034f5fb`）** | **+ QK 4-row 128B HVX VTCM 打包 + Softmax 4-row 零 False Sharing + Input/KV HVX** | **`34.852 ms`** | **`38.362 ms`** *(单次 5 重复)* | **原生 `qf32`（相对 `ef01dca` 36/36 `0 diff`）** |
 
 > **测量边界与诚实声明**：
 > - 以上为单 Decoder Block 的真机单快照 `2×ABBA` 实测壁钟（`ADVISORY`：设备未锁频），**不代表完整模型吞吐**。

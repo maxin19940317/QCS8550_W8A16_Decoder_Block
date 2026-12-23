@@ -224,6 +224,19 @@ void fixed_input_encode_finite(const float *input, size_t count, struct fixed_in
     }
 }
 
+static void encode_finite_strict(const float *input, size_t count, struct fixed_input_range range,
+                                 struct fixed_encoding out, uint16_t *codes) {
+    (void)out;
+    for (size_t i = 0; i < count; ++i) {
+#ifdef FIXED_HOST_INPUT_MUTATION
+        const double code = floor((double)input[i] / out.scale - out.offset + 0.5);
+#else
+        const double code = floor(65535.0 * ((double)input[i] - (double)range.low) / (double)range.span + 0.5);
+#endif
+        codes[i] = (uint16_t)(code < 0.0 ? 0 : code > 65535.0 ? 65535 : code);
+    }
+}
+
 static int encode_host_input(const float *input, size_t count, struct fixed_encoding out,
                               uint16_t *codes, int hvx) {
     struct fixed_input_range range;
@@ -246,7 +259,13 @@ static int encode_host_input(const float *input, size_t count, struct fixed_enco
     fixed_ticks[FIXED_SEG_INPUT_CHECK] += fixed_ticks_now() - input_check_mark;
     input_check_mark = fixed_ticks_now();
 #endif
-    fixed_input_encode_finite(input, count, range, out, codes);
+    /* R16-P1-02: T1 decode calls fixed_encode_host_input (hvx=0) and stays on strict fp64
+     * encoding so T512 native qf32 input encoding never leaks into T1. */
+    if (hvx) {
+        fixed_input_encode_finite(input, count, range, out, codes);
+    } else {
+        encode_finite_strict(input, count, range, out, codes);
+    }
 #if defined(DECODER_BLOCK_PROFILE) && defined(DECODER_BLOCK_FIXED_T512)
     fixed_ticks[FIXED_SEG_INPUT_ENCODE] += fixed_ticks_now() - input_check_mark;
 #endif

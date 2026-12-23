@@ -10,7 +10,7 @@ usage() {
 [[ $# -ge 1 ]] || usage
 # --profile pairs the segment-timing DSP build with the attribution host.
 host_src=benchmark.c; profile=(); route=dynamic_a16_v1; hmx=1; linear_option=; swiglu_hvx=; fixed_t512=; fixed_t512_memory_trace=; fixed_t512_av_prefix=; fixed_t512_av_block_lut=; fixed_t512_av_lut_wide=; fixed_t512_av_zp0=; fixed_t512_av_epilogue_hvx=; fixed_t512_softmax_direct_lookup=; fixed_t512_av_panel=; fixed_t512_proj_precompute=; fixed_t512_proj_integer=; fixed_t512_proj_direct=; fixed_t512_proj_blocks32=; fixed_t512_proj_tile_fuse=; fixed_t512_proj_no_stage=; fixed_t512_proj_blocked_soa=; fixed_t512_proj_pipeline=; fixed_t512_ffn_group=; fixed_t512_parallel_rows=; fixed_t512_input_hvx=; fixed_t512_input_encode_hvx=; fixed_t512_input_dynamic_guard=; fixed_t512_input_parallel=; fixed_t512_proj_cached=; fixed_t512_proj_hvx=; fixed_t512_proj_detail=; fixed_t512_score_lut=; fixed_t512_qk_integer=; fixed_t512_qk_block_lut=; fixed_t512_qk_score_fuse=; fixed_t512_qk_workspace_opt=; fixed_t512_qk_epilogue_opt=; fixed_t512_qk_pipeline=; fixed_t512_swiglu_integer=; fixed_t512_swiglu_parallel=; fixed_t512_swiglu_hvx=; fixed_t512_rms_hvx=; fixed_t512_rms_hvx_sum=; fixed_t512_rms_dynamic_guard=; fixed_t512_rms_opt=; fixed_t512_rms_centered=; fixed_t512_swiglu_opt=; fixed_t512_softmax_opt=; fixed_t512_add_hvx=; fixed_t512_rope_map=; fixed_t512_rope_inplace=; fixed_t512_rope_cos_integer=; fixed_t512_rope_sin_integer=; fixed_t512_rope_add_integer=; fixed_t512_rope_hvx=; fixed_t512_kv_panels=; fixed_hmx_proj=; fixed_perf_burst=; fixed_softmax_lut=; fixed_softmax_max_hvx=; fixed_attention_lut=; fixed_qk_fast=; fixed_qk_unroll4=; fixed_qk_reduce4=; fixed_qk_headpair=; fixed_rope_mul_cache=; fixed_proj_fast=; fixed_softmax_fast=; fixed_softmax_recip_sum=; fixed_qk_prefetch=; fixed_proj_multiplier_cache=; fixed_t512_dump=; fixed_next_dump=
-fixed_t512_proj_chunk=; fixed_t512_producer_profile=; fixed_runtime_diagnostics=; fixed_t512_experiment=; fixed_t512_rms_exact_root_once=; fixed_t512_proj_act_parallel=; fixed_t512_proj_weight_dma_sync=
+fixed_t512_proj_chunk=; fixed_t512_producer_profile=; fixed_runtime_diagnostics=; fixed_t512_experiment=; fixed_t512_rms_exact_root_once=; fixed_t512_proj_act_parallel=; fixed_t512_proj_weight_dma_sync=; fixed_t512_strict=
 for arg in "${@:2}"; do
     case $arg in
         --profile) host_src=profile.c; profile+=(-DDECODER_BLOCK_PROFILE) ;;
@@ -117,6 +117,7 @@ for arg in "${@:2}"; do
         -DDECODER_BLOCK_FIXED_SOFTMAX_FAST_CODE) [[ ! $fixed_softmax_fast ]] || usage; fixed_softmax_fast=1; profile+=("$arg") ;;
         -DDECODER_BLOCK_FIXED_SOFTMAX_RECIP_SUM) [[ ! $fixed_softmax_recip_sum ]] || usage; fixed_softmax_recip_sum=1; profile+=("$arg") ;;
         -DDECODER_BLOCK_FIXED_QK_PREFETCH) [[ ! $fixed_qk_prefetch ]] || usage; fixed_qk_prefetch=1; profile+=("$arg") ;;
+        -DDECODER_BLOCK_FIXED_T512_STRICT) [[ ! $fixed_t512_strict ]] || usage; fixed_t512_strict=1 ;;
         -DDECODER_BLOCK_FIXED_T512_DUMP=[1-9]|-DDECODER_BLOCK_FIXED_T512_DUMP=1[0-7])
             [[ ! $fixed_t512_dump ]] || usage; fixed_t512_dump=1; profile+=("$arg") ;;
         -DDECODER_BLOCK_FIXED_NEXT_DUMP=[1-9]|-DDECODER_BLOCK_FIXED_NEXT_DUMP=1[0-7])
@@ -124,6 +125,7 @@ for arg in "${@:2}"; do
         *) usage ;;
     esac
 done
+[[ ! $fixed_t512_strict || $fixed_t512 ]] || usage
 [[ ! $fixed_t512_proj_chunk || $fixed_t512_proj_pipeline ]] || usage
 [[ ! $fixed_t512_proj_act_parallel || ($fixed_t512_proj_pipeline && $fixed_t512_parallel_rows) ]] || usage
 [[ ! $fixed_t512_proj_weight_dma_sync || ($fixed_t512_proj_pipeline && $fixed_t512_proj_blocks32) ]] || usage
@@ -330,43 +332,50 @@ else
         headers+=("$dsp/fixed_prefill.h" "$dsp/fixed_prefill_kernels.h" "$dsp/fixed_prefill_soa.h"
                   "$dsp/fixed_prefill_softmax.h" "$dsp/fixed_prefill_hmx.h")
         flags+=(-DFIXED_PREFILL_SOFTMAX)
-        # When building -DDECODER_BLOCK_FIXED_T512 without explicit legacy sub-flags or node DUMP,
-        # default directly to the verified hardware-native HVX stack (Plan B: ~40.9 ms MAX / ~46.2 ms TURBO).
-        if [[ ! $fixed_t512_dump && ! $fixed_t512_proj_precompute && ! $fixed_t512_proj_direct && ! $fixed_t512_proj_detail && ! $fixed_t512_rms_exact_root_once && ! $fixed_t512_softmax_direct_lookup && ! $fixed_t512_av_lut_wide ]]; then
-            for _m in \
-                -DDECODER_BLOCK_FIXED_T512_AV_PREFIX -DDECODER_BLOCK_FIXED_T512_AV_BLOCK_LUT \
-                -DDECODER_BLOCK_FIXED_T512_AV_PANEL -DDECODER_BLOCK_FIXED_T512_KV_PANELS \
-                -DDECODER_BLOCK_FIXED_T512_PROJ_PRECOMPUTE -DDECODER_BLOCK_FIXED_T512_PROJ_INTEGER \
-                -DDECODER_BLOCK_FIXED_T512_PROJ_CACHED -DDECODER_BLOCK_FIXED_T512_QK_INTEGER \
-                -DDECODER_BLOCK_FIXED_T512_QK_BLOCK_LUT -DDECODER_BLOCK_FIXED_T512_SCORE_LUT \
-                -DDECODER_BLOCK_FIXED_T512_QK_SCORE_FUSE -DDECODER_BLOCK_FIXED_T512_QK_WORKSPACE_OPT \
-                -DDECODER_BLOCK_FIXED_T512_QK_EPILOGUE_OPT -DDECODER_BLOCK_FIXED_T512_QK_PIPELINE \
-                -DDECODER_BLOCK_FIXED_T512_SWIGLU_INTEGER -DDECODER_BLOCK_FIXED_T512_SWIGLU_HVX \
-                -DDECODER_BLOCK_FIXED_T512_SWIGLU_OPT -DDECODER_BLOCK_FIXED_T512_ROPE_MAP \
-                -DDECODER_BLOCK_FIXED_T512_ROPE_COS_INTEGER -DDECODER_BLOCK_FIXED_T512_ROPE_SIN_INTEGER \
-                -DDECODER_BLOCK_FIXED_T512_ROPE_ADD_INTEGER -DDECODER_BLOCK_FIXED_T512_ROPE_HVX \
-                -DDECODER_BLOCK_FIXED_T512_PARALLEL_ROWS -DDECODER_BLOCK_FIXED_T512_INPUT_HVX \
-                -DDECODER_BLOCK_FIXED_T512_INPUT_ENCODE_HVX -DDECODER_BLOCK_FIXED_T512_INPUT_DYNAMIC_GUARD \
-                -DDECODER_BLOCK_FIXED_T512_INPUT_PARALLEL -DDECODER_BLOCK_FIXED_T512_FFN_GROUP=4 \
-                -DDECODER_BLOCK_FIXED_T512_SWIGLU_PARALLEL -DDECODER_BLOCK_FIXED_T512_AV_ZP0 \
-                -DDECODER_BLOCK_FIXED_T512_AV_EPILOGUE_HVX -DDECODER_BLOCK_FIXED_T512_PROJ_BLOCKS32 \
-                -DDECODER_BLOCK_FIXED_T512_PROJ_HVX -DDECODER_BLOCK_FIXED_T512_PROJ_NO_STAGE \
-                -DDECODER_BLOCK_FIXED_T512_PROJ_BLOCKED_SOA -DDECODER_BLOCK_FIXED_T512_PROJ_PIPELINE \
-                -DDECODER_BLOCK_FIXED_T512_RMS_HVX -DDECODER_BLOCK_FIXED_T512_RMS_HVX_SUM \
-                -DDECODER_BLOCK_FIXED_T512_RMS_DYNAMIC_GUARD -DDECODER_BLOCK_FIXED_T512_RMS_OPT \
-                -DDECODER_BLOCK_FIXED_T512_RMS_CENTERED -DDECODER_BLOCK_FIXED_T512_RMS_SPLIT_FALLBACK \
-                -DDECODER_BLOCK_FIXED_T512_RMS_MASK_FALLBACK -DDECODER_BLOCK_FIXED_T512_SOFTMAX_OPT \
-                -DDECODER_BLOCK_FIXED_T512_ADD_HVX -DDECODER_BLOCK_FIXED_T512_PROJ_CHUNK_COLS=256 \
-                -DDECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC -DDECODER_BLOCK_FIXED_T512_PROJ_ACT_PARALLEL \
-                -DDECODER_BLOCK_FIXED_T512_SWIGLU_VTCM_LUT -DDECODER_BLOCK_FIXED_T512_QK_VTCM_LUT \
-                -DDECODER_BLOCK_FIXED_T512_COMMIT_OPT \
-                -DDECODER_BLOCK_FIXED_T512_SWIGLU_NATIVE_INT \
-                -DDECODER_BLOCK_FIXED_T512_RMS_NATIVE_QF32 \
-                -DDECODER_BLOCK_FIXED_T512_ROPE_NATIVE_QF32 \
-                -DDECODER_BLOCK_FIXED_T512_SOFTMAX_NATIVE_QF32 \
-                -DDECODER_BLOCK_FIXED_T512_ADD_PARALLEL \
-                -DDECODER_BLOCK_FIXED_T512_AV_NATIVE_QF32 \
-                -DDECODER_BLOCK_FIXED_T512_INPUT_NATIVE_QF32; do
+        # R16-P1-03: Separate strict fp64 reference stack (-DDECODER_BLOCK_FIXED_T512_STRICT)
+        # from default hardware-native qf32 stack, and keep T512_DUMP orthogonal so node dumps
+        # sample the actual running optimization stack rather than stripping it.
+        if [[ ! $fixed_t512_proj_precompute && ! $fixed_t512_proj_direct && ! $fixed_t512_proj_detail && ! $fixed_t512_rms_exact_root_once && ! $fixed_t512_softmax_direct_lookup && ! $fixed_t512_av_lut_wide ]]; then
+            _stack_macros=(
+                -DDECODER_BLOCK_FIXED_T512_AV_PREFIX -DDECODER_BLOCK_FIXED_T512_AV_BLOCK_LUT
+                -DDECODER_BLOCK_FIXED_T512_AV_PANEL -DDECODER_BLOCK_FIXED_T512_KV_PANELS
+                -DDECODER_BLOCK_FIXED_T512_PROJ_PRECOMPUTE -DDECODER_BLOCK_FIXED_T512_PROJ_INTEGER
+                -DDECODER_BLOCK_FIXED_T512_PROJ_CACHED -DDECODER_BLOCK_FIXED_T512_QK_INTEGER
+                -DDECODER_BLOCK_FIXED_T512_QK_BLOCK_LUT -DDECODER_BLOCK_FIXED_T512_SCORE_LUT
+                -DDECODER_BLOCK_FIXED_T512_QK_SCORE_FUSE -DDECODER_BLOCK_FIXED_T512_QK_WORKSPACE_OPT
+                -DDECODER_BLOCK_FIXED_T512_QK_EPILOGUE_OPT -DDECODER_BLOCK_FIXED_T512_QK_PIPELINE
+                -DDECODER_BLOCK_FIXED_T512_SWIGLU_INTEGER -DDECODER_BLOCK_FIXED_T512_SWIGLU_HVX
+                -DDECODER_BLOCK_FIXED_T512_SWIGLU_OPT -DDECODER_BLOCK_FIXED_T512_ROPE_MAP
+                -DDECODER_BLOCK_FIXED_T512_ROPE_COS_INTEGER -DDECODER_BLOCK_FIXED_T512_ROPE_SIN_INTEGER
+                -DDECODER_BLOCK_FIXED_T512_ROPE_ADD_INTEGER -DDECODER_BLOCK_FIXED_T512_ROPE_HVX
+                -DDECODER_BLOCK_FIXED_T512_PARALLEL_ROWS -DDECODER_BLOCK_FIXED_T512_INPUT_HVX
+                -DDECODER_BLOCK_FIXED_T512_INPUT_ENCODE_HVX -DDECODER_BLOCK_FIXED_T512_INPUT_DYNAMIC_GUARD
+                -DDECODER_BLOCK_FIXED_T512_INPUT_PARALLEL -DDECODER_BLOCK_FIXED_T512_SWIGLU_PARALLEL
+                -DDECODER_BLOCK_FIXED_T512_AV_ZP0 -DDECODER_BLOCK_FIXED_T512_AV_EPILOGUE_HVX
+                -DDECODER_BLOCK_FIXED_T512_PROJ_BLOCKS32 -DDECODER_BLOCK_FIXED_T512_PROJ_HVX
+                -DDECODER_BLOCK_FIXED_T512_PROJ_NO_STAGE -DDECODER_BLOCK_FIXED_T512_PROJ_BLOCKED_SOA
+                -DDECODER_BLOCK_FIXED_T512_PROJ_PIPELINE -DDECODER_BLOCK_FIXED_T512_RMS_HVX
+                -DDECODER_BLOCK_FIXED_T512_RMS_HVX_SUM -DDECODER_BLOCK_FIXED_T512_RMS_DYNAMIC_GUARD
+                -DDECODER_BLOCK_FIXED_T512_RMS_OPT -DDECODER_BLOCK_FIXED_T512_RMS_CENTERED
+                -DDECODER_BLOCK_FIXED_T512_RMS_SPLIT_FALLBACK -DDECODER_BLOCK_FIXED_T512_RMS_MASK_FALLBACK
+                -DDECODER_BLOCK_FIXED_T512_SOFTMAX_OPT -DDECODER_BLOCK_FIXED_T512_ADD_HVX
+                -DDECODER_BLOCK_FIXED_T512_PROJ_CHUNK_COLS=256
+                -DDECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC -DDECODER_BLOCK_FIXED_T512_PROJ_ACT_PARALLEL
+                -DDECODER_BLOCK_FIXED_T512_SWIGLU_VTCM_LUT -DDECODER_BLOCK_FIXED_T512_QK_VTCM_LUT
+                -DDECODER_BLOCK_FIXED_T512_COMMIT_OPT -DDECODER_BLOCK_FIXED_T512_ADD_PARALLEL
+            )
+            [[ $fixed_t512_dump ]] || _stack_macros+=(-DDECODER_BLOCK_FIXED_T512_FFN_GROUP=4)
+            if [[ ! $fixed_t512_strict ]]; then
+                _stack_macros+=(
+                    -DDECODER_BLOCK_FIXED_T512_SWIGLU_NATIVE_INT
+                    -DDECODER_BLOCK_FIXED_T512_RMS_NATIVE_QF32
+                    -DDECODER_BLOCK_FIXED_T512_ROPE_NATIVE_QF32
+                    -DDECODER_BLOCK_FIXED_T512_SOFTMAX_NATIVE_QF32
+                    -DDECODER_BLOCK_FIXED_T512_AV_NATIVE_QF32
+                    -DDECODER_BLOCK_FIXED_T512_INPUT_NATIVE_QF32
+                )
+            fi
+            for _m in "${_stack_macros[@]}"; do
                 [[ " ${flags[*]} " == *" $_m "* ]] || flags+=("$_m")
             done
         fi
@@ -457,8 +466,16 @@ done
     [[ ! $fixed_softmax_fast ]] || perf_profile+='_softmax_fast_code'
     [[ ! $fixed_softmax_recip_sum ]] || perf_profile+='_softmax_recip_sum'
     [[ ! $fixed_qk_prefetch ]] || perf_profile+='_qk_prefetch'
-    printf 'source_commit %s\nroute %s\nperformance_profile %s\nsdk %s\ndsp_flags %s\nhost_flags %s\n' \
-        "$(git rev-parse HEAD)" "$route" "$perf_profile" "$sdk" "${flags[*]}" "${host_flags[*]}"
+    numeric_contract=dynamic_a16_v1
+    if [[ $route == qnn_aligned_fixed_a16_v1 ]]; then
+        if [[ " ${flags[*]} " == *"NATIVE_QF32"* || " ${flags[*]} " == *"NATIVE_INT"* ]]; then
+            numeric_contract=native_qf32_approx
+        else
+            numeric_contract=strict_fp64_reference
+        fi
+    fi
+    printf 'source_commit %s\nroute %s\nperformance_profile %s\nnumeric_contract %s\nsdk %s\ndsp_flags %s\nhost_flags %s\n' \
+        "$(git rev-parse HEAD)" "$route" "$perf_profile" "$numeric_contract" "$sdk" "${flags[*]}" "${host_flags[*]}"
     sha256sum "${sources[@]}" "${headers[@]}" "${extra[@]}" "${host_files[@]}" "$common/qcs_decoder_block.idl" "$root/scripts/build.sh" \
         "$root/tools/common/stack_audit.py" "$root/tools/common/run_device.py" "$root/tools/dynamic/run_profile.py"
     cd "$out"

@@ -2742,9 +2742,25 @@ static int av_backend(struct fixed_prefill_hmx *h, const uint16_t *probability,
                 const int32_t *low = (const int32_t *)(h->vtcm + RESULT_AT);
                 const int32_t *high = (const int32_t *)(h->vtcm + RESULT_AT + RESULT_BYTES);
 #if defined(DECODER_BLOCK_FIXED_T512_AV_NATIVE_QF32) && defined(__HVX__) && !defined(FIXED_PREFILL_AV_LUT_STATS)
-                if (!rc && pe.offset == 0 && isfinite(multiplier) && multiplier > 0.0 &&
-                    out.offset >= -65535 && out.offset <= 0) {
-                    /* Explicit opt-in hardware-native HVX qf32 AV requant (0 floor calls, 0 guards, 0 fallback). */
+                /* R16-P1-06: Prove int32 safety in int64 before entering narrow HVX path.
+                 * With ve.offset in [-255, 0], |v + ve.offset| <= 255 and |128 + ve.offset| <= 128.
+                 * Requiring p_total[row] <= INT32_MAX / 255 guarantees:
+                 *   |high << 8| <= 128*(p_total/256 + 512) < INT32_MAX,
+                 *   |(128 + ve.offset) * p_total| <= 128 * (INT32_MAX / 255) < INT32_MAX,
+                 *   |centered| <= 255 * (INT32_MAX / 255) <= INT32_MAX. */
+                int av_int32_safe = (!rc && pe.offset == 0 && ve.offset >= -255 && ve.offset <= 0 &&
+                                     isfinite(multiplier) && multiplier > 0.0 &&
+                                     out.offset >= -65535 && out.offset <= 0);
+                if (av_int32_safe) {
+                    const uint64_t p_total_limit = (uint64_t)(INT32_MAX / 255);
+                    for (size_t row = 0; row < ATTENTION_ROWS; ++row) {
+                        if ((uint64_t)p_total[row] > p_total_limit) {
+                            av_int32_safe = 0;
+                            break;
+                        }
+                    }
+                }
+                if (av_int32_safe) {
                     const float sf_mult = (float)multiplier;
                     const float sf_bias = (float)(-out.offset) + 0.5f;
                     const float f_zero = 0.0f, f_max = 65535.0f;
@@ -2759,12 +2775,13 @@ static int av_backend(struct fixed_prefill_hmx *h, const uint16_t *probability,
                     const HVX_Vector v_max_sf = Q6_V_vsplat_R((int)mx_bits);
                     const HVX_Vector *const low_v = (const HVX_Vector *)low;
                     const HVX_Vector *const high_v = (const HVX_Vector *)high;
-                    const int32_t corr_coeff = 128 + ve.offset;
+                    const int64_t corr_coeff = (int64_t)128 + ve.offset;
                     uint16_t *const dst_base = stage + head * ATTENTION_HEAD + tile * TILE;
                     for (size_t row = 0; row < ATTENTION_ROWS; ++row) {
                         const HVX_Vector vlo = low_v[row];
                         const HVX_Vector vhi = high_v[row];
-                        const HVX_Vector vcorr = Q6_V_vsplat_R((int)(corr_coeff * (int32_t)p_total[row]));
+                        const int32_t corr32 = (int32_t)(corr_coeff * (int64_t)p_total[row]);
+                        const HVX_Vector vcorr = Q6_V_vsplat_R((int)corr32);
                         const HVX_Vector centered = Q6_Vw_vadd_VwVw(
                             Q6_Vw_vadd_VwVw(vlo, Q6_Vw_vasl_VwR(vhi, 8)), vcorr);
                         const HVX_Vector prod = Q6_Vsf_equals_Vqf32(

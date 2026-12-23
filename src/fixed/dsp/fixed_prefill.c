@@ -715,9 +715,10 @@ int fixed_prefill_rms_part(const void *context, size_t first, size_t rows) {
 #endif
         const HVX_Vector scale = Q6_V_vsplat_R(rms_float_bits(row_scale));
 #if defined(DECODER_BLOCK_FIXED_T512_RMS_NATIVE_QF32) && defined(DECODER_BLOCK_FIXED_T512_RMS_CENTERED)
-        /* Explicit opt-in hardware-native HVX qf32 RMSNorm (no guard, no fallback, <= 1 ULP vs fp64).
-         * Splat loop-invariant constants AFTER per-row sqrt()/calls so none are spilled across calls
-         * and the inner col loop stays 100% HVX-register-resident (0 vector spills). */
+        /* Hardware-native HVX qf32 RMSNorm (subject to single-precision rounding/cancellation budget).
+         * Splat loop-invariant constants AFTER per-row sqrt()/calls so none are spilled across calls.
+         * Floor from trunc-toward-zero: subtract 1 iff (float)trunc(cl) > cl, so exact negative
+         * integers (e.g. -1.0f) and -0.0f are NOT decremented (R16-P1-01). */
         const HVX_Vector v_zero = Q6_V_vzero();
         const HVX_Vector v_off = Q6_V_vsplat_R(r->in.offset);
         const HVX_Vector v_k = Q6_V_vsplat_R(out_k);
@@ -741,16 +742,18 @@ int fixed_prefill_rms_part(const void *context, size_t first, size_t rows) {
                 Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(Q6_Vsf_equals_Vw(Q6_Vw_vadd_VwVw(l0, v_off)), scale)), g0));
             const HVX_Vector est0 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_VsfVsf(prod0, b0));
             const HVX_Vector cl0 = Q6_Vsf_vmin_VsfVsf(Q6_Vsf_vmax_VsfVsf(est0, v_lo_f), v_hi_f);
-            const HVX_Vector ic0 = Q6_Vw_vsub_VwVw(Q6_Vw_equals_Vsf(cl0),
-                Q6_V_vand_QR(Q6_Q_vcmp_gt_VsfVsf(v_zero, est0), 1));
+            const HVX_Vector tr0 = Q6_Vw_equals_Vsf(cl0);
+            const HVX_Vector ic0 = Q6_Vw_vsub_VwVw(tr0,
+                Q6_V_vand_QR(Q6_Q_vcmp_gt_VsfVsf(Q6_Vsf_equals_Vw(tr0), cl0), 1));
             const HVX_Vector int0 = Q6_Vw_vmin_VwVw(v_max, Q6_Vw_vmax_VwVw(v_zero, Q6_Vw_vadd_VwVw(ic0, v_k)));
 
             const HVX_Vector prod1 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(
                 Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(Q6_Vsf_equals_Vw(Q6_Vw_vadd_VwVw(l1, v_off)), scale)), g1));
             const HVX_Vector est1 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_VsfVsf(prod1, b1));
             const HVX_Vector cl1 = Q6_Vsf_vmin_VsfVsf(Q6_Vsf_vmax_VsfVsf(est1, v_lo_f), v_hi_f);
-            const HVX_Vector ic1 = Q6_Vw_vsub_VwVw(Q6_Vw_equals_Vsf(cl1),
-                Q6_V_vand_QR(Q6_Q_vcmp_gt_VsfVsf(v_zero, est1), 1));
+            const HVX_Vector tr1 = Q6_Vw_equals_Vsf(cl1);
+            const HVX_Vector ic1 = Q6_Vw_vsub_VwVw(tr1,
+                Q6_V_vand_QR(Q6_Q_vcmp_gt_VsfVsf(Q6_Vsf_equals_Vw(tr1), cl1), 1));
             const HVX_Vector int1 = Q6_Vw_vmin_VwVw(v_max, Q6_Vw_vmax_VwVw(v_zero, Q6_Vw_vadd_VwVw(ic1, v_k)));
 
             const HVX_Vector out_v = Q6_Vuh_vpack_VwVw_sat(int1, int0);
@@ -1725,11 +1728,14 @@ int fixed_prefill_run(struct fixed_prefill *p, const float *hidden,
 #ifdef DECODER_BLOCK_FIXED_T512_DUMP
     p->dump_ready = 0;
 #endif
-#if defined(DECODER_BLOCK_FIXED_T512_INPUT_PARALLEL) && !defined(FIXED_PREFILL_FAKE_PIPELINE) && \
+#if defined(DECODER_BLOCK_FIXED_T512_INPUT_PARALLEL) && \
     (!defined(FIXED_RMSNORM_INPUT_MUTATION) || FIXED_RMSNORM_INPUT_MUTATION != 1)
-    {
+    if (p->projector) {
         const int check_rc = fixed_prefill_check_finite_parallel(p->projector, hidden, ROWS, HIDDEN);
         if (check_rc) return check_rc == -2 ? DECODER_BLOCK_NONFINITE : DECODER_BLOCK_RESOURCE;
+    } else {
+        for (size_t i = 0; i < (size_t)ROWS * HIDDEN; ++i)
+            if (!isfinite(hidden[i])) return DECODER_BLOCK_NONFINITE;
     }
 #endif
 #if defined(DECODER_BLOCK_FIXED_T512_KV_PANELS) && !defined(FIXED_PREFILL_FAKE_PIPELINE)

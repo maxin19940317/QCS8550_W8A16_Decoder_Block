@@ -126,6 +126,25 @@ static void test_order_and_first_error_are_atomic(void) {
     }
 
     fixed_prefill_test_fail_stage(-1, -1);
+#if defined(DECODER_BLOCK_FIXED_T512_INPUT_PARALLEL) && \
+    (!defined(FIXED_RMSNORM_INPUT_MUTATION) || FIXED_RMSNORM_INPUT_MUTATION != 1)
+    {
+        const size_t bad_pos[] = {0, (size_t)ROWS * HIDDEN / 4, (size_t)ROWS * HIDDEN / 2, (size_t)ROWS * HIDDEN - 1};
+        const float bad_vals[] = {NAN, INFINITY, -INFINITY};
+        for (size_t pi = 0; pi < sizeof bad_pos / sizeof bad_pos[0]; ++pi) {
+            for (size_t vi = 0; vi < sizeof bad_vals / sizeof bad_vals[0]; ++vi) {
+                memset(out, 0x5a, (size_t)ROWS * HIDDEN * sizeof(*out));
+                memset(key, 0x5a, (size_t)ROWS * KV * sizeof(*key));
+                memset(value, 0x5a, (size_t)ROWS * KV * sizeof(*value));
+                hidden[bad_pos[pi]] = bad_vals[vi];
+                CHECK(fixed_prefill_run(prefill, hidden, out, key, value) == DECODER_BLOCK_NONFINITE);
+                for (size_t j = 0; j < (size_t)ROWS * HIDDEN; ++j) CHECK(out[j] == 0x5a5a);
+                for (size_t j = 0; j < (size_t)ROWS * KV; ++j) CHECK(key[j] == 0x5a5a && value[j] == 0x5a5a);
+                hidden[bad_pos[pi]] = 0.0f;
+            }
+        }
+    }
+#endif
     CHECK(fixed_prefill_run(prefill, hidden, out, key, value) == DECODER_BLOCK_OK);
     CHECK(fixed_prefill_test_trace_count() == check_trace(-1, -1));
     for (size_t row = 0; row < ROWS; ++row) {

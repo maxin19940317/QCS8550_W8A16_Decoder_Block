@@ -219,8 +219,8 @@ static void run_part(const struct job *j, int index, struct part *scratch) {
                 const size_t i0 = g * 4;
                 const size_t head = i0 / rows;
                 const size_t row0 = i0 % rows;
-                const size_t at0 = i0 * DECODER_BLOCK_BATCH;
 #if defined(DECODER_BLOCK_FIXED_T512_SOFTMAX_OPT) && defined(DECODER_BLOCK_FIXED_T512_SOFTMAX_NATIVE_QF32)
+                const size_t at0 = i0 * DECODER_BLOCK_BATCH;
                 if (fixed_prefill_softmax_av_pack_4rows(a->scores + at0, a->table, a->entries,
                                                         a->allow_hvx, head, row0, a->av_panel,
                                                         scratch->probability_row)) {

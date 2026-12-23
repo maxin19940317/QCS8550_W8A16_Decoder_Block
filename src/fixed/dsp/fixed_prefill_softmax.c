@@ -445,7 +445,7 @@ int fixed_prefill_softmax_av_pack_4rows(const uint16_t *scores4, const uint16_t 
                                         size_t entries, int allow_hvx, size_t head, size_t row0,
                                         const struct fixed_av_panel *panel, uint16_t *scratch4) {
     if (!scores4 || !table || !panel || !panel->bytes || !panel->sums || !scratch4 ||
-        head >= 14 || row0 + 4 > FIXED_AV_PANEL_ROWS || (row0 & 3u) ||
+        head >= 14 || row0 > FIXED_AV_PANEL_ROWS - 4 || (row0 & 3u) ||
         panel->first > MAX_ROWS - FIXED_AV_PANEL_ROWS || (panel->first % FIXED_AV_PANEL_ROWS) ||
         !entries || entries > MAX_DELTA + 1u ||
         table[0] != FIRST_WEIGHT || (entries <= MAX_DELTA && table[entries - 1])) return -1;

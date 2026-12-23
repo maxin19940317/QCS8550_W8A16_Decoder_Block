@@ -175,9 +175,19 @@ def audit_disassembly(
     top_n: int = 20,
 ) -> dict:
     functions = _parse_functions(text)
+    total_packets = sum(len(pkts) for pkts in functions.values())
+    missing_patterns: list[str] = []
     if func_patterns:
-        regexes = [re.compile(p) for p in func_patterns]
-        selected = [fn for fn in functions if any(r.search(fn) for r in regexes)]
+        selected_set: list[str] = []
+        for pat in func_patterns:
+            rx = re.compile(pat)
+            hits = [fn for fn in functions if rx.search(fn)]
+            if not hits:
+                missing_patterns.append(pat)
+            for fn in hits:
+                if fn not in selected_set:
+                    selected_set.append(fn)
+        selected = selected_set
     else:
         selected = list(functions.keys())
 
@@ -188,25 +198,40 @@ def audit_disassembly(
         summary["function"] = fn
         summary["hw_loops"] = _extract_hw_loops(pkts)
         summary["hw_loop_hvx_spills"] = sum(lp["hvx_stack_spills"] for lp in summary["hw_loops"])
+        # R16-P2-02: Deduplicate HVX spills across nested hardware loops by packet address.
+        loop_pkt_addrs: set[int] = set()
+        for lp in summary["hw_loops"]:
+            lo_a = int(lp["start_addr"], 16)
+            hi_a = int(lp["end_addr"], 16)
+            for pkt in pkts:
+                if lo_a <= pkt["start_addr"] <= hi_a:
+                    loop_pkt_addrs.add(pkt["start_addr"])
+        uniq_loop_pkts = [pkt for pkt in pkts if pkt["start_addr"] in loop_pkt_addrs]
+        summary["hw_loop_unique_hvx_spills"] = _summarize_packets(uniq_loop_pkts)["hvx_stack_spills"]
         results.append(summary)
 
     if not func_patterns:
         results.sort(
-            key=lambda r: (r["hw_loop_hvx_spills"], r["hvx_stack_spills"], r["packets"]),
+            key=lambda r: (r["hw_loop_unique_hvx_spills"], r["hvx_stack_spills"], r["packets"]),
             reverse=True,
         )
         results = results[:top_n]
 
+    ok = total_packets > 0 and len(results) > 0 and not missing_patterns
     return {
-        "status": "PASS",
+        "status": "PASS" if ok else "FAIL",
         "scope": "static_disassembly_efficiency_audit",
         "matched_functions": len(results),
+        "total_parsed_packets": total_packets,
+        "missing_patterns": missing_patterns,
         "functions": results,
     }
 
 
 def _print_table(report: dict) -> None:
-    print(f"matched_functions={report['matched_functions']} scope={report['scope']}")
+    print(f"status={report['status']} matched_functions={report['matched_functions']} scope={report['scope']}")
+    if report.get("missing_patterns"):
+        print(f"missing_patterns={','.join(report['missing_patterns'])}")
     for fn in report["functions"]:
         print(
             f"\n[{fn['function']}] packets={fn['packets']} inst={fn['instructions']} "
@@ -245,7 +270,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(report, indent=2, ensure_ascii=False))
     else:
         _print_table(report)
-    return 0
+    return 0 if report["status"] == "PASS" else 1
 
 
 if __name__ == "__main__":

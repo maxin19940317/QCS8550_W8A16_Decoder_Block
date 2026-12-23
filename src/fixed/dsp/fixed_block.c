@@ -946,6 +946,15 @@ static int run_one(struct fixed_block *b, unsigned expected, const float *hidden
     return DECODER_BLOCK_OK;
 }
 
+#ifdef DECODER_BLOCK_FIXED_T512_COMMIT_OPT
+/* R16-P1-04: Single file-scope struct shared by sender and worker (strict aliasing safe). */
+struct fixed_commit_work {
+    struct fixed_block *b;
+    struct fixed_encoding ke, ve;
+    uint16_t *output;
+};
+#endif
+
 int fixed_block_run(struct fixed_block *b, unsigned expected, unsigned rows,
                     const float *hidden, uint16_t *output) {
     if (!b) return DECODER_BLOCK_ARGUMENT;
@@ -996,19 +1005,17 @@ int fixed_block_run(struct fixed_block *b, unsigned expected, unsigned rows,
         FIXED_LAP(MIDDLE);
         const int status = fixed_prefill_run(b->prefill, hidden, b->prefill_hidden, b->prefill_keys, b->prefill_values);
         if (status) return status;
-        const size_t kv_codes = (size_t)DECODER_BLOCK_BATCH * KV;
-        memcpy(b->keys, b->prefill_keys, kv_codes * sizeof(*b->keys));
-        memcpy(b->values, b->prefill_values, kv_codes * sizeof(*b->values));
         const struct fixed_encoding *t = b->graphs[STATEFUL].t;
 #ifdef DECODER_BLOCK_FIXED_T512_COMMIT_OPT
-        struct fixed_commit_work {
-            const struct fixed_block *b;
-            struct fixed_encoding ke, ve;
-            uint16_t *output;
-        } cw = {b, t[T_k_expand], t[T_v_expand], output};
+        /* R16-P1-04: Do not touch b->keys/b->values before dispatch succeeds; workers publish
+         * from staged prefill_keys/prefill_values only after dispatch admission passes. */
+        struct fixed_commit_work cw = {b, t[T_k_expand], t[T_v_expand], output};
         if (fixed_pool_prefill_rows(b->projector, DECODER_BLOCK_BATCH, FIXED_PREFILL_ROWS_COMMIT, &cw))
             return DECODER_BLOCK_RESOURCE;
 #else
+        const size_t kv_codes = (size_t)DECODER_BLOCK_BATCH * KV;
+        memcpy(b->keys, b->prefill_keys, kv_codes * sizeof(*b->keys));
+        memcpy(b->values, b->prefill_values, kv_codes * sizeof(*b->values));
         for (size_t g = 0; g < KV_HEADS; ++g)
             for (size_t row = 0; row < DECODER_BLOCK_BATCH; ++row) {
                 const size_t at = (g * b->capacity + row) * HEAD;
@@ -1037,12 +1044,6 @@ int fixed_block_run(struct fixed_block *b, unsigned expected, unsigned rows,
 }
 
 #ifdef DECODER_BLOCK_FIXED_T512_COMMIT_OPT
-struct fixed_commit_work_view {
-    const struct fixed_block *b;
-    struct fixed_encoding ke, ve;
-    uint16_t *output;
-};
-
 #ifdef __HVX__
 static inline int32_t hvx_narrow_64_sum(const uint16_t *src, int32_t cb, uint8_t *dst) {
     HVX_Vector vx;
@@ -1081,9 +1082,11 @@ static inline void hvx_narrow_64(const uint16_t *src, int32_t cb, uint8_t *dst) 
 #endif
 
 int fixed_prefill_commit_part(const void *context, size_t first, size_t length) {
-    const struct fixed_commit_work_view *cw = (const struct fixed_commit_work_view *)context;
-    const struct fixed_block *b = cw->b;
+    const struct fixed_commit_work *cw = (const struct fixed_commit_work *)context;
+    struct fixed_block *b = cw->b;
     const size_t end = first + length;
+    memcpy(b->keys + first * KV, b->prefill_keys + first * KV, length * KV * sizeof(*b->keys));
+    memcpy(b->values + first * KV, b->prefill_values + first * KV, length * KV * sizeof(*b->values));
 #if defined(__HVX__) && !(defined(FIXED_MUTATION) && FIXED_MUTATION == 2)
     const int32_t ck = cw->ke.offset - 256 * b->k8.offset;
     const int32_t k_cb = ck + 128 + (ck & 1);
@@ -1093,8 +1096,8 @@ int fixed_prefill_commit_part(const void *context, size_t first, size_t length) 
         const size_t base_g = g * b->capacity;
         for (size_t row = first; row < end; ++row) {
             const size_t at = (base_g + row) * HEAD;
-            b->k_sums[base_g + row] = hvx_narrow_64_sum(b->keys + row * KV + g * HEAD, k_cb, b->k8_rows + at);
-            hvx_narrow_64(b->values + row * KV + g * HEAD, v_cb, b->v8_rows + at);
+            b->k_sums[base_g + row] = hvx_narrow_64_sum(b->prefill_keys + row * KV + g * HEAD, k_cb, b->k8_rows + at);
+            hvx_narrow_64(b->prefill_values + row * KV + g * HEAD, v_cb, b->v8_rows + at);
         }
     }
 #else
@@ -1102,8 +1105,8 @@ int fixed_prefill_commit_part(const void *context, size_t first, size_t length) 
         const size_t base_g = g * b->capacity;
         for (size_t row = first; row < end; ++row) {
             const size_t at = (base_g + row) * HEAD;
-            fixed_narrow(b->keys + row * KV + g * HEAD, HEAD, cw->ke, b->k8, b->k8_rows + at);
-            fixed_narrow(b->values + row * KV + g * HEAD, HEAD, cw->ve, b->v8, b->v8_rows + at);
+            fixed_narrow(b->prefill_keys + row * KV + g * HEAD, HEAD, cw->ke, b->k8, b->k8_rows + at);
+            fixed_narrow(b->prefill_values + row * KV + g * HEAD, HEAD, cw->ve, b->v8, b->v8_rows + at);
             int32_t sum = 0;
             for (size_t d = 0; d < HEAD; ++d) sum += b->k8_rows[at + d];
             b->k_sums[base_g + row] = sum;

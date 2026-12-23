@@ -147,7 +147,8 @@ python3 tools/fixed/run_qnn_reference.py build/device-inputs build/qnn-candidate
 | R14 | + `QK_VTCM_LUT` + 四层事务生命周期硬化 | `61.481 ms` | `69.039 ms` | `288/288 EXACT` |
 | R15 | + `COMMIT_OPT` 4-worker 并行提交 | `60.340 ms` | `67.310 ms` | `288/288 EXACT` |
 | R15 (`9f25497`) | `fp64` bit-exact 完整栈（+ `COMMIT_OPT` + 激活打包寄存器驻留） | `59.952 ms` | `67.134 ms` | `288/288 EXACT` |
-| **当前默认（硬件原生 HVX 栈）** | **+ 无 Guard 原生 `qf32`（SwiGLU/RMS/RoPE/Softmax/AV/Input）+ 并行 Add** | **`40.899 ms`** | **`46.198 ms`** | **`SNR 84.8–102.9 dB` / `cos > 0.999999998`** |
+| Plan B (`ef01dca`) | + 无 Guard 原生 `qf32`（SwiGLU/RMS/RoPE/Softmax/AV/Input）+ 并行 Add | `40.741 ms` | `46.198 ms` | `SNR 84.8–102.9 dB` / `cos > 0.999999998` |
+| **当前默认（`034f5fb`）** | **+ QK 4-row 128B HVX VTCM 打包 + Softmax 4-row 零 False Sharing + Input/KV HVX** | **`34.852 ms`** | **`38.362 ms`** | **相对 `ef01dca` 36/36 `0 diff`（`SNR 84.8–102.9 dB`）** |
 
 > **测量边界与诚实声明**：
 > - 以上为单 Decoder Block 的真机单快照 `2×ABBA` 实测壁钟（`ADVISORY`：设备未锁频），**不代表完整模型吞吐**。

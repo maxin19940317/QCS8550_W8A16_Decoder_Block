@@ -16,7 +16,7 @@ for arg in "${@:2}"; do
         --profile) host_src=profile.c; profile+=(-DDECODER_BLOCK_PROFILE) ;;
         -DDECODER_BLOCK_FIXED_RUNTIME_DIAGNOSTICS)
             [[ ! $fixed_runtime_diagnostics ]] || usage; fixed_runtime_diagnostics=1; profile+=("$arg") ;;
-        -DDECODER_BLOCK_FIXED_T512_SWIGLU_LUT8|-DDECODER_BLOCK_FIXED_T512_SWIGLU_VTCM_LUT|-DDECODER_BLOCK_FIXED_T512_COMMIT_OPT|-DDECODER_BLOCK_FIXED_T512_QK_VTCM_LUT|-DDECODER_BLOCK_FIXED_T512_SWIGLU_LUT_PROFILE|-DDECODER_BLOCK_FIXED_T512_AV_GQA_RESIDENT|-DDECODER_BLOCK_FIXED_T512_RMS_PROFILE|-DDECODER_BLOCK_FIXED_T512_SWIGLU_NATIVE_INT|-DDECODER_BLOCK_FIXED_T512_RMS_NATIVE_QF32|-DDECODER_BLOCK_FIXED_T512_ROPE_NATIVE_QF32|-DDECODER_BLOCK_FIXED_T512_SOFTMAX_NATIVE_QF32|-DDECODER_BLOCK_FIXED_T512_ADD_PARALLEL|-DDECODER_BLOCK_FIXED_T512_AV_NATIVE_QF32|-DDECODER_BLOCK_FIXED_T512_INPUT_NATIVE_QF32)
+        -DDECODER_BLOCK_FIXED_T512_SWIGLU_LUT8|-DDECODER_BLOCK_FIXED_T512_SWIGLU_VTCM_LUT|-DDECODER_BLOCK_FIXED_T512_COMMIT_OPT|-DDECODER_BLOCK_FIXED_T512_QK_VTCM_LUT|-DDECODER_BLOCK_FIXED_T512_SWIGLU_LUT_PROFILE|-DDECODER_BLOCK_FIXED_T512_AV_GQA_RESIDENT|-DDECODER_BLOCK_FIXED_T512_RMS_PROFILE)
             [[ " ${profile[*]} " != *" $arg "* ]] || usage; fixed_t512_experiment=1; profile+=("$arg") ;;
         -DDECODER_BLOCK_FIXED_T512_RMS_SPLIT_FALLBACK|-DDECODER_BLOCK_FIXED_T512_RMS_MASK_FALLBACK)
             [[ " ${profile[*]} " != *" $arg "* ]] || usage; fixed_t512_experiment=1; profile+=("$arg") ;;
@@ -256,7 +256,7 @@ if [[ $route == qnn_aligned_fixed_a16_v1 ]]; then
                 [[ $fixed_t512_qk_epilogue_opt && $fixed_t512_qk_workspace_opt && $fixed_t512 ]] || usage ;;
             -DDECODER_BLOCK_FIXED_T512_PROJ_PIPELINE)
                 [[ $fixed_t512_proj_pipeline && $fixed_t512_proj_blocked_soa && $fixed_t512 ]] || usage ;;
-            -DDECODER_BLOCK_FIXED_T512_PROJ_CHUNK_COLS=*|-DDECODER_BLOCK_FIXED_T512_PRODUCER_PROFILE|-DDECODER_BLOCK_FIXED_T512_PROJ_ACT_PARALLEL|-DDECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC|-DDECODER_BLOCK_FIXED_RUNTIME_DIAGNOSTICS|-DDECODER_BLOCK_FIXED_T512_SWIGLU_NATIVE_INT|-DDECODER_BLOCK_FIXED_T512_RMS_NATIVE_QF32|-DDECODER_BLOCK_FIXED_T512_ROPE_NATIVE_QF32|-DDECODER_BLOCK_FIXED_T512_SOFTMAX_NATIVE_QF32|-DDECODER_BLOCK_FIXED_T512_ADD_PARALLEL|-DDECODER_BLOCK_FIXED_T512_AV_NATIVE_QF32|-DDECODER_BLOCK_FIXED_T512_INPUT_NATIVE_QF32) ;;
+            -DDECODER_BLOCK_FIXED_T512_PROJ_CHUNK_COLS=*|-DDECODER_BLOCK_FIXED_T512_PRODUCER_PROFILE|-DDECODER_BLOCK_FIXED_T512_PROJ_ACT_PARALLEL|-DDECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC|-DDECODER_BLOCK_FIXED_RUNTIME_DIAGNOSTICS) ;;
             -DDECODER_BLOCK_FIXED_T512_QK_PIPELINE)
                 [[ $fixed_t512_qk_pipeline && $fixed_t512_qk_epilogue_opt && $fixed_t512_proj_pipeline && $fixed_t512 ]] || usage ;;
             -DDECODER_BLOCK_FIXED_T512_SWIGLU_LUT8)
@@ -331,7 +331,7 @@ else
                   "$dsp/fixed_prefill_softmax.h" "$dsp/fixed_prefill_hmx.h")
         flags+=(-DFIXED_PREFILL_SOFTMAX)
         # When building -DDECODER_BLOCK_FIXED_T512 without explicit legacy sub-flags or node DUMP,
-        # default directly to the verified R15 retained optimization stack (QK_VTCM_LUT + COMMIT_OPT).
+        # default directly to the verified hardware-native HVX stack (Plan B: ~40.9 ms MAX / ~46.2 ms TURBO).
         if [[ ! $fixed_t512_dump && ! $fixed_t512_proj_precompute && ! $fixed_t512_proj_direct && ! $fixed_t512_proj_detail && ! $fixed_t512_rms_exact_root_once && ! $fixed_t512_softmax_direct_lookup && ! $fixed_t512_av_lut_wide ]]; then
             for _m in \
                 -DDECODER_BLOCK_FIXED_T512_AV_PREFIX -DDECODER_BLOCK_FIXED_T512_AV_BLOCK_LUT \
@@ -359,7 +359,14 @@ else
                 -DDECODER_BLOCK_FIXED_T512_ADD_HVX -DDECODER_BLOCK_FIXED_T512_PROJ_CHUNK_COLS=256 \
                 -DDECODER_BLOCK_FIXED_T512_PROJ_WEIGHT_DMA_SYNC -DDECODER_BLOCK_FIXED_T512_PROJ_ACT_PARALLEL \
                 -DDECODER_BLOCK_FIXED_T512_SWIGLU_VTCM_LUT -DDECODER_BLOCK_FIXED_T512_QK_VTCM_LUT \
-                -DDECODER_BLOCK_FIXED_T512_COMMIT_OPT; do
+                -DDECODER_BLOCK_FIXED_T512_COMMIT_OPT \
+                -DDECODER_BLOCK_FIXED_T512_SWIGLU_NATIVE_INT \
+                -DDECODER_BLOCK_FIXED_T512_RMS_NATIVE_QF32 \
+                -DDECODER_BLOCK_FIXED_T512_ROPE_NATIVE_QF32 \
+                -DDECODER_BLOCK_FIXED_T512_SOFTMAX_NATIVE_QF32 \
+                -DDECODER_BLOCK_FIXED_T512_ADD_PARALLEL \
+                -DDECODER_BLOCK_FIXED_T512_AV_NATIVE_QF32 \
+                -DDECODER_BLOCK_FIXED_T512_INPUT_NATIVE_QF32; do
                 [[ " ${flags[*]} " == *" $_m "* ]] || flags+=("$_m")
             done
         fi

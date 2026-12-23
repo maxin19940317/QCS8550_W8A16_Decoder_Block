@@ -89,24 +89,34 @@ void fixed_input_encode_finite(const float *input, size_t count, struct fixed_in
         memcpy(&bits, &half_f, sizeof bits); const HVX_Vector vhalf = Q6_V_vsplat_R(bits);
         memcpy(&bits, &limit_f, sizeof bits); const HVX_Vector vlimit = Q6_V_vsplat_R(bits);
 #ifdef DECODER_BLOCK_FIXED_T512_INPUT_NATIVE_QF32
-        /* Explicit opt-in hardware-native HVX qf32 input encode (0 guards, 0 fallback, 64 floats/iter). */
+        /* Explicit opt-in hardware-native HVX qf32 input encode (0 guards, 0 fallback, 64 floats/iter).
+         * Compute vx * (1/out.scale) + (-out.offset + 0.5f) directly to avoid (vx - vlow) cancellation
+         * on small normal-token activations under large BOS-dominated input ranges. */
+        const float inv_s = (float)(1.0 / out.scale);
+        const float bias_f = (float)(-out.offset) + 0.5f;
+        int b_inv, b_bias;
+        memcpy(&b_inv, &inv_s, sizeof b_inv);
+        memcpy(&b_bias, &bias_f, sizeof b_bias);
+        const HVX_Vector vinv_s = Q6_V_vsplat_R(b_inv);
+        const HVX_Vector vbias = Q6_V_vsplat_R(b_bias);
         const HVX_Vector zero = Q6_V_vzero();
+        (void)vlow; (void)vinv; (void)vhalf;
         size_t i = 0;
         for (; i + 64 <= count; i += 64) {
             HVX_Vector vx0, vx1;
             memcpy(&vx0, input + i, sizeof vx0);
             memcpy(&vx1, input + i + 32, sizeof vx1);
             const HVX_Vector e0 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(
-                Q6_Vqf32_vmpy_VsfVsf(Q6_Vsf_equals_Vqf32(Q6_Vqf32_vsub_VsfVsf(vx0, vlow)), vinv), vhalf));
+                Q6_Vqf32_vmpy_VsfVsf(vx0, vinv_s), vbias));
             const HVX_Vector i0 = Q6_Vw_equals_Vsf(Q6_Vsf_vmin_VsfVsf(Q6_Vsf_vmax_VsfVsf(e0, zero), vlimit));
             const HVX_Vector e1 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(
-                Q6_Vqf32_vmpy_VsfVsf(Q6_Vsf_equals_Vqf32(Q6_Vqf32_vsub_VsfVsf(vx1, vlow)), vinv), vhalf));
+                Q6_Vqf32_vmpy_VsfVsf(vx1, vinv_s), vbias));
             const HVX_Vector i1 = Q6_Vw_equals_Vsf(Q6_Vsf_vmin_VsfVsf(Q6_Vsf_vmax_VsfVsf(e1, zero), vlimit));
             const HVX_Vector packed = Q6_Vuh_vpack_VwVw_sat(i1, i0);
             memcpy(codes + i, &packed, sizeof packed);
         }
         for (; i < count; ++i) {
-            float e = (input[i] - range.low) * inv_span + 0.5f;
+            float e = input[i] * inv_s + bias_f;
             if (e < 0.0f) e = 0.0f;
             if (e > 65535.0f) e = 65535.0f;
             codes[i] = (uint16_t)(int32_t)e;

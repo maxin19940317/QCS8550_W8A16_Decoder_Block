@@ -44,7 +44,7 @@
 | 目标硬件 | QCS8550 / SM8550（Hexagon v73，128B HVX + HMX） | QCS8550 / SM8550（Hexagon v73，128B HVX + HMX） |
 | 权重 / 激活 | 逐输出通道 signed INT8 / 逐 token signed INT16 | 对齐 QNN 固定量化参数的 INT8 权重 / U16 激活 |
 | KV Cache | FP32 | 固定量化编码（支持 KV Panel 排布） |
-| 默认执行栈 | HMX 投影 + 预取 HVX Attention（`L>=64` 4-worker）+ 8-token Prefill 分块 + 4-worker FFN 量化 | `-DDECODER_BLOCK_FIXED_T512` 默认启用已验证的 R15 优化栈（`Blocks32` + `DMA_SYNC` + `ACTPAR` 寄存器驻留 + SwiGLU/QK VTCM Gather + `COMMIT_OPT`） |
+| 默认执行栈 | HMX 投影 + 预取 HVX Attention（`L>=64` 4-worker）+ 8-token Prefill 分块 + 4-worker FFN 量化 | `-DDECODER_BLOCK_FIXED_T512` 默认启用硬件原生 HVX 优化栈（`Blocks32` + `DMA_SYNC` + `ACTPAR` 寄存器驻留 + SwiGLU/RMS/RoPE/Softmax/AV/Input 无 Guard 原生 `qf32` + 4-worker 并行 Add/Commit） |
 | 源码子树 | `src/dynamic/`、`tests/dynamic/`、`tools/dynamic/` | `src/fixed/`、`tests/fixed/`、`tools/fixed/` |
 
 ---
@@ -146,11 +146,12 @@ python3 tools/fixed/run_qnn_reference.py build/device-inputs build/qnn-candidate
 | R12 | + `SWIGLU_VTCM_LUT`（128B 对齐 VTCM Gather） | `62.107 ms` | `69.776 ms` | `288/288 EXACT` |
 | R14 | + `QK_VTCM_LUT` + 四层事务生命周期硬化 | `61.481 ms` | `69.039 ms` | `288/288 EXACT` |
 | R15 | + `COMMIT_OPT` 4-worker 并行提交 | `60.340 ms` | `67.310 ms` | `288/288 EXACT` |
-| **当前 `main`（`9f25497`）** | **+ `load_activation_rows` 寄存器驻留（0 HVX spill）** | **`59.952 ms`** | **`67.134 ms`** | **`288/288 EXACT`** |
+| R15 (`9f25497`) | `fp64` bit-exact 完整栈（+ `COMMIT_OPT` + 激活打包寄存器驻留） | `59.952 ms` | `67.134 ms` | `288/288 EXACT` |
+| **当前默认（硬件原生 HVX 栈）** | **+ 无 Guard 原生 `qf32`（SwiGLU/RMS/RoPE/Softmax/AV/Input）+ 并行 Add** | **`40.899 ms`** | **`46.198 ms`** | **`SNR 84.8–102.9 dB` / `cos > 0.999999998`** |
 
 > **测量边界与诚实声明**：
 > - 以上为单 Decoder Block 的真机单快照 `2×ABBA` 实测壁钟（`ADVISORY`：设备未锁频），**不代表完整模型吞吐**。
-> - 静态直接调用栈子计（main `5832 B / 8192 B`、worker `3280 B / 4096 B`）满足预算，但外部 SDK/libc 符号运行期栈高水位尚未实测（`UNVERIFIED`），正式生产晋级门禁仍受此约束。
+> - 默认 `-DDECODER_BLOCK_FIXED_T512` 已切换为硬件原生 HVX `qf32` 量化契约（`prefill.hidden_out.u16` `max_err = 2 ULP`、`SNR = 84.76 dB`），静态直接调用栈子计大幅降至 main **`3776 B / 8192 B`**、worker **`2184 B / 4096 B`**（外部 SDK/libc 符号运行期栈高水位仍为 `UNVERIFIED`）。
 > - 详细历史数据与归因见 [docs/performance-baseline.md](./docs/performance-baseline.md) 及 `docs/fixed/review/`。
 
 ---

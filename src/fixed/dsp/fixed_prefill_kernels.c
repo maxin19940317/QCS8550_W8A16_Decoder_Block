@@ -784,16 +784,29 @@ static __attribute__((noinline)) void rope_rows_hvx(
     uint16_t signed_buf[DIM] __attribute__((aligned(128)));
     const float sc_cos = (float)((e->input.scale * e->cos.scale) / e->output.scale);
     const float sc_sin = (float)((e->signed_value.scale * e->sin.scale) / e->output.scale);
+    const float lo_bc = (float)((e->by_cos.offset * e->by_cos.scale) / e->output.scale);
+    const float hi_bc = (float)(((65535.0 + e->by_cos.offset) * e->by_cos.scale) / e->output.scale);
+    const float lo_bs = (float)((e->by_sin.offset * e->by_sin.scale) / e->output.scale);
+    const float hi_bs = (float)(((65535.0 + e->by_sin.offset) * e->by_sin.scale) / e->output.scale);
     const float sf_bias = (float)(-e->output.offset) + 0.5f;
     const float f_zero = 0.0f, f_max = 65535.0f;
     uint32_t bc_bits, bs_bits, bias_bits, zero_bits, max_bits;
+    uint32_t lbc_bits, hbc_bits, lbs_bits, hbs_bits;
     memcpy(&bc_bits, &sc_cos, sizeof bc_bits);
     memcpy(&bs_bits, &sc_sin, sizeof bs_bits);
+    memcpy(&lbc_bits, &lo_bc, sizeof lbc_bits);
+    memcpy(&hbc_bits, &hi_bc, sizeof hbc_bits);
+    memcpy(&lbs_bits, &lo_bs, sizeof lbs_bits);
+    memcpy(&hbs_bits, &hi_bs, sizeof hbs_bits);
     memcpy(&bias_bits, &sf_bias, sizeof bias_bits);
     memcpy(&zero_bits, &f_zero, sizeof zero_bits);
     memcpy(&max_bits, &f_max, sizeof max_bits);
     const HVX_Vector v_sc_cos = Q6_V_vsplat_R((int)bc_bits);
     const HVX_Vector v_sc_sin = Q6_V_vsplat_R((int)bs_bits);
+    const HVX_Vector v_lo_bc = Q6_V_vsplat_R((int)lbc_bits);
+    const HVX_Vector v_hi_bc = Q6_V_vsplat_R((int)hbc_bits);
+    const HVX_Vector v_lo_bs = Q6_V_vsplat_R((int)lbs_bits);
+    const HVX_Vector v_hi_bs = Q6_V_vsplat_R((int)hbs_bits);
     const HVX_Vector v_bias = Q6_V_vsplat_R((int)bias_bits);
     const HVX_Vector v_zero_sf = Q6_V_vsplat_R((int)zero_bits);
     const HVX_Vector v_max_sf = Q6_V_vsplat_R((int)max_bits);
@@ -832,17 +845,23 @@ static __attribute__((noinline)) void rope_rows_hvx(
 
             const HVX_Vector fx0 = Q6_Vsf_equals_Vw(Q6_Vw_vadd_VwVw(Q6_V_lo_W(px), off_x));
             const HVX_Vector fsx0 = Q6_Vsf_equals_Vw(Q6_Vw_vadd_VwVw(Q6_V_lo_W(psx), off_sx));
-            const HVX_Vector t0 = Q6_Vqf32_vadd_Vqf32Vqf32(
-                Q6_Vqf32_vmpy_VsfVsf(fx0, fc0), Q6_Vqf32_vmpy_VsfVsf(fsx0, fs0));
-            const HVX_Vector e0 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(t0, v_bias));
+            const HVX_Vector mc0 = Q6_Vsf_vmin_VsfVsf(Q6_Vsf_vmax_VsfVsf(
+                Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(fx0, fc0)), v_lo_bc), v_hi_bc);
+            const HVX_Vector ms0 = Q6_Vsf_vmin_VsfVsf(Q6_Vsf_vmax_VsfVsf(
+                Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(fsx0, fs0)), v_lo_bs), v_hi_bs);
+            const HVX_Vector e0 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(
+                Q6_Vqf32_vadd_VsfVsf(mc0, ms0), v_bias));
             const HVX_Vector o0 = Q6_Vw_equals_Vsf(
                 Q6_Vsf_vmin_VsfVsf(Q6_Vsf_vmax_VsfVsf(e0, v_zero_sf), v_max_sf));
 
             const HVX_Vector fx1 = Q6_Vsf_equals_Vw(Q6_Vw_vadd_VwVw(Q6_V_hi_W(px), off_x));
             const HVX_Vector fsx1 = Q6_Vsf_equals_Vw(Q6_Vw_vadd_VwVw(Q6_V_hi_W(psx), off_sx));
-            const HVX_Vector t1 = Q6_Vqf32_vadd_Vqf32Vqf32(
-                Q6_Vqf32_vmpy_VsfVsf(fx1, fc1), Q6_Vqf32_vmpy_VsfVsf(fsx1, fs1));
-            const HVX_Vector e1 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(t1, v_bias));
+            const HVX_Vector mc1 = Q6_Vsf_vmin_VsfVsf(Q6_Vsf_vmax_VsfVsf(
+                Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(fx1, fc1)), v_lo_bc), v_hi_bc);
+            const HVX_Vector ms1 = Q6_Vsf_vmin_VsfVsf(Q6_Vsf_vmax_VsfVsf(
+                Q6_Vsf_equals_Vqf32(Q6_Vqf32_vmpy_VsfVsf(fsx1, fs1)), v_lo_bs), v_hi_bs);
+            const HVX_Vector e1 = Q6_Vsf_equals_Vqf32(Q6_Vqf32_vadd_Vqf32Vsf(
+                Q6_Vqf32_vadd_VsfVsf(mc1, ms1), v_bias));
             const HVX_Vector o1 = Q6_Vw_equals_Vsf(
                 Q6_Vsf_vmin_VsfVsf(Q6_Vsf_vmax_VsfVsf(e1, v_zero_sf), v_max_sf));
 

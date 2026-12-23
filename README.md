@@ -1,170 +1,201 @@
+<div align="center">
+
 # QCS8550 W8A16 Decoder Block
 
-本仓库包含一个完整的单量化 Decoder Block，面向 QCS8550 / SM8550 的 Hexagon
-v73。实现有意与历史研究仓库分离，使默认路线、契约和证据没有歧义。
+**面向 Qualcomm QCS8550 / SM8550（Hexagon v73 HTP）的单量化 Transformer Decoder Block 原生实现**
 
-该 Block 使用逐输出通道的有符号 INT8 权重和逐 token 的有符号 INT16 激活。已
-晋级的默认组合为：七个投影使用 HMX 整数点积、QK/AV 使用带预取的 HVX、可见历史
-达到 64 行时 attention 按头分给四个 worker、8 token 的 prefill 分块和并行的 prefill
-FFN 量化。KV 仍以 FP32 存储。
+[核心特性](#核心特性) •
+[量化路线](#支持硬件与量化路线) •
+[快速开始](#快速开始) •
+[性能基线](#实测性能基线) •
+[仓库结构](#仓库结构) •
+[验收与证据](#验收与证据归档) •
+[工程规范](#工程规范与文档)
 
-支持的验证场景：
+</div>
 
-- 短 KV decode：长度 0 到 511；
-- 长 KV decode：长度 3968 到 4095；
-- 一次 T512 prefill，随后一步 decode 消费已提交的 KV。
+---
 
-## 仓库布局：两套方案
+## 项目简介
 
-`src/`、`tools/`、`tests/`、`contracts/`、`docs/` 下的每个文件都只属于下面三棵子树之一，
-`tools/common/check_repository.py` 会拒绝放在树外的文件。
+本仓库实现运行在 Qualcomm QCS8550 / SM8550（Hexagon v73，HMX + HVX 128B）上的**单个量化 Decoder Block**，覆盖短 KV Decode（`L = 0..511`）、长 KV Decode（`L = 3968..4095`）与 `T512` Prefill + 1 步 Decode（消费已提交 KV）三种验证场景。
 
-| 子树 | 内容 |
-| --- | --- |
-| `dynamic/` | 默认的动态 A16 路线（`dynamic_a16_v1`）：HMX 投影、HVX attention；显式 HVX 投影参考构建及 HMX 探针位于 `tests/dynamic/probes/` |
-| `fixed/` | 对齐 QNN 的固定 A16 路线（`qnn_aligned_fixed_a16_v1`）：独立的 DSP 程序、宿主、服务、宿主参考 `tools/fixed/qnn_fixed/`、QNN 证据工具与 HMX 探针 `tests/fixed/probes/` |
-| `common/` | 两者共用：`src/common/`（块 API 头文件、HVX 点积、IDL）、`tools/common/`（运行器、结果包校验、汇总、证据）、`contracts/common/`（权重与激活格式） |
+> **范围声明**：本仓库仅针对单个量化 Decoder Block 的原生 DSP/FastRPC 内核、数值契约与运行期稳定性，**不声称完整 LLM 模型的端到端 token 吞吐**，也不包含 QNN 图转换、GGML 或整模型生成工具。
 
-构建脚本 `scripts/build.sh` 按开关选择路线，`artifacts/` 与 `tests/run_all.sh` 在树外。
-计划、设计稿和证据报告在 `docs/dynamic/`、`docs/fixed/`、`docs/common/`；`docs/*.md`
-描述整个仓库。旧的平铺路径与新路径的对照见 `docs/common/layout-migration.md`。
+---
 
-## 环境要求
+## 核心特性
 
-- Qualcomm Hexagon SDK `6.6.0.0`，Hexagon tools `19.0.07`；
-- 该 SDK 自带的 Android NDK r25c；
-- Python 3.8 或更高版本、GCC/G++ 和 WSL 路径转换工具；
-- 设备运行需要显式指定 QCS8550 设备的 transport。
+- **双路线严格隔离**：同一仓库并存默认动态路线（`dynamic_a16_v1`）与对齐 QNN 的固定编码路线（`qnn_aligned_fixed_a16_v1`），所有固定路线改动须通过 `dynamic_a16_v1` `114/114` 函数反汇编逐字节零回退检验。
+- **HMX + HVX + DMA 协同流水**：
+  - 7 路投影使用 HMX 整数矩阵乘 + 分平面 `Blocks32` 累加（拒绝全量 INT64 中间矩阵），配合 `CHUNK256` 生产者-消费者队列重叠 HMX 计算与 3-worker HVX 重量化。
+  - 权重加载采用同步 DMA（`DMA_SYNC`）并遵循 `qurt_mem_cache_clean` 与完成静默契约。
+  - 4-worker 并行激活打包（`ACTPAR`）+ `load_activation_rows` 全寄存器驻留（零 HVX 栈 spill）。
+  - SwiGLU 与 QK 查表采用 `128B` 对齐 VTCM Gather LUT（`Q6_vgather_ARMWw` + `Q6_Vh_vdeal_Vh`）与每 worker 独占 scratch。
+- **事务化资源所有权与失败原子性**：`HMX -> Prefill -> Projector -> Block -> Session` 四层生命周期管理（`BUILDING / READY / CLEANUP_PENDING`），确保 `qurt_thread_join` 与 DMA 静默前不释放资源；失败调用绝不提交输出或推进 KV 长度。
+- **独立 Scalar Oracle 与逐码验证**：保留独立参考实现、原始舍入/饱和与 fallback 契约，不通过放宽阈值换取加速。
 
-## 构建与测试
+---
+
+## 支持硬件与量化路线
+
+| 维度 | `dynamic_a16_v1`（默认动态路线） | `qnn_aligned_fixed_a16_v1`（对齐 QNN 固定编码路线） |
+| --- | --- | --- |
+| 目标硬件 | QCS8550 / SM8550（Hexagon v73，128B HVX + HMX） | QCS8550 / SM8550（Hexagon v73，128B HVX + HMX） |
+| 权重 / 激活 | 逐输出通道 signed INT8 / 逐 token signed INT16 | 对齐 QNN 固定量化参数的 INT8 权重 / U16 激活 |
+| KV Cache | FP32 | 固定量化编码（支持 KV Panel 排布） |
+| 默认执行栈 | HMX 投影 + 预取 HVX Attention（`L>=64` 4-worker）+ 8-token Prefill 分块 + 4-worker FFN 量化 | `-DDECODER_BLOCK_FIXED_T512` 默认启用已验证的 R15 优化栈（`Blocks32` + `DMA_SYNC` + `ACTPAR` 寄存器驻留 + SwiGLU/QK VTCM Gather + `COMMIT_OPT`） |
+| 源码子树 | `src/dynamic/`、`tests/dynamic/`、`tools/dynamic/` | `src/fixed/`、`tests/fixed/`、`tools/fixed/` |
+
+---
+
+## 快速开始
+
+### 1. 环境依赖
+
+- **Qualcomm Hexagon SDK** `6.6.0.0`（含 Hexagon Tools `19.0.07` 与 Android NDK `r25c`）
+- **Python** `3.8+`、`GCC/G++`、WSL 路径转换工具（`wslpath`）
+- **真机运行**：已连接 QCS8550 设备，且须通过 `--transport TRANSPORT_ID` 显式指定设备（运行器拒绝隐式选设备）
+
+### 2. 仓库检查与单元测试
 
 ```bash
+# 校验三子树目录约束与文档规范
+python3 tools/common/check_repository.py
+
+# 运行全量宿主机/构建契约测试
 bash tests/run_all.sh
-bash scripts/build.sh build/default
-bash scripts/build.sh build/profile --profile
-bash scripts/build.sh build/hvx-reference -DDECODER_BLOCK_LINEAR_HVX
-bash scripts/build.sh build/fixed-hmx-decode \
-    -DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16 -DDECODER_BLOCK_FIXED_HMX_PROJ
+
+# 运行固定路线核心 C 单元与故障注入测试
+bash tests/fixed/unit/test_fixed_prefill_destroy.sh
+bash tests/fixed/unit/test_fixed_decode_hmx.sh
+bash tests/fixed/unit/test_fixed_qk_pipeline.sh
+bash tests/fixed/unit/test_fixed_prefill.sh
 ```
 
-`DECODER_BLOCK_FIXED_HMX_PROJ` 是 fixed-route 的显式 decode 投影实验构建，不改变默认实现；
-其单元回归可用 `bash tests/fixed/unit/test_fixed_decode_hmx.sh` 运行。该选项与
-`DECODER_BLOCK_FIXED_T512` 不可组合。当前板测输出与 HVX 逐字节一致，但 full P1 profile 约慢 4.51 倍；
-它仅用于诊断，不代表性能复刻。详细数据见
-[`qnn-aligned-fixed-p1-rerun-20261215.md`](./docs/common/evidence/qnn-aligned-fixed-p1-rerun-20261215.md)。
+### 3. 构建 DSP 与 Host 产物
 
-`DECODER_BLOCK_FIXED_T512_AV_PREFIX` 是需与 fixed T512 同时启用的实验开关，按 KV 组共享
-AV 的整数前缀和；它不改变默认路径。单次逐码 smoke 和限制见
-[`t512-av-prefix-smoke-20261216.md`](./docs/fixed/evidence/t512-av-prefix-smoke-20261216.md)。
-七投影全尺寸分段探针及未分段生产投影对照见
-[`t512-full-project-probe-20261216.md`](./docs/fixed/evidence/t512-full-project-probe-20261216.md)；
-该探针不是整块计时或 HMX 硬件理论下限。
-`DECODER_BLOCK_FIXED_T512_PROJ_PRECOMPUTE` 和 `DECODER_BLOCK_FIXED_T512_KV_PANELS`
-是显式实验开关；后者还要求 `DECODER_BLOCK_FIXED_T512_AV_PREFIX`。权重复用探针、
-逐码检查与完整调用的范围及限制见
-[`t512-projection-reuse-panels-20261216.md`](./docs/fixed/evidence/t512-projection-reuse-panels-20261216.md)。
-`DECODER_BLOCK_FIXED_T512_PROJ_INTEGER` 要求同时启用投影预计算；它仅在整数区间
-能够证明双层舍入一致时使用快路径，否则回退原算法。实验结果和 T512 互斥分段见
-[`t512-integer-requant-profile-20261216.md`](./docs/fixed/evidence/t512-integer-requant-profile-20261216.md)。
-`DECODER_BLOCK_FIXED_T512_SCORE_LUT` 是另一个仅适用于 fixed T512 的显式实验开关，
-以 128 KiB 的精确码表替换可见区 score 重定标与排布，不改变默认路径。
-验证范围、真机结果及限制见
-[`t512-score-lut-20261216.md`](./docs/fixed/evidence/t512-score-lut-20261216.md)。
-`DECODER_BLOCK_FIXED_T512_QK_INTEGER` 是 fixed T512 的显式 QK 整数重定标候选；
-无法证明逐码等价的码仍走原双层浮点舍入。实验范围及结果见
-[`t512-qk-integer-20261216.md`](./docs/fixed/evidence/t512-qk-integer-20261216.md)。
-`DECODER_BLOCK_FIXED_T512_SWIGLU_INTEGER` 是 fixed T512 的显式 SwiGLU 码域乘法候选，
-舍入边界和不适用的输入回退原浮点路径；逐码及整块结果见
-[`t512-swiglu-integer-20261216.md`](./docs/fixed/evidence/t512-swiglu-integer-20261216.md)。
-`DECODER_BLOCK_FIXED_T512_ROPE_MAP` 是 fixed T512 的 RoPE 精确映射实验开关；
-`DECODER_BLOCK_FIXED_T512_ROPE_COS_INTEGER` 和 `DECODER_BLOCK_FIXED_T512_ROPE_SIN_INTEGER`
-分别启用带回退的整数乘法，均要求同时启用映射开关，不改变默认路径。
-验证范围、真机结果及限制见
-[`t512-rope-integer-20261216.md`](./docs/fixed/evidence/t512-rope-integer-20261216.md)。
-`DECODER_BLOCK_FIXED_T512_ROPE_INPLACE` 是 fixed T512 的显式原地 RoPE 候选，
-只支持 row-major Q/K；逐码正确，但当前完整调用收益低于样本波动，未晋级默认。
-ABBA 数据、分段归因与限制见
-[`t512-rope-inplace-20261218.md`](./docs/fixed/evidence/t512-rope-inplace-20261218.md)。
-`DECODER_BLOCK_FIXED_T512_PROJ_CACHED` 与 `DECODER_BLOCK_FIXED_T512_PROJ_HVX` 是
-fixed T512 的显式投影重定标实验开关；后者依赖前者，均不改变默认路径。
-验证范围、真机结果及限制见
-[`t512-projection-hvx-20261216.md`](./docs/fixed/evidence/t512-projection-hvx-20261216.md)。
-
-fixed-route 的长 KV attention 另有显式实验开关 `DECODER_BLOCK_FIXED_SOFTMAX_LUT` 和
-`DECODER_BLOCK_FIXED_ATTN_SCALE_MASK_LUT`，均不改变默认构建。后者将已有 QK scale 与 mask 量化步骤预计算为
-逐码等价查表；单测可用 `bash tests/fixed/unit/test_fixed_attention_lut.sh` 运行。两者组合的 P2 设备 A/B/A/B
-观测到 23.29% P50 改善，但 HTP 时钟未锁且与 QNN 不是同步采样，仍为 ADVISORY；详见
-[`qnn-aligned-fixed-p1-rerun-20261215.md`](./docs/common/evidence/qnn-aligned-fixed-p1-rerun-20261215.md)。
-
-`DECODER_BLOCK_FIXED_QK_UNROLL4` 是 fixed-route 的显式 QK 四行展开实验，不改变默认构建。两轮 P2 ABBA
-共 20 个样本观测到 1.16% P50 改善，逐码输出不变；新的 QNN burst 交错复测仍慢 32.52%，且 HTP 时钟未锁，
-因此仍属 ADVISORY，详见同一份证据报告。
+所有生成物统一输出到 `build/`，源码目录保持干净：
 
 ```bash
+# 1) 默认动态路线（dynamic_a16_v1）
+bash scripts/build.sh build/default
+
+# 2) 动态路线分段归因构建（--profile 仅用于分段归因，不作正式壁钟结论）
+bash scripts/build.sh build/profile --profile
+
+# 3) 动态路线 HVX 投影参考构建（显式 opt-in）
+bash scripts/build.sh build/hvx-reference -DDECODER_BLOCK_LINEAR_HVX
+
+# 4) 对齐 QNN 固定路线 T512 默认构建（仅需 3 个宏，MAX / TURBO 按需二选一）
+bash scripts/build.sh build/fixed-t512-max \
+    -DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16 \
+    -DDECODER_BLOCK_FIXED_T512 \
+    -DDECODER_BLOCK_DSP_CORNER=HAP_DCVS_VCORNER_MAX
+
+bash scripts/build.sh build/fixed-t512-turbo \
+    -DDECODER_BLOCK_QNN_ALIGNED_FIXED_A16 \
+    -DDECODER_BLOCK_FIXED_T512 \
+    -DDECODER_BLOCK_DSP_CORNER=HAP_DCVS_VCORNER_TURBO
+
+# 5) 宿主机 C++ 参考程序（dynamic 路线）
 g++ -std=c++17 -O2 -ffp-contract=off tools/dynamic/decoder_block_ref.cpp \
     -o build/decoder_block_ref
 ```
 
-所有生成文件都在 `build/` 下。默认构建启用已晋级的 HMX 投影路线；原四 worker HVX
-投影只能通过 `-DDECODER_BLOCK_LINEAR_HVX` 显式构建。参考变体不会静默替换默认实现。
+### 4. 准备输入与真机运行
 
-## 准备外部输入
-
-大型模型和张量文件不存入 Git，可接受的哈希见 `artifacts/input-sources.sha256`
-和 `artifacts/manifest.sha256`。
+大型权重与张量不入库，外部输入哈希登记在 `artifacts/input-sources.sha256` 与 `artifacts/manifest.sha256`：
 
 ```bash
+# 生成设备输入镜像（自动校验全部可用 SHA-256）
 python3 tools/dynamic/prepare_inputs.py MODEL_SAFETENSORS WEIGHT_DIRECTORY \
     ROPE_TABLE_F32 HIDDEN_DIRECTORY build/inputs
-```
 
-hidden 目录包含 `hidden_short.f32` 和 `hidden_long.f32`。工具在校验全部可用哈希
-后生成设备镜像，并从长序列派生 `hidden_next.f32`。
-
-## 设备运行与汇总
-
-```bash
+# Smoke 快速验证
 python3 tools/common/run_device.py --transport TRANSPORT_ID --build build/default \
     --inputs build/inputs --output build/device-smoke --mode smoke
 python3 tools/common/verify_bundle.py build/device-smoke
 
+# Formal 正式采集（每场景 1 次预热 + 5 次记录重复）与验收汇总
 python3 tools/common/run_device.py --transport TRANSPORT_ID --build build/default \
     --inputs build/inputs --output build/device-formal --mode formal
 python3 tools/dynamic/run_reference.py build/inputs build/reference
 python3 tools/common/summarize.py build/device-formal build/reference build/summary
 ```
 
-运行器拒绝隐式选择设备、本机与设备哈希不一致、输出缺失和完成标记缺失。
-formal 模式每个场景做 1 次预热和 5 次记录重复。
+固定路线宿主机参考（结果仅供参考，限制见 [contracts/fixed/qnn_aligned_numeric.md](./contracts/fixed/qnn_aligned_numeric.md)）：
 
-## 验收
+```bash
+python3 tools/fixed/qnn_candidates.py MODEL build/device-inputs/weights.bin build/qnn-candidates
+python3 tools/fixed/run_qnn_reference.py build/device-inputs build/qnn-candidates \
+    build/qnn-short --policy fp64_combined_half_away --scene short
+```
 
-`tools/common/summarize.py` 按 `contracts/dynamic/acceptance.json` 判定结果包（说明见
-`contracts/dynamic/acceptance.md`），逐项结果写入 `verdict.tsv`。任一项不满足即非零
-退出，因此 smoke 结果包不会通过验收。锁频、温度上限、持续运行、功耗、降频和
-模型质量记为 `NOT_MEASURED`。
+---
 
-通过验收的结果归档到仓库外，把打印出的清单行加入 `artifacts/manifest.sha256`，
-再复验：
+## 实测性能基线
+
+以下为 QCS8550 真机上 `qnn_aligned_fixed_a16_v1` **单 Decoder Block `T512` Prefill** 完整调用壁钟时间（单快照 `2×ABBA` P50，全张量 `288/288 EXACT` 逐字节一致）：
+
+| 里程碑 | 关键优化栈 | MAX T512 P50 | TURBO T512 P50 | 精度校验 |
+| --- | --- | ---: | ---: | --- |
+| R9 基线 | `COPY4` + `RMS_HVX_SUM` + `CHUNK256` + `FFN_GROUP=4` | `80.871 ms` | — | `288/288 EXACT` |
+| R10 | + `DMA_SYNC` 权重同步搬运 | `71.461 ms` | `79.822 ms` | `288/288 EXACT` |
+| R11 | + `ACTPAR` 4-worker 并行激活打包 | `68.975 ms` | — | `288/288 EXACT` |
+| R12 | + `SWIGLU_VTCM_LUT`（128B 对齐 VTCM Gather） | `62.107 ms` | `69.776 ms` | `288/288 EXACT` |
+| R14 | + `QK_VTCM_LUT` + 四层事务生命周期硬化 | `61.481 ms` | `69.039 ms` | `288/288 EXACT` |
+| R15 | + `COMMIT_OPT` 4-worker 并行提交 | `60.340 ms` | `67.310 ms` | `288/288 EXACT` |
+| **当前 `main`（`9f25497`）** | **+ `load_activation_rows` 寄存器驻留（0 HVX spill）** | **`59.952 ms`** | **`67.134 ms`** | **`288/288 EXACT`** |
+
+> **测量边界与诚实声明**：
+> - 以上为单 Decoder Block 的真机单快照 `2×ABBA` 实测壁钟（`ADVISORY`：设备未锁频），**不代表完整模型吞吐**。
+> - 静态直接调用栈子计（main `5832 B / 8192 B`、worker `3280 B / 4096 B`）满足预算，但外部 SDK/libc 符号运行期栈高水位尚未实测（`UNVERIFIED`），正式生产晋级门禁仍受此约束。
+> - 详细历史数据与归因见 [docs/performance-baseline.md](./docs/performance-baseline.md) 及 `docs/fixed/review/`。
+
+---
+
+## 仓库结构
+
+`src/`、`tools/`、`tests/`、`contracts/`、`docs/` 下的每个文件必须严格归属 `common/`、`dynamic/`、`fixed/` 三棵子树之一，由 `tools/common/check_repository.py` 强制校验：
+
+```text
+.
+├── AGENTS.md                 # SM8550 NPU 工程约束与红线
+├── .agents/                  # V0.4.0 自包含 7-Skill 体系、知识库与静态审计工具
+├── scripts/
+│   └── build.sh              # 统一 FastRPC 构建与构建身份记录脚本
+├── src/
+│   ├── common/               # 共用块 API、HVX 点积、IDL
+│   ├── dynamic/              # dynamic_a16_v1 DSP / Host / RPC 实现
+│   └── fixed/                # qnn_aligned_fixed_a16_v1 DSP / Host / RPC 实现
+├── tools/
+│   ├── common/               # run_device / verify_bundle / summarize / stack_audit / compare_disassembly
+│   ├── dynamic/              # 动态路线输入准备与参考运行器
+│   └── fixed/                # 固定路线宿主参考与 QNN 证据工具
+├── tests/                    # 单元、构建契约、探针与 run_all.sh
+├── contracts/                # 权重/激活/量化/验收契约定义
+├── artifacts/                # 外部输入与归档 SHA-256 清单（不存大文件）
+└── docs/                     # 架构、设计、性能基线与评审证据
+```
+
+---
+
+## 验收与证据归档
+
+`tools/common/summarize.py` 按 `contracts/dynamic/acceptance.json`（详见 [contracts/dynamic/acceptance.md](./contracts/dynamic/acceptance.md)）逐项判定结果包并生成 `verdict.tsv`，任一门禁不满足即非零退出（smoke 包不会通过正式验收）。
+
+通过验收的结果包应归档至仓库外，并将清单行登记到 `artifacts/manifest.sha256` 后复验：
 
 ```bash
 python3 tools/common/evidence.py pack build/device-formal build/summary ARCHIVE.tar.gz
 python3 tools/common/evidence.py verify ARCHIVE.tar.gz build/reference
 ```
 
-## 证据状态
+---
 
-迁移完成时，实现和关键 DSP 函数与固定来源提交在构建和反汇编层面等价；提交
-`ee5770b` 起 attention 改为多线程，与来源实现不再相同；`6cc1386` 的晋级前 HVX 默认
-构建已在契约设备上通过 formal。HMX 晋级依据、已测边界和待归档项见
-`docs/dynamic/evidence/hmx-projection-probe.md`。由于时钟未锁定，所有时间数据仍为 ADVISORY。
+## 工程规范与文档
 
-## 固定编码路线的宿主参考
-
-结果仅供参考（`NOT_READY`），限制见 `contracts/fixed/qnn_aligned_numeric.md`。`MODEL` 是清单
-`source/model.safetensors` 登记的模型文件。
-
-```bash
-python3 tools/fixed/qnn_candidates.py MODEL build/device-inputs/weights.bin build/qnn-candidates
-python3 tools/fixed/run_qnn_reference.py build/device-inputs build/qnn-candidates build/qnn-short     --policy fp64_combined_half_away --scene short
-```
+- 架构与设计：[docs/architecture.md](./docs/architecture.md) • [docs/design.md](./docs/design.md) • [docs/provenance.md](./docs/provenance.md)
+- 性能与布局迁移：[docs/performance-baseline.md](./docs/performance-baseline.md) • [docs/common/layout-migration.md](./docs/common/layout-migration.md)
+- NPU 工程红线与 Agent 体系：[AGENTS.md](./AGENTS.md) • [.agents/README.md](./.agents/README.md)
